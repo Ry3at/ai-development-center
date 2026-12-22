@@ -104,6 +104,14 @@ Reproduce from a built checkout with the dashboard dependencies installed.
 
 The browser smoke test uses a disposable state folder. It needs a compatible Playwright Chromium installation or an explicit CHROME_BIN executable path. The Python CLI suite also runs without optional dependencies, skipping the HTTP tests in that case.
 
+## Development build 0.2.0.dev6 · December 22, 2026
+
+All 83 tests passed in 52.4 seconds. Six project tests exercised graph ordering, duplicate names, path rejection, command privacy, Git revision changes, altered worker settings, registration replacement, manifest immutability, scoped API authorization and dispatch by ID. A local executable standing in for OpenCode completed the three-task graph. Git accepted the generated patch in an applicability check against the unchanged source. A different waiting job remained queued.
+
+The Angular build succeeded. The compiled application ran in a simulated DOM using an in-process FastAPI bridge. The test selected the final task, checked its two prerequisites and editable target, queued the approved example, started that exact job and inspected its patch and events. A separate demo control flow and an exported demo passed. A fresh arithmetic demo completed all three tasks in five attempts.
+
+This session still denied TCP sockets and writes to the OpenCode profile. OpenRouter DNS failed. The live provider, browser layout and HTTP listener remain unverified. No model request was made for this increment.
+
 ## Remaining live checks
 
 1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.

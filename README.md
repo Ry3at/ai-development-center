@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev5
+# AI Development Center · 0.2.0.dev6
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -32,7 +32,7 @@ The optional Angular 22 dashboard has two modes. This checkout has been built lo
 
 The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
 
-Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only in this interface. The browser cannot submit repositories, upload manifests, start live workers or apply changes. The UI polls every two seconds. A stopped job still needs explicit CLI recovery.
+Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The UI polls every two seconds. A stopped job still needs explicit CLI recovery.
 
 For a new checkout on Linux x86-64, build the optional components once. The tested toolchain was Python 3.14 and Node 26. The CLI continues to work independently.
 
@@ -88,6 +88,30 @@ python3 -m aidc run ~/projects/my-app ~/jobs/my-job.json --live
 - Each check is an array of executable and arguments, such as `["python3","-m","unittest","discover","-v"]`. Checks run in sequence from the fresh project root. Provide real checks that fail on missing functionality. Python's unittest discovery can report success when zero tests are found. Prefer named tests for task checks.
 - No dependencies are installed. For a trusted Python project, activate its prebuilt virtual environment first or name its absolute Python executable in the checks. Ignored files, local virtual environments, node_modules, LFS data and submodule checkouts are absent from this snapshot. Use small projects without these dependencies for the first trial.
 
+## Register a project and inspect its graph
+
+Review the complete manifest, including every check command and prompt, before registration. Choose a trusted, clean Git repository outside the state directory. Keep secrets out of the project and manifest. Registration stores a private copy of the plan. It does not launch a worker.
+
+```bash
+./local project add my-app ~/projects/my-app ~/jobs/my-job.json
+./local project list
+./local dashboard
+```
+
+Open **Projects** to inspect a plan. The graph groups tasks by dependency depth. Tasks in the same stage may run concurrently subject to available workers. Select a task to inspect its prerequisites, downstream tasks and editable files. Timelines in both dashboard modes also show the graph with actual task states.
+
+Add `--isolate-checks` during registration to require Bubblewrap. The registered Git revision, worker setting, model route, attempt budget and manifest stay fixed. Editing the original manifest has no effect on existing registrations. To update a plan, review and register it under a new name. Removing a registration with `./local project remove my-app` invalidates its waiting and interrupted jobs. It retains the repository and job history. Cancel obsolete waiting entries separately. A replacement with the same name receives a fresh identity.
+
+### Enable a single project for live work
+
+First verify the public smoke test and the provider's data policy. For one trusted project only, start the connected dashboard with `./local dashboard --live-project my-app`. **Anyone with the private URL can run that registered plan for the lifetime of the server.** Keep it local. Opening the page makes no model request.
+
+1. Choose **Projects**, verify the plan, then confirm **Queue project job**. This creates a real provider job. It is eligible for a subsequent CLI live batch.
+2. Select the queued job, choose **Start live job** and confirm the model and attempt limit. This starts only the selected ID. Cancel waiting jobs or stop active ones with the existing controls.
+3. Review the timeline, events and verified patch. AIDC leaves the original checkout unchanged.
+
+The CLI equivalents are `./local project queue my-app --live` followed by `./local dispatch JOB_ID --live`. Targeted dispatch supports `--background` or `--service`. Use `./local dispatch JOB_ID` for one queued demo. Preflight errors preserve the waiting state and attempt budget.
+
 ## Queue multiple jobs
 
 Submit now and start a finite batch when you want work to run. This example uses only offline demos.
@@ -107,7 +131,7 @@ Open the printed `queue.html` locally for waiting jobs, active and interrupted j
 - Each `work` command takes one snapshot. It runs eligible jobs one at a time in submission order, with up to two concurrent tasks inside each job. Later submissions wait for the next command. There is no resident worker.
 - Use `./local cancel JOB_ID` for a waiting job. This is final and consumes no attempts. Use `./local stop JOB_ID` for an active job. If interrupted, the batch ends and the remaining jobs stay queued. Use `resume` for interrupted jobs.
 - Add `--enqueue` to `smoke --live` or `run REPO MANIFEST --live` to save a provider job. Submission records the validated manifest, clean Git revision, model and attempt limit without contacting OpenCode. Add `--isolate-checks` at submission to require it. Keep the source available at its original revision.
-- **Only `work --live` can dispatch queued provider jobs.** Review the queue first. This authorizes all eligible provider jobs in that snapshot, subject to `--limit`. Deferred jobs stay queued and do not count toward the limit. Reasons include a changed checkout, unavailable isolation or an active provider cooldown.
+- Review the queue before running `work --live`. This authorizes all eligible provider jobs in that snapshot, subject to `--limit`. Deferred jobs stay queued and do not count toward the limit. Reasons include a changed checkout, unavailable isolation or an active provider cooldown.
 - `work --background` and `work --service` print a batch ID and log path under `batches/`. The launcher confirms startup before individual jobs are checked. Inspect the log for deferrals and the final outcome. Environments that terminate child processes when a command ends may require foreground execution.
 - A foreground batch exits with 0 for normal completion, 1 if a job failed, 2 for deferrals without failures or a command error, and 130 on orderly interruption. A fatal provider or scope error defers further jobs on that provider for the batch. Unrelated jobs can still run.
 
@@ -152,7 +176,7 @@ By default the supervisor stays in the foreground. Ctrl+C requests an orderly in
 ./local resume JOB_ID --background
 ```
 
-A stop is cooperative. A job that finishes before it observes the request can still pass. Every live submission and live resume requires `--live`. Test with the public example in the foreground before considering unattended use. Background logs stay in the job directory as `supervisor.log`. Closing the terminal leaves the job running on a normal Linux session. Logout, reboot and laptop suspend can still interrupt work.
+A stop is cooperative. A job that finishes before it observes the request can still pass. Every live CLI submission and live resume requires `--live`. Test with the public example in the foreground before considering unattended use. Background logs stay in the job directory as `supervisor.log`. Closing the terminal leaves the job running on a normal Linux session. Logout, reboot and laptop suspend can still interrupt work.
 
 After a supervisor crash, check for surviving workers and scratch folders. Use `./local reconcile` to mark abandoned jobs interrupted when the state lock is free. Reconciliation never starts a worker. Resume explicitly with the original clean source revision. Completed tasks are reused and interrupted attempts count against the budget. A finished failed job requires a new submission after you address the cause.
 

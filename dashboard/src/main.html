@@ -6,11 +6,34 @@
   <div class="heading"><div><h1>Run monitor</h1>
     <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
     @if (!offline) {<div class="actions">
+      <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
       <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
       <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
     </div>} @else {<span class="readonly">Read only · {{data().jobs.length}} demos</span>}
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
+  @if(!offline && showPlans()){
+    <section class="projects">
+      <div class="between"><h2>Registered projects</h2>
+      @if(plan();as p){
+        <select aria-label="Registered project" [value]="p.id" (change)="planId.set($any($event.target).value)">
+          @for(option of plans();track option.id){<option [value]="option.id" [selected]="option.id===p.id">{{option.name}}</option>}
+        </select>
+      }</div>
+      @if(plan();as p){
+        <h3>{{p.title}}</h3>
+        <div class="facts"><code>{{p.base.slice(0,12)}}</code><span>{{p.model}}</span>
+          <span>{{p.attempts}} attempts per task</span><span>{{p.checks}} integration checks</span><span>{{p.isolated?'Isolated checks':'Host checks'}}</span></div>
+        <task-graph [tasks]="p.tasks"/>
+        @if(p.enabled){
+          <button class="primary" [disabled]="busy()" (click)="command('projects/'+p.id+'/jobs')">Queue project job</button>
+        } @else {<p>Read only. To enable this plan, launch <code>./local dashboard --live-project {{p.name}}</code> from the project root.</p>}
+      } @else {
+        <p>Review the task manifest, then register a clean Git checkout in your terminal.</p>
+        <code>./local project add NAME REPO MANIFEST</code>
+      }
+    </section>
+  }
   <div class="metrics">
     @for(c of counts();track c.name){
       <button [class.chosen]="filter()===c.name" (click)="setFilter(c.name)" [attr.aria-pressed]="filter()===c.name">
@@ -41,7 +64,10 @@
           <div class="facts"><span><b>{{d.passed}} / {{d.total}}</b> tasks</span><span><b>{{d.tries}}</b> attempts</span>
             <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
           </div>
-          @if(!offline && d.mode==='demo' && (d.state==='QUEUED'||active(d))){
+          @if(!offline && canControl() && d.state==='QUEUED'){
+            <button class="primary start" [disabled]="busy()" (click)="command('jobs/'+d.id+'/start')">Start live job</button>
+          }
+          @if(!offline && (d.mode==='demo'||canControl()) && (d.state==='QUEUED'||active(d))){
             <button class="danger" [disabled]="busy()" (click)="command('jobs/'+d.id+(d.state==='QUEUED'?'/cancel':'/stop'))">{{d.state==='QUEUED'?'Cancel job':'Stop job'}}</button>
           }
         </div>
@@ -63,11 +89,7 @@
                 @if(a.hint){<p class="hint">{{a.hint}}</p>}
               }
             } @else {<p>Work has not started.</p>}
-            <h3 class="tasks">Task dependencies</h3>
-            @for(task of d.tasks;track task.id){
-              <div class="task"><strong>{{task.id}}</strong><span>{{task.depends.length?'After '+task.depends.join(' + '):'Independent'}}</span>
-              <span class="badge" [attr.data-state]="task.state">{{pretty(task.state)}}</span></div>
-            }
+            <task-graph [tasks]="d.tasks"/>
           }
           @case('Events'){
             <h3>Event log · UTC</h3>
@@ -88,5 +110,5 @@
       } @else {<p class="empty">{{visible().length?'Loading run…':'Select a different filter or queue a demo.'}}</p>}
     </article>
   </div>
-  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Updates every two seconds. Use the CLI for provider jobs.'}}</footer>
+  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Updates every two seconds. Live controls require a project selected at launch.'}}</footer>
 </main>

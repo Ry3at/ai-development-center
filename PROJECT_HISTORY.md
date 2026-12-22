@@ -46,6 +46,10 @@ The CLI now stores waiting jobs and can run a finite batch in the foreground, in
 
 Added optional FastAPI and Angular components on a separate development track while live OpenCode and host isolation checks remain blocked. The connected app monitors local jobs and controls offline demos. Its self-contained export displays the latest demo history without running a server. The Angular build and in-process control flow passed. Loopback and an actual browser remain to be verified on a host that permits them.
 
+## Registered projects and task graphs · 0.2.0.dev6
+
+Codex continued development in the original checkout. OpenCode remains the configured coding worker. The project registry pins reviewed task plans and permits a single registration per dashboard session for live execution. A named dispatch command targets one waiting job. The graph inspector is available in both exported demo histories and the connected monitor. The local arithmetic example is registered for inspection. No private project was registered.
+
 ## Next validation
 
 Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. Verify the managed service and isolated checks with the offline demo in a user session that supports those features. Retention, proactive quota management and full coding-worker isolation remain open.

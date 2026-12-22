@@ -7,7 +7,7 @@ import secrets
 import socket
 import time
 
-from . import __version__
+from . import __version__, projects
 from .config import Problem
 from .diagnostics import HINTS
 from .store import Run, save
@@ -37,7 +37,7 @@ def summary(run):
     ).fetchone()
     state = run.state()
     active = state in {"PENDING", "RUNNING", "VERIFYING"}
-    return dict(id=run.path.name, title=meta["spec"]["title"], mode=meta["mode"], state=state,
+    return dict(id=run.path.name, project=meta.get("project"), title=meta["spec"]["title"], mode=meta["mode"], state=state,
                 created=created, elapsed=round(max(0, (time.time() if active else last) - started), 2)
                 if started else 0, passed=sum(t["state"] == "PASSED" for t in rows.values()),
                 total=len(rows), tries=sum(t["tries"] for t in rows.values()))
@@ -68,8 +68,8 @@ def details(run, after=0):
     events = [dict(row) for row in run.db.execute(
         "SELECT seq,ts,task,state,note FROM events WHERE seq>? ORDER BY seq LIMIT 500", (after,))]
     return dict(**summary(run), base=meta["base"], model=meta["model"] if meta["mode"] != "demo" else "",
-                tasks=[dict(id=t["id"], state=tasks[t["id"]]["state"], depends=t["depends_on"],
-                            tries=tasks[t["id"]]["tries"]) for t in meta["spec"]["tasks"]],
+                tasks=projects.graph(meta["spec"], tasks), registration=meta.get("registration"),
+                budget=meta.get("attempts", 0),
                 attempts=attempts, events=events)
 
 
@@ -124,7 +124,7 @@ def launch_panel(home, args):
         raise Problem("Install requirements-dashboard.txt in .venv to serve the dashboard") from exc
     token = secrets.token_urlsafe(32)
     addr = "127.0.0.1"
-    app = create_app(home, token, args.port)
+    app = create_app(home, token, args.port, live_project=args.live_project)
     try:
         listener = socket.socket()
         listener.bind((addr, args.port))

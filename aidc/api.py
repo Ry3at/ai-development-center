@@ -9,6 +9,7 @@ import threading
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
+from . import projects
 from .config import Problem, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
 from .demo import sample
@@ -17,7 +18,9 @@ from .store import Run
 from .workspace import revision
 
 
-def create_app(home, token, port):
+def create_app(home, token, port, *, live_project=None):
+    approved = projects.read(home, live_project) if live_project else None
+    allowed = approved["registration"] if approved else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     host = f"127.0.0.1:{port}"
     assets = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -50,6 +53,10 @@ def create_app(home, token, port):
     async def problem(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.get("/v1/projects")
+    def plans():
+        return projects.catalog(home, allowed)
+
     @app.get("/v1/jobs")
     def jobs():
         return board(home)
@@ -66,44 +73,74 @@ def create_app(home, token, port):
         with record(home, key) as run:
             return patch_view(run)
 
-    @app.post("/v1/jobs", status_code=202)
-    def submit(request: Request):
+    def once(request, create):
+        # Scope the key to a single operation so a demo key cannot select a real job.
         nonce = request.headers.get("idempotency-key", "")
         if not re.fullmatch(r"[a-zA-Z0-9-]{16,64}", nonce):
             raise HTTPException(400, "Missing or invalid idempotency key")
+        nonce = (request.url.path, nonce)
         with lock:
             if nonce in submissions:
                 return {"id": submissions[nonce]}
-            if resources(home)["disk"] < 1:
-                raise Problem("Free at least 1 GiB on the state volume")
-            cfg = load_config(home)
-            source, spec = sample(home)
-            validate(spec)
-            meta = dict(source=str(source), base=revision(source), spec=spec, mode="demo", attempts=2,
-                        model=cfg["model"], isolate_checks=False, require_service=False)
-            run = Run.create(home, meta, queued=True, quiet=True)
-            run.close()
-            submissions[nonce] = run.path.name
+            key = create()
+            submissions[nonce] = key
             if len(submissions) > 1024:
                 submissions.popitem(last=False)
-            return {"id": run.path.name}
+            return {"id": key}
+
+    @app.post("/v1/projects/{registration}/jobs", status_code=202)
+    def queue_plan(registration: str, request: Request):
+        if not approved or registration != allowed:
+            raise HTTPException(403, "Start the dashboard with --live-project for this registration")
+        return once(request, lambda: projects.enqueue(home, load_config(home), approved))
+
+    def demo():
+        if resources(home)["disk"] < 1:
+            raise Problem("Free at least 1 GiB on the state volume")
+        cfg = load_config(home)
+        source, spec = sample(home)
+        validate(spec)
+        meta = dict(source=str(source), base=revision(source), spec=spec, mode="demo", attempts=2,
+                    model=cfg["model"], isolate_checks=False, require_service=False)
+        run = Run.create(home, meta, queued=True, quiet=True)
+        run.close()
+        return run.path.name
+
+    @app.post("/v1/jobs", status_code=202)
+    def submit(request: Request):
+        return once(request, demo)
+
+    def launch(*args):
+        cmd = [sys.executable, "-m", "aidc", "--home", str(home), *args, "--background"]
+        try:
+            result = subprocess.run(cmd, capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired as exc:
+            raise Problem("Launch timed out. Check job status before retrying.") from exc
+        if result.returncode:
+            raise Problem("Launch failed. Check the supervisor lock, source, isolation and worker readiness.")
 
     @app.post("/v1/work", status_code=202)
     def start_next():
         if not any(j["mode"] == "demo" and j["state"] == "QUEUED" for j in board(home)["jobs"]):
             raise Problem("No waiting demos")
-        cmd = [sys.executable, "-m", "aidc", "--home", str(home), "work", "--limit", "1", "--background"]
-        result = subprocess.run(cmd, capture_output=True, timeout=30)
-        if result.returncode:
-            raise Problem("Could not start a batch. Check for an active supervisor.")
+        launch("work", "--limit", "1")
         return {"accepted": True}
 
     @app.post("/v1/jobs/{key}/{action}", status_code=202)
     def control(key: str, action: str):
         with record(home, key) as run:
-            if run.meta()["mode"] != "demo":
-                raise HTTPException(403, "Use the CLI to control provider jobs")
-            if action == "cancel":
+            meta = run.meta()
+            registered = bool(approved and meta.get("registration") == allowed)
+            if meta["mode"] != "demo" and not registered:
+                raise HTTPException(403, "This job is read-only in this dashboard session")
+            if action == "start":
+                if not registered:
+                    raise HTTPException(403, "Only the authorized project may start here")
+                if run.state() != "QUEUED":
+                    raise Problem("Job is no longer waiting")
+                projects.verify(home, meta, load_config(home))
+                launch("dispatch", key, "--live")
+            elif action == "cancel":
                 if not run.leave_queue(cancel=True):
                     raise Problem("Only waiting jobs can be cancelled")
             elif action == "stop":

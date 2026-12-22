@@ -47,7 +47,7 @@ def command(args, home):
         child.extend([str(args.repo.expanduser().resolve()), str(args.manifest.expanduser().resolve())])
     if args.action == "work" and args.limit is not None:
         child.extend(["--limit", str(args.limit)])
-    if args.action == "resume":
+    if args.action in {"resume", "dispatch"}:
         child.append(args.job)
     if getattr(args, "isolate_checks", False):
         child.append("--isolate-checks")

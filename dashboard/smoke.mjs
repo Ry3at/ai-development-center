@@ -24,6 +24,10 @@ try {
   await page.goto(pathToFileURL(join(home, 'dashboard.html')).href);
   await page.getByText('Task dependencies').waitFor();
   assert.equal(await page.locator('.attempt').count(),5);
+  assert.equal(await page.locator('.node').count(),3);
+  await page.locator('.node').filter({hasText:'total'}).click();
+  await page.getByText('Requires addition, multiplication',{exact:false}).waitFor();
+  await page.getByText('total.py',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Patch'}).click();
   await page.getByText('+def add', {exact:false}).first().waitFor();
   await page.getByRole('button',{name:'Events'}).click();

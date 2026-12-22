@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev5
+## Software architecture · laptop edition 0.2.0.dev6
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -192,18 +192,29 @@ An opt-in probe executes a minimal Python check against an empty disposable dire
 - **Local records.** The CLI sets a restrictive umask. Keep the state location private. Run records and sample repositories accumulate until removed by the operator. Normal temporary worktrees are removed on exit. OpenCode session storage is separate.
 - **Verification.** An exit code validates only the properties covered by that check. Protect trusted test files by omitting them from editable lists. Review all diffs. The supervisor does not merge, push, notify external parties or deploy.
 
+## Registered task plans
+
+The local CLI publishes a validated plan as a private JSON file under `projects/` in the state directory. Registration snapshots the manifest, checkout path, clean commit, model, OpenCode configuration string, verification policy and attempt limit. Each registration gets a random identity. Creation and removal use the supervisor lock. Enqueue, targeted dispatch, batch dispatch and resume check that identity and the saved plan. A managed claim can strengthen the job's service requirement. The stored worker setting identifies a command or path, without pinning its binary contents.
+
+The dashboard can inspect registered projects. The CLI flag `--live-project NAME` additionally grants its session token authority over jobs for one registration ID. The server captures the approved plan at startup. Removing and replacing the named project cannot transfer that authority to the new registration. A browser confirmation provides a reminder about model usage. The actual authorization is the token combined with the server's launch policy. Every approved start invokes a targeted background CLI dispatch that repeats validation under the supervisor lock before the queue claim.
+
+Task diagrams use longest prerequisite depth for graph placement. A stage is a visual grouping. The scheduler checks each task's actual prerequisites independently. Graph projections include task IDs, relative targets, dependency IDs, check counts, states and attempt counts. They omit prompts, absolute checkout paths and executable check arguments.
+
 ## Local dashboard and control API
 
 The optional FastAPI service uses a single process bound to IPv4 loopback. The server generates a fresh bearer token on launch. The Angular app reads it from the URL fragment and removes the fragment before making requests. Only three compiled frontend assets are public. API requests require the exact host and port, an authorized token and a matching Origin when present. Responses disable caching. The launcher disables access logging, proxy headers and interactive API documentation.
 
 | Implemented endpoint | Behavior |
 |---|---|
+| `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
+| `POST /v1/projects/{registration}/jobs` | Queue the registration enabled at launch. Requires an Idempotency-Key header. |
+| `POST /v1/jobs/{id}/start` | Claim a waiting job for the enabled registration by exact ID. |
 | `GET /v1/jobs` | Return newest-first summaries of direct and queued jobs. |
 | `GET /v1/jobs/{id}?after=N` | Return task states, dependencies, attempt metadata and up to 500 ordered events after sequence N. |
 | `GET /v1/jobs/{id}/patch` | Return a bounded text preview for a passed job. Reject symlinks and missing results. |
 | `POST /v1/jobs` | Enqueue the bundled demo with an Idempotency-Key header. The process remembers the last 1,024 distinct submission keys until restart. |
 | `POST /v1/work` | Launch one background queue batch with a one-job limit and live dispatch disabled. |
-| `POST /v1/jobs/{id}/cancel` or `/stop` | Cancel a waiting demo or request cooperative interruption of an active demo. |
+| `POST /v1/jobs/{id}/cancel` or `/stop` | Cancel or stop a demo or a job under the authorized registration. |
 
 All POST commands reject request bodies and query parameters. The API accepts no shell commands, filesystem paths, credentials for providers or user-selected model routes. The CLI owns provider execution. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
@@ -215,12 +226,12 @@ The following items extend the local API and CLI.
 
 | Layer | Design | Trigger for adding it |
 |---|---|---|
-| Local control | Registered projects, approved check catalogs, pause and approval controls | Browser submission of trusted projects |
+| Local control | Reusable check catalogs, pause and approval controls | Browser submission of trusted projects |
 | Storage | SQLAlchemy repository interfaces and migrations, SQLite first, optional PostgreSQL | Multiple supervisors or remote workers need transactional leases |
 | Worker queue | Locally claim ready tasks first. Add Redis and Celery for distributed execution if needed | More than one worker host, durable scheduling across hosts |
 | Isolation | Rootless containers per task, resource limits, read-only dependency caches, scoped outbound access | Before unattended work on less-trusted projects |
 | Planning | Optional model produces a candidate graph. Validate ownership, budgets and an approved check catalog before dispatch | Stable manual task schema and reliable live telemetry |
-| User interface | Interactive task graph, budget meter, approvals and server-sent events | Stable API and event contracts |
+| User interface | Graph editing, budget meter, approvals and server-sent events | Stable API and event contracts |
 | Integrations | GitLab feature branches, merge requests and CI results. Optional Rocket.Chat notifications through a transactional outbox | Explicit credentials and human approval of external actions |
 
 ### Proposed extensions to the API and reliability model
@@ -237,7 +248,7 @@ The following items extend the local API and CLI.
 1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The remaining machine-specific gate is the live OpenCode smoke test on the target laptop.
 2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm live CLI events and latency, run the managed service on an unrestricted user manager, then evaluate retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
 3. **Parallel development hardening.** Verify Bubblewrap on a namespace-capable host. Add per-worker toolchain environments and container boundaries for the coding agents. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
-4. **Local dashboard.** The optional versioned API and Angular client support demo control, event polling and patch inspection. Verify real browser rendering and loopback access on the laptop, then add registered project controls.
+4. **Local dashboard.** The optional versioned API and Angular client support demo control, event polling and patch inspection. Registered plans support scoped dispatch. Verify real browser rendering and loopback access on the laptop.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.
 6. **Long-run validation.** Exercise overnight jobs, crash recovery, disk pressure, cost limits and backup restoration. Measure progress, time-to-recovery and intervention frequency before raising concurrency.
 

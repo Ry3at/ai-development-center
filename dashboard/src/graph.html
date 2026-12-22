@@ -1,0 +1,27 @@
+<div class="between graph-head"><h3>Task dependencies</h3><small>{{tasks().length}} tasks · {{layout().columns.length}} stages</small></div>
+<div class="graph-scroll" aria-label="Task dependency graph">
+  <div class="graph" [style.width.px]="layout().width" [style.height.px]="layout().height">
+    @for(i of layout().columns;track i){<span class="stage" [style.left.px]="16+i*232">Stage {{i+1}}</span>}
+    <svg aria-hidden="true" [attr.width]="layout().width" [attr.height]="layout().height">
+      @for(e of layout().edges;track e.parent+'>'+e.child){
+        <g [class.linked]="e.parent===selected().id || e.child===selected().id">
+          <path [attr.d]="e.d"/><path [attr.d]="e.arrow"/>
+        </g>
+      }
+    </svg>
+    @for(n of layout().nodes;track n.task.id){
+      <button class="node" [style.left.px]="n.x" [style.top.px]="n.y" [title]="n.task.id"
+        [attr.aria-pressed]="n.task.id===selected().id" (click)="focus.set(n.task.id)">
+        <strong>{{n.task.id}}</strong>
+        <span><i [attr.data-state]="n.task.state"></i>{{n.task.state}} · {{n.task.checks}} {{n.task.checks===1?'check':'checks'}}</span>
+      </button>
+    }
+  </div>
+</div>
+@if(selected();as t){
+  <div class="inspector">
+    <strong>{{t.id}}</strong>
+    <p>Requires {{t.depends.join(', ')||'no other tasks'}} · {{successors().length?'Unlocks '+successors().join(', '):'Final task'}}</p>
+    <div><small>Editable files</small>@for(file of t.files;track file){<code>{{file}}</code>}</div>
+  </div>
+}

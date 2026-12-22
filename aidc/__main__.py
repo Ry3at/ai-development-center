@@ -16,7 +16,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, isolation, queue, quota, report, service
+from . import background, isolation, projects, queue, quota, report, service
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -58,8 +58,25 @@ def arguments(argv):
     resume.add_argument("job")
     resume.add_argument("--live", action="store_true")
     panel = sub.add_parser("dashboard", help="start the local UI or export a demo snapshot")
-    panel.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
+    access = panel.add_mutually_exclusive_group()
+    access.add_argument("--live-project", metavar="NAME", help="allow live controls for one registered plan")
+    access.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
     panel.add_argument("--port", type=int, default=8765)
+    project = sub.add_parser("project", help="manage reviewed Git checkouts and task plans")
+    ops = project.add_subparsers(dest="operation", required=True)
+    ops.add_parser("list")
+    add = ops.add_parser("add")
+    add.add_argument("name")
+    add.add_argument("repo", type=Path)
+    add.add_argument("manifest", type=Path)
+    add.add_argument("--isolate-checks", action="store_true")
+    ops.add_parser("remove").add_argument("name")
+    submit = ops.add_parser("queue")
+    submit.add_argument("name")
+    submit.add_argument("--live", action="store_true", required=True)
+    dispatch = sub.add_parser("dispatch", help="claim one specific queued job by ID")
+    dispatch.add_argument("job")
+    dispatch.add_argument("--live", action="store_true")
     listing = sub.add_parser("queue", help="list waiting jobs in submission order")
     listing.add_argument("--report", action="store_true", help="export queue and recent outcomes as HTML")
     cancel = sub.add_parser("cancel", help="cancel a waiting job before dispatch")
@@ -67,7 +84,7 @@ def arguments(argv):
     work = sub.add_parser("work", help="process one snapshot of eligible queued jobs")
     work.add_argument("--live", action="store_true", help="also allow queued provider jobs")
     work.add_argument("--limit", type=int, help="maximum number of jobs to claim")
-    for p in (demo, run, smoke, resume, work):
+    for p in (demo, run, smoke, resume, work, dispatch):
         modes = p.add_mutually_exclusive_group()
         if p in (demo, run, smoke):
             modes.add_argument("--enqueue", action="store_true", help="save a job for a later work batch")
@@ -143,14 +160,16 @@ def submission(home, args, cfg):
 def prepare(home, args, cfg, meta):
     if meta.get("require_service") and not args.service:
         raise Problem("Resume this managed job with --service")
+    if "project" in meta:
+        projects.verify(home, meta, cfg)
     exe = None
     if meta["mode"] != "demo":
         if not args.live:
-            raise Problem("Add --live to resume a provider job")
+            raise Problem("Add --live to run a provider job")
         quota.admit(home, meta["model"])
         exe = live_executable(cfg, home)
     sandbox = isolation.probe(home) if meta.get("isolate_checks") else None
-    if revision(Path(meta["source"])) != meta["base"]:
+    if "project" not in meta and revision(Path(meta["source"])) != meta["base"]:
         raise Problem("Source revision changed. Restore it before dispatch")
     return exe, sandbox
 
@@ -221,6 +240,8 @@ def main(argv=None, *, worker=False):
                 run.close()
         return 0
     cfg = load_config(home, create=args.action == "init")
+    if args.action == "project":
+        return projects.cli(home, cfg, args)
     if args.action in {"init", "doctor"}:
         ready = doctor(home, cfg, probe=args.action == "doctor")
         if args.action == "doctor":
@@ -244,6 +265,14 @@ def main(argv=None, *, worker=False):
             return queue.drain(home, args, cfg, worker, prepare, execute)
         if resources(home)["disk"] < 1:
             raise Problem("Free at least 1 GiB on the state volume")
+        if args.action == "dispatch":
+            with closing(open_run(home, args.job)) as run:
+                if run.state() != "QUEUED":
+                    raise Problem("Only a waiting job can be dispatched")
+                exe, sandbox = prepare(home, args, cfg, run.meta())
+                if not run.leave_queue(managed=args.service):
+                    raise Problem("Job left the queue before dispatch")
+                return execute(run, home, cfg, exe, sandbox, worker)
         if args.action == "resume":
             with closing(open_run(home, args.job)) as run:
                 if run.state() == "QUEUED":

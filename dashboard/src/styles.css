@@ -100,3 +100,23 @@ footer{text-align:center;padding:22px 0 32px}
   .attempt,.axis{grid-template-columns:31% 1fr 48px;gap:6px}.axis span:nth-child(2){display:none}
   .event{grid-template-columns:1fr;gap:3px}.facts{gap:6px 12px}
 }
+.actions{flex-wrap:wrap}
+.start{margin:15px 10px 0 0}
+.projects{border:1px solid var(--edge);background:white;padding:22px;border-radius:12px;margin-bottom:20px;overflow-wrap:anywhere}
+.projects>h3,.projects>p,.projects>button{margin-top:16px}
+.projects select{max-width:52%}
+.graph-head{margin:22px 0 10px;flex-wrap:wrap}
+.graph-scroll{background:#f7fafb;border:1px solid var(--edge);overflow:auto;border-radius:10px 10px 0 0;max-height:400px}
+.graph{position:relative;margin:0 auto}
+.graph svg,.graph .stage,.node{position:absolute}
+.graph .stage{top:10px;text-transform:uppercase;letter-spacing:1.2px;font-size:10px;font-weight:650;color:#5a7180}
+.graph g{stroke:#b1c2cb;stroke-width:1.6;fill:none;stroke-linejoin:round}
+.graph g.linked{stroke:#0c9075;stroke-width:2}
+.node{width:168px;height:64px;text-align:left;overflow:hidden;padding:7px 10px;box-shadow:0 2px 4px #0f304209}
+.node[aria-pressed=true]{border-color:#0f866a;box-shadow:inset 0 0 0 1px #0f866a;background:#edfaf6}
+.node strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node span{font-size:10px;font-weight:550;color:#556b79}
+.node i{margin-right:5px}
+.inspector{border:1px solid var(--edge);border-top:0;border-radius:0 0 10px 10px;padding:13px 15px;overflow-wrap:anywhere}
+.inspector div{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:8px}
+.inspector code{background:#f1f5f8;padding:2px 6px;border-radius:4px;max-width:100%}

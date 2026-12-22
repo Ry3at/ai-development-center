@@ -1,4 +1,5 @@
 import {Component, signal, computed, OnDestroy} from '@angular/core';
+import {TaskGraph, Task} from './graph';
 import {bootstrapApplication} from '@angular/platform-browser';
 
 interface Job {
@@ -10,15 +11,24 @@ interface Entry {seq:number; ts:number; task:string|null; state:string; note:str
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
   base:string; model:string; attempts:Attempt[]; events:Entry[];
-  tasks:{id:string; state:string; tries:number; depends:string[]}[]; patch?:Patch;
+  registration:string|null; budget:number; tasks:Task[]; patch?:Patch;
+}
+interface Plan {
+  id:string; name:string; title:string; base:string; model:string; attempts:number;
+  checks:number; isolated:boolean; enabled:boolean; tasks:Task[];
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
-@Component({selector:'aidc-app', templateUrl:'./main.html'})
+@Component({imports:[TaskGraph],selector:'aidc-app', templateUrl:'./main.html'})
 class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
   data = signal<Board>({jobs:[],version:'',generated:0});
+  plans = signal<Plan[]>([]);
+  showPlans = signal(false);
+  planId = signal('');
+  plan = computed(()=>this.plans().find(p=>p.id===this.planId())||this.plans().find(p=>p.enabled)||this.plans()[0]);
+  canControl = computed(()=>this.plans().some(p=>p.enabled && p.id===this.detail()?.registration));
   selected = signal('');
   detail = signal<Detail|null>(null);
   query = signal('');
@@ -48,7 +58,7 @@ class Panel implements OnDestroy {
   private timer?:number;
   private loading=false;
   private request=0;
-  private pendingKey='';
+  private pendingKeys = new Map<string,string>();
 
   constructor() {
     if(this.offline) {
@@ -76,7 +86,9 @@ class Panel implements OnDestroy {
     if(this.loading||this.offline) return;
     this.loading=true;
     try {
-      this.data.set(await this.api<Board>('jobs'));
+      const [board,plans]=await Promise.all([this.api<Board>('jobs'),this.api<Plan[]>('projects')]);
+      this.data.set(board);
+      this.plans.set(plans);
       await this.match();
     } catch(e){this.error.set(String(e));}
     finally {this.loading=false;}
@@ -114,13 +126,22 @@ class Panel implements OnDestroy {
   }
   async command(path:string){
     if(this.offline || this.busy()) return;
-    if(path.includes('/') && !confirm('Confirm '+path.split('/').pop()+' for '+this.selected()+'?'))return;
+    const queuePlan=path.startsWith('projects/');
+    const submitting=path==='jobs'||queuePlan;
+    const d=this.detail();
+    if(queuePlan) {
+      const plan=this.plan();
+      if(!plan?.enabled || !confirm('Queue '+plan.name+' at '+plan.base.slice(0,12)+' for '+plan.model+'? A live batch can dispatch this job.')) return;
+    } else if(path.endsWith('/start')) {
+      if(!d || !this.canControl() || !confirm('Start live job '+d.id+' at '+d.base.slice(0,12)+'? '+d.model+' may receive project content and incur charges. Up to '+d.budget+' attempts per task.'))return;
+    } else if(path.includes('/') && !confirm('Confirm '+path.split('/').pop()+' for '+this.selected()+'?'))return;
     this.busy.set(true); this.error.set('');
     try {
-      if(path==='jobs'&&!this.pendingKey) this.pendingKey=crypto.randomUUID();
-      const r=await this.api<{id?:string}>(path,true,path==='jobs'?this.pendingKey:'');
-      if(path==='jobs'){
-        this.pendingKey='';this.filter.set('All');this.query.set('');await this.select(r.id!);
+      if(submitting&&!this.pendingKeys.has(path)) this.pendingKeys.set(path,crypto.randomUUID());
+      const r=await this.api<{id?:string}>(path,true,this.pendingKeys.get(path));
+      if(submitting){
+        this.pendingKeys.delete(path);this.showPlans.set(false);
+        this.filter.set('All');this.query.set('');await this.select(r.id!);
       }
       await this.refresh();
     }catch(e){this.error.set(String(e));}
