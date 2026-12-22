@@ -8,13 +8,29 @@ import subprocess
 import sys
 import tempfile
 
+from .limits import GIB, constrained
+
 BUNDLED_CLI = "/usr/share/opencode/opencode-cli"
 MODEL = "openrouter/nvidia/nemotron-3.5-super-vl:free"
-GIB = 1024**3
 
 
 class Problem(Exception):
     """Expected, actionable failure."""
+
+
+DEFAULT_LIMITS = {"cpu_percent": 400, "memory_mib": 12288, "tasks": 512}
+
+
+def service_limits(cfg):
+    values = cfg.get("service_limits", {})
+    if not isinstance(values, dict) or values.keys() - DEFAULT_LIMITS.keys():
+        raise Problem("service_limits accepts cpu_percent, memory_mib and tasks")
+    policy = DEFAULT_LIMITS | values
+    for name, low, high in (("cpu_percent", 10, 65536), ("memory_mib", 512, 1048576),
+                            ("tasks", 32, 1048576)):
+        if type(policy[name]) is not int or not low <= policy[name] <= high:
+            raise Problem(f"service_limits.{name} must be an integer from {low} to {high}")
+    return policy
 
 
 def resources(home):
@@ -26,14 +42,15 @@ def resources(home):
                 mem[key] = int(rest.split()[0]) * 1024
     except (OSError, ValueError):
         pass
-    return dict(cpu=len(os.sched_getaffinity(0)), ram=mem.get("MemTotal", 0) / GIB,
+    host = dict(cpu=len(os.sched_getaffinity(0)), ram=mem.get("MemTotal", 0) / GIB,
                 available=mem.get("MemAvailable", 0) / GIB, disk=shutil.disk_usage(home).free / GIB)
+    return constrained(host)
 
 
 def capacity(r):
     # This is an upper bound for remote inference, not an estimate of GPU capacity.
     return 2 if (r["cpu"] >= 4 and r["ram"] >= 11 and
-                 r["available"] >= 5 and r["disk"] >= 5) else 1
+                 r["available"] >= 5 and r["disk"] >= 5 and r.get("tasks_free", 128) >= 128) else 1
 
 
 def defaults(r):
@@ -51,8 +68,10 @@ def load_config(home, create=False):
             f.write("\n")
         print("Created", file)
     cfg = json.loads(file.read_text()) if file.exists() else default
-    if not isinstance(cfg, dict) or set(cfg) != set(default):
+    if not isinstance(cfg, dict) or set(cfg) - {"service_limits"} != set(default):
         raise Problem(f"Expected these fields in {file} — {', '.join(default)}")
+    if "service_limits" in cfg:
+        service_limits(cfg)
     if not isinstance(cfg["model"], str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\/[a-zA-Z0-9._:/-]+", cfg["model"]):
         raise Problem("Use a provider/model identifier in config.json")
     if not isinstance(cfg["opencode"], str) or not cfg["opencode"].strip():
@@ -103,8 +122,10 @@ def live_executable(cfg, home):
 def doctor(home, cfg, probe=True):
     r = resources(home)
     print(f"Python {sys.version.split()[0]}   Git {shutil.which('git') or 'MISSING'}")
-    print(f"CPU threads {r['cpu']}   RAM {r['ram']:.1f} GiB   Available {r['available']:.1f} GiB"
+    print(f"Effective CPU slots {r['cpu']}   RAM {r['ram']:.1f} GiB   Available {r['available']:.1f} GiB"
           f"   Disk free {r['disk']:.1f} GiB")
+    if "tasks_free" in r:
+        print(f"Available cgroup task slots {r['tasks_free']}")
     print(f"State {home}\nModel {cfg['model']}")
     print(f"Workers configured {cfg['workers']}   Effective now {min(cfg['workers'],capacity(r))}")
     if not shutil.which("git"):

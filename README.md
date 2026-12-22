@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev2
+# AI Development Center · 0.2.0.dev3
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -64,6 +64,25 @@ python3 -m aidc run ~/projects/my-app ~/jobs/my-job.json --live
 - Each check is an array of executable and arguments, such as `["python3","-m","unittest","discover","-v"]`. Checks run in sequence from the fresh project root. Provide real checks that fail on missing functionality. Python's unittest discovery can report success when zero tests are found. Prefer named tests for task checks.
 - No dependencies are installed. For a trusted Python project, activate its prebuilt virtual environment first or name its absolute Python executable in the checks. Ignored files, local virtual environments, node_modules, LFS data and submodule checkouts are absent from this snapshot. Use small projects without these dependencies for the first trial.
 
+## Managed execution and isolated checks
+
+Both controls are optional. Start with the offline demo in a Ubuntu user session that supports these features.
+
+| Command | Behavior |
+|---|---|
+| `./local demo --service` | Start a transient systemd user unit and require its CPU, memory and task ceilings. |
+| `./local demo --isolate-checks` | Run every verification command in a fresh Bubblewrap namespace. |
+| `./local demo --service --isolate-checks` | Combine both controls. |
+| `./local resume JOB_ID --service` | Recover an interrupted managed demo. Add `--live` for a provider job. |
+
+The service uses the same status, stop, event and report commands as `--background`. Choose one launch mode. AIDC prints the unit name and job ID after admission. The unit runs once, without a boot installation, auto-restart or automatic resubmission. Use `./local status JOB_ID --events` to check the outcome. A managed job needs `--service` again on resume.
+
+The default ceilings for the whole unit are 400% CPU (four CPU equivalents), 12 GiB memory and 512 Linux tasks including threads. To change one or more limits, add the optional `service_limits` object to the existing profile. For example, `"service_limits": {"cpu_percent": 200, "memory_mib": 6144, "tasks": 256}` reduces the limits for a smaller host. The supervisor checks visible cgroup v2 ceilings before starting. Missing limits or an unavailable manager stop the launch.
+
+A managed live worker relies on OpenCode's existing user profile and the environment available to the user manager. The launcher does not add your shell's API key, custom OpenCode configuration or proxy settings to the unit command. Keep credentials in OpenCode. Test the public smoke job in the foreground before using managed live mode.
+
+**Scope of isolation.** Only verification commands run inside Bubblewrap. The OpenCode worker still runs as the local user. Use trusted code. Each isolated check receives the verification tree at `/work`, read-only `/usr`, a fresh temporary directory, a private home and a minimal environment. Host network, home-based toolchains and user-installed dependencies are absent. AIDC tests namespace creation before dispatch. If the probe fails, it stops without rerunning the check directly. The isolation requirement is stored on the job and reapplied on resume.
+
 ## Observe and recover
 
 Run from the checkout root. Substitute the printed job identifier for `JOB_ID`.
@@ -120,7 +139,7 @@ After approving the diff on the recorded base, `git -C "$repo" apply "$patch"` w
 | model | OpenRouter Nemotron 3.5 Super VL free route | Use the exact provider/model name supported by your OpenCode installation. |
 | opencode | opencode | Find the executable in PATH. For the Ubuntu Rune desktop launcher, try its bundled CLI. An explicit path overrides discovery. |
 
-Two workers require at least four available CPU threads, 11 GiB total RAM, 5 GiB available memory and 5 GiB of free space. These thresholds are conservative heuristics for remote inference. Larger repositories and builds need more space. At least 1 GiB free on the state volume is required for jobs. There is one active job per state directory.
+Two workers require at least four effective CPU slots, 11 GiB total RAM, 5 GiB available memory, 5 GiB of free space and at least 128 remaining Linux task slots when a limit is visible. The scheduler accounts for parent cgroups as well as the current one. These thresholds are conservative heuristics for remote inference. Larger repositories and builds need more space. At least 1 GiB free on the state volume is required for jobs. There is one active job per state directory.
 
 ### Troubleshooting
 

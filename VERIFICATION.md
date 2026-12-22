@@ -64,6 +64,21 @@ All 48 tests passed under Python 3.14.4 on Ubuntu 26.04.1. The 13 new cases cove
 
 The smoke tests exercised the installed OpenCode binary. There was no verified model response or model-generated patch. The account connection, route availability and real model throughput remain unverified. These session restrictions may differ from a normal user terminal. No desktop settings were changed.
 
+## Development build 0.2.0.dev3 · December 22, 2026
+
+All 63 automated tests passed on Python 3.14.4. The 15 additional tests exercise resource ceilings, service admission, secret handling, managed resume, isolation requirements and failure paths. Run `python3 -m unittest discover -s tests -v` from the checkout root to reproduce the suite.
+
+| Evidence | Outcome |
+|---|---|
+| Actual detached execution | The arithmetic demo completed three tasks in five attempts with a patch and report. The initial malformed tool call and wrong answer were both recovered. |
+| Host measurements | The supervisor read the current cgroup v2 hierarchy. It reported eight effective CPU slots and changed the one- or two-worker admission estimate as available memory crossed 5 GiB. |
+| Simulated cgroup trees | Parent CPU and memory constraints, task pressure, missing files and incomplete hard limits were tested with controlled inputs. |
+| Managed execution | A stand-in manager started the Python supervisor and exercised the admission handshake, real Git worktrees, task checks and report publication. Separate tests exercised the controller checks. The real user bus was inaccessible. The local unit verifier also failed during socket setup. No real unit or enforcement was verified. |
+| Verification isolation | A stand-in launcher confirmed all four task checks and the integration check used the required command wrapper. Installed Bubblewrap 0.11.1 was denied namespace creation. The real probe rejected the job without host fallback. Actual namespace isolation remains unverified. |
+| OpenRouter | The installed CLI's provider list command failed at log initialization on the read-only filesystem. No account conclusion follows. The existing connection was left unchanged. |
+
+On a host with a functioning user service manager and namespace support, run `./local demo --service --isolate-checks` and inspect the resulting job with `./local status JOB_ID --events`. This offline exercise uses no provider. A successful launch acknowledges admission. Confirm the final state is PASSED and review the report.
+
 ## Remaining live checks
 
 1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.

@@ -32,6 +32,12 @@ The baseline ran locally on Ubuntu 26.04.1 with Python 3.14.4. All 29 tests pass
 
 The installed CLI ran the public smoke entry point. Its normal log directory was read-only under the session restrictions. With temporary writable data, state and cache directories, the CLI emitted a structured error before its standalone server became ready. The session independently rejected a loopback listener and failed to resolve OpenRouter. These results concern this execution environment. They do not establish an account problem. No live model response was verified.
 
+## Managed execution and isolation · 0.2.0.dev3
+
+Added optional systemd user services with CPU, memory and task ceilings, cgroup-aware worker selection and opt-in Bubblewrap isolation for verification commands. Each managed launch requires visible limits. A job that requires isolation cannot quietly drop it on resume. Ordinary detached mode remains available.
+
+The user reported that OpenRouter is connected in OpenCode. Leave credentials there. The current session blocked OpenCode's log write before it could list providers and also denied local sockets, user manager access and namespace creation. No credential was requested or copied into AIDC. See [verification](VERIFICATION.md) for the limits of testing.
+
 ## Next validation
 
-Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. An optional managed user service, restart policy, retention and proactive quota management remain future work.
+Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. Verify the managed service and isolated checks with the offline demo in a user session that supports those features. Retention, proactive quota management and full coding-worker isolation remain open.

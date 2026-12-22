@@ -15,7 +15,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, quota, report
+from . import background, isolation, quota, report, service
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -45,6 +45,9 @@ def arguments(argv):
     run = sub.add_parser("run", help="run a trusted job on a local Git project")
     run.add_argument("repo", type=Path)
     run.add_argument("manifest", type=Path)
+    for p in (demo, smoke, run):
+        p.add_argument("--isolate-checks", action="store_true",
+                       help="require Bubblewrap for verification, with no network or user home")
     for p in (smoke, run):
         p.add_argument("--live", action="store_true", required=True, help="permit a real provider call")
     status = sub.add_parser("status", help="list recent jobs or inspect a job")
@@ -54,7 +57,9 @@ def arguments(argv):
     resume.add_argument("job")
     resume.add_argument("--live", action="store_true")
     for p in (demo, run, smoke, resume):
-        p.add_argument("--background", action="store_true", help="run in a separate Linux session")
+        modes = p.add_mutually_exclusive_group()
+        modes.add_argument("--background", action="store_true", help="run in a separate Linux session")
+        modes.add_argument("--service", action="store_true", help="use a resource-limited systemd user service")
     stop = sub.add_parser("stop", help="request an orderly interruption of a running job")
     stop.add_argument("job")
     sub.add_parser("reconcile", help="mark abandoned jobs interrupted under the supervisor lock")
@@ -67,11 +72,11 @@ def open_run(home, key):
     return Run(home / "jobs" / key)
 
 
-async def launch(run, cfg, exe):
+async def launch(run, cfg, exe, sandbox=None):
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     loop.add_signal_handler(signal.SIGTERM, task.cancel)
-    work = asyncio.create_task(Supervisor(run, cfg, exe).execute())
+    work = asyncio.create_task(Supervisor(run, cfg, exe, sandbox=sandbox).execute())
     try:
         while not work.done():
             await asyncio.wait([work], timeout=.2)
@@ -112,6 +117,9 @@ def main(argv=None, *, worker=False):
     if getattr(args, "background", False) and not worker:
         return background.start(argv)
     home = args.home.expanduser().resolve()
+    if getattr(args, "service", False) and not worker:
+        command, unit = service.command(args, home)
+        return background.start(argv, command=command, unit=unit, env=service.manager_env())
     if args.action == "stop":
         run = open_run(home, args.job)
         try:
@@ -145,21 +153,28 @@ def main(argv=None, *, worker=False):
                 print(cooldown)
                 ready = False
         return 0 if ready else 2
+    if args.service:
+        service.verify(cfg)
     with exclusive(home):
         if resources(home)["disk"] < 1:
             raise Problem("Free at least 1 GiB on the state volume")
         exe = None
+        sandbox = None
         if args.action == "resume":
             run = open_run(home, args.job)
             try:
                 meta = run.meta()
                 if run.state() in {"PASSED", "FAILED"}:
                     raise Problem("Job already finished. Submit a new job instead")
+                if meta.get("require_service") and not args.service:
+                    raise Problem("Resume this managed job with --service")
                 if meta["mode"] != "demo":
                     if not args.live:
                         raise Problem("Add --live to resume a provider job")
                     quota.admit(home, meta["model"])
                     exe = live_executable(cfg, home)
+                if meta.get("isolate_checks"):
+                    sandbox = isolation.probe(home)
                 if revision(Path(meta["source"])) != meta["base"]:
                     raise Problem("Source revision changed. Restore it before resuming")
             except Exception:
@@ -168,6 +183,8 @@ def main(argv=None, *, worker=False):
         else:
             if args.action in {"run", "smoke"}:
                 quota.admit(home, cfg["model"])
+            if args.isolate_checks:
+                sandbox = isolation.probe(home)
             if args.action == "run":
                 source = args.repo.expanduser().resolve()
                 if home.is_relative_to(source) or source.is_relative_to(home):
@@ -184,7 +201,7 @@ def main(argv=None, *, worker=False):
                 base = revision(source)
             attempts = {"smoke": 1, "demo": 2}.get(args.action, cfg["attempts"])
             meta = dict(spec=spec, source=str(source), base=base, mode=args.action, model=cfg["model"],
-                        attempts=attempts)
+                        attempts=attempts, isolate_checks=args.isolate_checks, require_service=args.service)
             run = Run.create(home, meta)
         try:
             print("Source", run.meta()["source"], "at", run.meta()["base"], flush=True)
@@ -195,7 +212,7 @@ def main(argv=None, *, worker=False):
             try:
                 if worker:
                     background.redirect(run)
-                ok = asyncio.run(launch(run, cfg, exe))
+                ok = asyncio.run(launch(run, cfg, exe, sandbox))
             finally:
                 run.control(False)
             run.status()

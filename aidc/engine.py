@@ -10,7 +10,7 @@ from .config import Problem, capacity, resources
 from .process import execute
 from .spec import ancestors, validate
 from .store import save
-from . import quota, workspace as ws
+from . import isolation, quota, workspace as ws
 
 FATAL = {"AUTH_OR_PERMISSION", "RATE_LIMIT", "LAUNCH_ERROR", "SCOPE_VIOLATION",
          "PROFILE_READ_ONLY", "STANDALONE_FAILED", "NETWORK_UNAVAILABLE"}
@@ -34,8 +34,10 @@ def record(path, outcome):
     save(path, (json.dumps(asdict(outcome), indent=2) + "\n").encode())
 
 
-async def verify(checks, path, seconds, folder):
+async def verify(checks, path, seconds, folder, sandbox=None):
     for i, argv in enumerate(checks, 1):
+        if sandbox:
+            argv = isolation.check_command(sandbox, path, argv)
         outcome = await execute(argv, path, seconds)
         record(folder / f"check-{i}.json", outcome)
         if outcome.reason:
@@ -45,9 +47,12 @@ async def verify(checks, path, seconds, folder):
 
 
 class Supervisor:
-    def __init__(self, run, cfg, executable=None):
+    def __init__(self, run, cfg, executable=None, *, sandbox=None):
         self.run = run
         self.meta = run.meta()
+        if bool(self.meta.get("isolate_checks")) != bool(sandbox):
+            raise Problem("Verification isolation does not match the saved job")
+        self.sandbox = sandbox
         self.cfg = cfg
         self.executable = executable
         if (executable is None) != (self.meta["mode"] == "demo"):
@@ -84,7 +89,7 @@ class Supervisor:
         save(folder / "candidate.patch", patch)
         self.run.task(key, "VERIFYING")
         with ws.tree(self.repo, self.base, [*prerequisite, patch]) as clean:
-            reason, detail = await verify(task["checks"], clean, self.cfg["check_seconds"], folder)
+            reason, detail = await verify(task["checks"], clean, self.cfg["check_seconds"], folder, self.sandbox)
         if reason:
             return reason, detail, None
         return "", "", patch
@@ -151,7 +156,7 @@ class Supervisor:
                 with ws.tree(self.repo, self.base, patches) as combined:
                     result = ws.difference(combined)
                     reason, _ = await verify(self.meta["spec"]["checks"], combined,
-                                              self.cfg["check_seconds"], self.run.path)
+                                              self.cfg["check_seconds"], self.run.path, self.sandbox)
                     if reason:
                         self.run.job("FAILED", "Integration check failed")
                         return False

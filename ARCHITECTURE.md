@@ -1,9 +1,9 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev2
+## Software architecture · laptop edition 0.2.0.dev3
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
-**Scope.** This first increment implements noninteractive execution plus a small working version of persistence, parallel dispatch and verification. The service, dashboard and external integrations described in the final sections are planned work. The initial system serves a single trusted user on Linux.
+**Scope.** This first increment implements noninteractive execution plus a small working version of persistence, parallel dispatch and verification. A transient user service is optional. The management API, dashboard and external integrations are planned work. The initial system serves a single trusted user on Linux.
 
 ### Why this split matters
 
@@ -43,6 +43,9 @@ Rebuild all patches from the pinned base ──► integration checks
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
 | `diagnostics.py` | Optional runtime checks, error guidance and event summaries | Runtime probes make no model request. Event summaries allow only fixed labels and numeric metrics. |
 | `quota.py` | Store provider retry deadlines and check admission | Respect explicit wait times across CLI sessions under the existing state lock. |
+| `service.py` | Start a transient user unit and verify resource ceilings | A service request cannot silently run unmanaged. |
+| `limits.py` | Combine CPU, RAM and task limits across the cgroup hierarchy | A less restrictive child cannot increase available capacity above its parent. |
+| `isolation.py` | Launch task and integration checks in Bubblewrap | A required isolation probe must pass on both submission and resume. |
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
 | `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
@@ -147,10 +150,10 @@ Resume uses the original revision, graph, model and attempt budget. Worker count
 | Condition at job start | Effective limit |
 |---|---|
 | Below 1 GiB free disk space | Refuse launch |
-| At least four schedulable CPU threads, 11 GiB total memory, 5 GiB available memory and 5 GiB free disk | Up to two workers |
+| At least four effective CPU slots, 11 GiB total memory, 5 GiB available memory, 5 GiB free disk and 128 remaining task slots where constrained | Up to two workers |
 | Smaller host or incomplete RAM measurements | One worker |
 
-The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. RAM is measured using Linux `/proc/meminfo`. Container limits, GPU memory, battery and thermal pressure are not measured. Limits apply at admission. This release does not reserve memory or enforce per-worker quotas. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. A detached supervisor can survive terminal closure. Laptop suspend pauses useful work.
+The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. Admission starts from process CPU affinity and Linux `/proc/meminfo`. The current unified cgroup and each visible ancestor constrain the estimate through `cpu.max`, `memory.max`, `memory.current`, `pids.max` and `pids.current`. Unreadable usage under a known cap reduces concurrency to one. The profile does not measure GPU memory, battery or thermal pressure. Managed ceilings cover the whole job. They do not reserve resources for individual workers. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. A detached supervisor can survive terminal closure. Laptop suspend pauses useful work.
 
 ## Local job control
 
@@ -162,9 +165,19 @@ After a crash, `reconcile` requires the same exclusive lock. It marks abandoned 
 
 The CLI probes help in a temporary home without provider credentials. For the default command only, Rune desktop help triggers a second probe of `/usr/share/opencode/opencode-cli`. An explicit executable path remains authoritative. Actual model runs use the configured user profile.
 
+### Managed user units
+
+An explicit `--service` launch uses `systemd-run --user` with an ephemeral name, the checkout as working directory, and a fresh Linux session. The launcher only forwards the selected action, absolute paths or job ID and requested flags. The managed child repeats the normal admission path inside its unit. It confirms visible hard ceilings at or below the requested values before claiming work. The launcher receives an acknowledgement after the child takes the state lock, opens the job log and redirects its streams. Service-manager failure never selects another execution mode.
+
+The unit requests a private umask, no new privileges, a mixed shutdown with a 30-second timeout, group termination on out-of-memory and no automatic restart. Managed submissions require managed resume. Current profile limits are checked again on resume. A surviving terminal state in SQLite determines completion. After an abrupt termination, use reconciliation before resuming abandoned work.
+
+### Verification isolation
+
+An opt-in probe executes a minimal Python check against an empty disposable directory. A successful probe enables the same Bubblewrap command builder for every task test and combined integration test. The Linux namespace policy uses a writable bind for the disposable worktree, read-only system programs, a fresh home, an empty temporary filesystem and a separate network namespace. The original source, supervisor state and OpenCode profile are outside those mounts. Each verification stage retains its normal timeout and process-group cleanup. Jobs persist their isolation choice. Legacy jobs retain the original behavior. Explicit verification isolation still leaves the coding worker outside the check namespace.
+
 ## Trust boundaries
 
-- **Code execution.** A worktree protects the ordinary edit workflow from conflicts. An agent, plugin, project configuration or test can still access any file, network endpoint or credential available to its OS user. Only run trusted jobs and repositories. Use a restricted account or disposable VM for initial trials. Avoid production credentials.
+- **Code execution.** A worktree protects the ordinary edit workflow from conflicts. An agent, plugin, project configuration or ordinary host test can still access any file, network endpoint or credential available to its OS user. Only run trusted jobs and repositories. Use a restricted account or disposable VM for initial trials. Avoid production credentials.
 - **Model traffic.** Live prompts, accessible repository content and a bounded excerpt of failed checks can reach the model provider. Check the [free endpoint's data policy](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free). Use public examples only on that endpoint. Choose a provider approved for the data before working with private material.
 - **Secrets.** No key is required in the manifest or AIDC profile. The process runner supplies a small environment including home and PATH. OpenRouter credentials from the environment, selected proxy settings and OpenCode configuration paths are passed only to live agents. OpenCode may use its own stored credentials. Check output receives best-effort redaction. Source, prompts, diffs and test records can still contain sensitive data. Prompt arguments may appear in local process listings.
 - **Local records.** The CLI sets a restrictive umask. Keep the state location private. Run records and sample repositories accumulate until removed by the operator. Normal temporary worktrees are removed on exit. OpenCode session storage is separate.
@@ -196,8 +209,8 @@ The following interfaces are design targets. The current build exposes a CLI onl
 ## Delivery sequence and acceptance gates
 
 1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The remaining machine-specific gate is the live OpenCode smoke test on the target laptop.
-2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm actual CLI events and latency, then evaluate managed user services, retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
-3. **Parallel development hardening.** Add separate toolchain environments, container boundaries and resource controls. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
+2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm live CLI events and latency, run the managed service on an unrestricted user manager, then evaluate retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
+3. **Parallel development hardening.** Verify Bubblewrap on a namespace-capable host. Add per-worker toolchain environments and container boundaries for the coding agents. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
 4. **Local dashboard.** Provide a versioned API and Angular client. Confirm event replay after disconnect, cancellation, progress reporting and diff review.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.
 6. **Long-run validation.** Exercise overnight jobs, crash recovery, disk pressure, cost limits and backup restoration. Measure progress, time-to-recovery and intervention frequency before raising concurrency.

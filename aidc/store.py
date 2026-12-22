@@ -152,6 +152,10 @@ class Run:
     def status(self, tail=0):
         meta = self.meta()
         print(self.path.name, self.state(), meta["spec"]["title"], f"({meta['mode']})")
+        if meta.get("require_service"):
+            print("  Managed job requires --service")
+        if meta.get("isolate_checks"):
+            print("  Verification requires Bubblewrap")
         for r in self.db.execute("""SELECT t.id,t.state,t.tries,a.reason,a.event_count,a.last_activity,
                                 coalesce(a.end,?) - a.start AS seconds FROM tasks t
                                 LEFT JOIN attempts a ON t.id=a.task AND t.tries=a.n""", (time.time(),)):

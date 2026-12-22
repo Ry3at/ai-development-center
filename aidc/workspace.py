@@ -11,7 +11,8 @@ MAX_PATCH = 4 * 1024 * 1024
 
 
 def git(cwd, *args, data=b""):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # Local Git never needs model credentials, proxy credentials or application tokens.
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "USER", "LOGNAME") if k in os.environ}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
                GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
     cmd = ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Local AIDC",
