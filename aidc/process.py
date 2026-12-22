@@ -9,6 +9,7 @@ import time
 
 from .diagnostics import EVENT_TYPES
 from .quota import retry_deadline
+from .usage import Usage
 
 RAW = re.compile(r"<(?:\|?tool_call[s]?\|?|function(?:_call)?|invoke)(?:\s|=|>)|"
                  r"<\|(?:tool_call_start|python_tag)\|>|[\"']tool_calls[\"']\s*:", re.I)
@@ -64,6 +65,7 @@ class Capture:
         self.events = 0
         self.raw = False
         self.kinds = {}
+        self.usage = Usage()
 
     def line(self, text, stderr):
         if not self.agent:
@@ -82,6 +84,8 @@ class Capture:
             return
         kind = obj["type"]
         self.events += 1
+        if kind == "step_finish":
+            self.usage.observe(obj.get("part"))
         if kind not in {"ping", "heartbeat", "server.heartbeat"}:
             self.last = time.monotonic()
             if self.first_activity is None:
@@ -184,7 +188,7 @@ async def execute(argv, cwd, timeout, *, idle=None, agent=False, live=False, pro
     try:
         while True:
             if progress and time.monotonic() >= next_report:
-                progress(cap.events, time.monotonic() - cap.last)
+                progress(cap.events, time.monotonic() - cap.last, cap.usage)
                 next_report = time.monotonic() + 2
             if all(t.done() for t in streams):
                 for t in streams:
@@ -205,6 +209,6 @@ async def execute(argv, cwd, timeout, *, idle=None, agent=False, live=False, pro
                 t.cancel()
         await asyncio.gather(*streams, return_exceptions=True)
         await proc.wait()
-    if progress:
-        progress(cap.events, time.monotonic() - cap.last)
+        if progress:
+            progress(cap.events, time.monotonic() - cap.last, cap.usage)
     return cap.result(proc.returncode, reason, start)

@@ -11,6 +11,7 @@ import tempfile
 import uuid
 
 from .config import Problem
+from .usage import Usage
 from .diagnostics import HINTS, event_summary
 
 
@@ -139,10 +140,27 @@ class Run:
             self.event(key, "RUNNING", f"attempt {n}")
         return n
 
-    def progress(self, key, n, count, quiet_for):
+    def metering(self):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'").fetchone():
+            return {}
+        return {(key, n): Usage(**json.loads(data)) for key, n, data in
+                self.db.execute("SELECT task,n,metrics FROM usage")}
+
+    def total_usage(self):
+        total = Usage()
+        for item in self.metering().values():
+            total.add(item)
+        return total
+
+    def progress(self, key, n, count, quiet_for, usage=None):
         with self.db:
             self.db.execute("UPDATE attempts SET event_count=?,last_activity=? WHERE task=? AND n=?",
                             (count, time.time() - quiet_for, key, n))
+            if usage and usage.steps:
+                self.db.execute("CREATE TABLE IF NOT EXISTS usage (task TEXT, n INTEGER, metrics TEXT, "
+                                "PRIMARY KEY(task,n))")
+                self.db.execute("INSERT OR REPLACE INTO usage VALUES(?,?,?)",
+                                (key, n, json.dumps(vars(usage))))
 
     def task(self, key, state, reason="", feedback="", patch=None):
         with self.db:
@@ -204,6 +222,9 @@ class Run:
                   f"{(r['seconds'] or 0):.2f}s  {r['reason'] or ''}{activity}")
             if r["state"] == "FAILED" and r["reason"] in HINTS:
                 print("   ", HINTS[r["reason"]])
+        usage = self.total_usage()
+        if usage.steps:
+            print("  OpenCode", usage.summary())
         if tail:
             attempts = self.db.execute("SELECT task,n FROM attempts ORDER BY start DESC LIMIT ?", (tail,))
             for attempt in reversed(list(attempts)):

@@ -74,7 +74,7 @@ class Supervisor:
             cmd = command(self.executable, self.meta["model"], task, n, feedback)
             outcome = await execute(cmd, path, self.cfg["task_seconds"], idle=self.cfg["idle_seconds"],
                                     agent=True, live=self.executable is not None,
-                                    progress=lambda count, quiet: self.run.progress(key, n, count, quiet))
+                                    progress=lambda count, quiet, usage: self.run.progress(key, n, count, quiet, usage))
             if self.executable and outcome.reason == "RATE_LIMIT" and outcome.retry_at:
                 quota.remember(self.run.path.parent.parent, self.meta["model"], outcome.retry_at)
             record(folder / "agent.json", outcome)
@@ -116,13 +116,25 @@ class Supervisor:
         try:
             while True:
                 rows = self.run.rows()
+                # Re-evaluate admission between waves. Never cancel a sibling for pressure.
+                host = resources(self.run.path)
+                slots = min(self.workers, capacity(host))
+                if self.executable and (limit := self.cfg.get("job_token_limit")):
+                    usage = self.run.total_usage()
+                    if usage.input + usage.output >= limit:
+                        slots = 0
+                if host["disk"] < 1:
+                    slots = 0
                 for key, task in self.tasks.items():
                     if key in active or rows[key]["state"] not in {"PENDING", "RETRY"}:
                         continue
                     deps = [rows[k]["state"] for k in task["depends_on"]]
                     if self.stop or any(s in {"FAILED", "BLOCKED"} for s in deps):
                         self.run.task(key, "BLOCKED", "dispatch stopped" if self.stop else "dependency failed")
-                    elif all(s == "PASSED" for s in deps) and len(active) < self.workers:
+                    elif not slots and not active:
+                        raise Problem("Free at least 1 GiB before resume" if host["disk"] < 1 else
+                                      "Job token limit reached. Review usage and profile before resume")
+                    elif all(s == "PASSED" for s in deps) and len(active) < slots:
                         active[key] = asyncio.create_task(self.worker(key))
                 if not active:
                     rows = self.run.rows()

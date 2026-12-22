@@ -204,3 +204,24 @@ class Jobs(unittest.TestCase):
         self.assertFalse(self.execute(run, exe))
         self.assertEqual(run.rows()["addition"]["tries"], 1)
         self.assertEqual(run.rows()["addition"]["state"], "FAILED")
+
+    def test_meter_stops_retries_without_spending_an_attempt(self):
+        self.cfg["job_token_limit"] = 20
+        run = self.job("run", 2)
+        exe = self.fake("print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=12,output=8)))))")
+        for _ in range(2):
+            with self.assertRaisesRegex(config.Problem, "token limit"):
+                self.execute(run, exe)
+            self.assertEqual(run.state(), "INTERRUPTED")
+            self.assertEqual(run.rows()["addition"]["tries"], 1)
+        self.cfg["job_token_limit"] = 21
+        exe = self.fake("Path('add.py').write_text('def add(a,b): return a+b')")
+        self.assertTrue(self.execute(run, exe))
+
+    def test_disk_pressure_before_dispatch(self):
+        run = self.job()
+        with patch("aidc.engine.resources", return_value={"disk":.5}), patch("aidc.engine.capacity", return_value=1):
+            with self.assertRaisesRegex(config.Problem, "1 GiB"):
+                self.execute(run)
+        self.assertEqual(run.rows()["addition"]["tries"], 0)
+        self.assertEqual(run.state(), "INTERRUPTED")

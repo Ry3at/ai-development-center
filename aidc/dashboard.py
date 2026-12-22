@@ -63,14 +63,17 @@ def details(run, after=0):
     tasks = run.rows()
     attempts = [dict(row) for row in run.db.execute(
         "SELECT task,n,start,end,reason,event_count FROM attempts ORDER BY start")]
+    metering = run.metering()
     for item in attempts:
+        usage = metering.get((item["task"], item["n"]))
+        item["usage"] = vars(usage) if usage else None
         item["hint"] = HINTS.get(item["reason"], "")
     events = [dict(row) for row in run.db.execute(
         "SELECT seq,ts,task,state,note FROM events WHERE seq>? ORDER BY seq LIMIT 500", (after,))]
     return dict(**summary(run), base=meta["base"], model=meta["model"] if meta["mode"] != "demo" else "",
                 tasks=projects.graph(meta["spec"], tasks), registration=meta.get("registration"),
                 budget=meta.get("attempts", 0),
-                attempts=attempts, events=events)
+                attempts=attempts, usage=vars(run.total_usage()), events=events)
 
 
 def patch_view(run):

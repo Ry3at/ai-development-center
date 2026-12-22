@@ -1,0 +1,53 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from aidc import config, dashboard
+from aidc.demo import sample
+from aidc.process import Capture
+from aidc.store import Run
+from aidc.usage import Usage
+
+
+class Metering(unittest.TestCase):
+    def test_only_numeric_step_metrics(self):
+        cap = Capture(True)
+        part = dict(tokens=dict(input=4, output=7, cache=dict(read=8, write=2), reasoning=3),
+                    cost=0.03, text="PRIVATE")
+        for kind in ("text", "step_start", "step_finish", "step_finish"):
+            cap.line(json.dumps(dict(type=kind, part=part)), False)
+        self.assertEqual(cap.usage, Usage(2, 8, 14, 6, 16, 4, .06))
+        self.assertNotIn("PRIVATE", cap.usage.summary())
+        for n in (False, None, "4", -1, 10**20, 1.5):
+            cap.usage.observe(dict(tokens=dict(input=n, output=2)))
+        self.assertEqual(cap.usage.steps, 2)
+        cap.usage.observe(dict(tokens=dict(input=1, output=2), cost=float("inf")))
+        self.assertIsNone(cap.usage.cost)
+
+    def test_persistent_snapshots_across_attempts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            _, spec = sample(home, True)
+            run = Run.create(home, dict(spec=spec, mode="run", base="abc", model="test/model"), quiet=True)
+            self.assertEqual(run.metering(), {})
+            for n in (1, 2):
+                run.start("addition")
+                for count in (1, 2):
+                    run.progress("addition", n, count, 0, Usage(count, 7*count, 2, cost=0))
+                run.task("addition", "RETRY")
+            run.close()
+            with dashboard.record(home, run.path.name) as reopened:
+                data = dashboard.details(reopened)
+                self.assertEqual(data["usage"]["input"], 28)
+                self.assertEqual(data["usage"]["cost"], 0)
+                self.assertEqual(data["attempts"][1]["usage"]["output"], 2)
+
+    def test_limit_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cfg = config.load_config(home)
+            for value in (0, True, 1.2, 10**14):
+                (home/"config.json").write_text(json.dumps(dict(cfg, job_token_limit=value)))
+                with self.assertRaises(config.Problem):
+                    config.load_config(home)
