@@ -41,6 +41,15 @@ def arguments(argv):
     doctor_cmd = sub.add_parser("doctor", help="check resources and OpenCode CLI compatibility")
     doctor_cmd.add_argument("--runtime", action="store_true",
                             help="also check OpenCode storage, loopback and OpenRouter DNS without inference")
+    render = sub.add_parser("render", help="convert Markdown or text into a new DOCX or PDF locally")
+    render.add_argument("source", type=Path)
+    render.add_argument("destination", type=Path)
+    intake = sub.add_parser("intake", help="prepare a new local Git workspace from selected files")
+    intake.add_argument("destination", type=Path)
+    intake.add_argument("files", nargs="+", type=Path)
+    deliver = sub.add_parser("deliver", help="export changed files from a passed job into a new directory")
+    deliver.add_argument("job")
+    deliver.add_argument("destination", type=Path)
     compose = sub.add_parser("compose", help="combine reviewed workstreams into one dependency graph")
     compose.add_argument("workflow", type=Path)
     compose.add_argument("--output", type=Path, required=True)
@@ -219,6 +228,16 @@ def main(argv=None, *, worker=False):
         from .dashboard import launch_panel
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         return launch_panel(home, args)
+    if args.action == "render":
+        from .files import render
+        return render(args.source, args.destination)
+    if args.action == "intake":
+        from .files import intake
+        return intake(home, args.destination, args.files)
+    if args.action == "deliver":
+        from .files import deliver
+        with closing(open_run(home, args.job)) as run:
+            return deliver(run, args.destination)
     if args.action == "queue":
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         queue.show(home, args.report)

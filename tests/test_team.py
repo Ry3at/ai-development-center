@@ -1,11 +1,13 @@
 import asyncio
+import contextlib
+import io
 import copy
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from aidc import agents, compose, config, planner, projects, workspace
+from aidc import files, compose, config, planner, projects, workspace
 from aidc.demo import EXAMPLES
 from aidc.engine import Supervisor
 from aidc.spec import validate
@@ -116,11 +118,24 @@ print(json.dumps(dict(type='step_finish')))
         workspace.git(self.repo, "apply", "--check", str(run.path/"result.patch"))
         self.assertEqual(len(list(run.path.glob("*/*/candidate.patch"))), 4)
 
+    def test_delivery_matches_verified_patches(self):
+        run = self.execute()
+        root = self.root / "output"
+        with contextlib.redirect_stdout(io.StringIO()):
+            files.deliver(run, root)
+        self.assertEqual({p.name for p in root.iterdir()}, {"model-card.md","train.csv","metrics.json","classifier.py"})
+        self.assertEqual(json.loads((root / "metrics.json").read_text())["correct"], 4)
+        self.assertRaises(config.Problem, files.deliver, run, root)
+        (run.path / "result.patch").write_text("tampered")
+        self.assertRaises(config.Problem, files.deliver, run, self.root / "changed")
+        self.assertFalse((self.root / "changed").exists())
+
     def test_gate_failure_blocks_next_stream(self):
         self.spec["tasks"][3]["checks"] = [["false"]]
         run = self.execute()
         self.assertEqual(run.state(), "FAILED")
         self.assertEqual(run.rows()["docs-card"]["state"], "BLOCKED")
+        self.assertRaises(config.Problem, files.deliver, run, self.root / "bad")
         self.assertFalse((run.path / "result.patch").exists())
 
     def test_review_rejects_without_shopping_for_approval(self):
