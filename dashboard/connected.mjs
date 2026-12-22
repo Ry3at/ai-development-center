@@ -78,6 +78,22 @@ try {
   expected.tasks[0].id='sum';
   expected.tasks[2].depends_on[0]='sum';
   assert.deepEqual(JSON.parse(readFileSync(path)),expected);
+  await editor.locator('input[type=file]').setInputFiles('../examples/team/arithmetic.json');
+  await node('audit').click();
+  await field('Review criteria').waitFor();
+  assert.equal(await field('Agent role').inputValue(),'review');
+  await field('Agent role').selectOption('gate');
+  await field('Check purpose').waitFor();
+  await node('guide').click();
+  await field('Worker prompt').waitFor();
+  assert.equal(await field('Agent role').inputValue(),'documents');
+  await field('Agent role').selectOption('architect');
+  const roleDownload=page.waitForEvent('download');
+  await button('Download plan').click();
+  const rolePath=join(home,'assigned.json');
+  await (await roleDownload).saveAs(rolePath);
+  const assigned=JSON.parse(readFileSync(rolePath));
+  assert.deepEqual(assigned.tasks.map(t=>t.role),['software','architect','gate']);
   for(const width of [390,1280]){
     await page.setViewportSize({width,height:820});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));

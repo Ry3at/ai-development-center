@@ -1,12 +1,13 @@
-import {Component, computed, signal} from '@angular/core';
+import {Component, computed, input, signal} from '@angular/core';
 import {Task, TaskGraph} from './graph';
 
 interface DraftTask {
-  id:string; prompt:string; files:string; depends:string[]; checks:string;
+  id:string; role?:string; prompt:string; files:string; depends:string[]; checks:string;
 }
 const blank = (id:string):DraftTask=>({id,prompt:'',files:'',depends:[],checks:''});
 const identifier=/^[a-z][a-z0-9_-]{0,39}$/;
 const printable=(s:string)=>!/[\p{C}\p{Zl}\p{Zp}]/u.test(s);
+const readOnly=(role?:string)=>role==='gate'||role==='review';
 const paths=(t:DraftTask)=>t.files.split('\n').filter(Boolean);
 
 function commands(text:string):string[][]|null {
@@ -31,7 +32,7 @@ function graph(tasks:DraftTask[]):Task[] {
     if(!ready.length)throw Error('Unknown prerequisite or dependency cycle.');
     for(const t of ready)levels.set(t.id,Math.max(-1,...t.depends.map(parent=>levels.get(parent)!))+1);
   }
-  return tasks.map(t=>({id:t.id,level:levels.get(t.id)!,files:paths(t),depends:t.depends,
+  return tasks.map(t=>({id:t.id,role:t.role,level:levels.get(t.id)!,files:paths(t),depends:t.depends,
     state:'DRAFT',tries:0,checks:commands(t.checks)?.length||0}));
 }
 
@@ -41,7 +42,9 @@ function validate(title:string,tasks:DraftTask[],integration:string):string {
   for(const t of tasks){
     if(!t.prompt.trim()||t.prompt.length>16000||t.prompt.includes('\0'))return t.id+' needs a prompt of up to 16,000 characters.';
     const files=paths(t);
-    if(!files.length||files.length>64)return t.id+' needs 1–64 target files.';
+    if(readOnly(t.role)){
+      if(!t.depends.length||files.length)return t.id+' needs prerequisites and no editable files.';
+    }else if(!files.length||files.length>64)return t.id+' needs 1–64 target files.';
     for(const file of files){
       const parts=file.split('/');
       if(file.length>256||!printable(file)||file.includes('\\')||parts.some(part=>
@@ -63,6 +66,9 @@ function validate(title:string,tasks:DraftTask[],integration:string):string {
 
 @Component({selector:'plan-editor',imports:[TaskGraph],templateUrl:'./editor.html'})
 export class PlanEditor {
+  roles=input.required<Record<string,string>>();
+  options=computed(()=>Object.keys(this.roles()));
+  readOnly=readOnly;
   title=signal('Untitled plan');
   tasks=signal([blank('task_1')]);
   focus=signal('task_1');
@@ -136,10 +142,11 @@ export class PlanEditor {
       if(!exact(data,'checks tasks title')||typeof data.title!=='string'||!Array.isArray(data.tasks)||
         !data.tasks.length||data.tasks.length>32)throw Error('Choose an AIDC manifest with 1–32 tasks.');
       const tasks:DraftTask[]=data.tasks.map((t:unknown)=>{
-        if(!exact(t,'checks depends_on files id prompt')||typeof t.id!=='string'||typeof t.prompt!=='string'||
+        if(!(exact(t,'checks depends_on files id prompt')||exact(t,'checks depends_on files id prompt role'))||
+           ('role' in t && (typeof t.role!=='string'||!this.options().includes(t.role)))||typeof t.id!=='string'||typeof t.prompt!=='string'||
            !strings(t.depends_on)||!strings(t.files)||t.files.some(f=>!f||!printable(f)))
           throw Error('Invalid task structure.');
-        return {id:t.id,prompt:t.prompt,files:t.files.join('\n'),depends:t.depends_on,checks:JSON.stringify(t.checks)};
+        return {id:t.id,role:t.role as string|undefined,prompt:t.prompt,files:t.files.join('\n'),depends:t.depends_on,checks:JSON.stringify(t.checks)};
       });
       graph(tasks);
       if(this.dirty()&&!confirm('Replace the current draft and discard unsaved changes?'))return;
@@ -154,7 +161,7 @@ export class PlanEditor {
   download(){
     if(this.problem())return;
     const spec={title:this.title(),checks:commands(this.integration()),tasks:this.tasks().map(t=>({
-      id:t.id,prompt:t.prompt,files:paths(t),depends_on:t.depends,checks:commands(t.checks)
+      id:t.id,role:t.role,prompt:t.prompt,files:paths(t),depends_on:t.depends,checks:commands(t.checks)
     }))};
     const url=URL.createObjectURL(new Blob([JSON.stringify(spec,null,2)+'\n'],{type:'application/json'}));
     const a=document.createElement('a');

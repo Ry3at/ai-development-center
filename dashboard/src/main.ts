@@ -38,6 +38,7 @@ class Panel implements OnDestroy {
   plans = signal<Plan[]>([]);
   showPlans = signal(false);
   editing = signal(false);
+  roles = signal<Record<string,string>>({});
   planId = signal('');
   plan = computed(()=>this.plans().find(p=>p.id===this.planId())||this.plans().find(p=>p.enabled)||this.plans()[0]);
   canControl = computed(()=>this.plans().some(p=>p.enabled && p.id===this.detail()?.registration));
@@ -79,6 +80,7 @@ class Panel implements OnDestroy {
     } else {
       history.replaceState(null,'',location.pathname);
       if(!this.token){this.error.set('Open the private URL printed by ./local dashboard.');return;}
+      void this.api<Record<string,string>>('agents').then(r=>this.roles.set(r)).catch(e=>this.error.set(String(e)));
       void this.refresh();
       this.timer=window.setInterval(()=>void this.refresh(),2000);
     }

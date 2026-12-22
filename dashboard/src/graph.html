@@ -13,15 +13,17 @@
       <button class="node" [style.left.px]="n.x" [style.top.px]="n.y" [title]="n.task.id"
         [attr.aria-pressed]="n.task.id===selected().id" (click)="focus.set(n.task.id)">
         <strong>{{n.task.id}}</strong>
-        <span><i [attr.data-state]="n.task.state"></i>{{n.task.state}} · {{n.task.checks}} {{n.task.checks===1?'check':'checks'}}</span>
+        <span><i [attr.data-state]="n.task.state"></i>{{n.task.state}} · {{n.task.role||'build'}}</span>
       </button>
     }
   </div>
 </div>
 @if(selected();as t){
   <div class="inspector">
-    <strong>{{t.id}}</strong>
+    <strong>{{t.id}}</strong> <span class="role">{{t.role||'build'}}</span>
+    <small> · {{t.checks}} {{t.checks===1?'check':'checks'}}</small>
     <p>Requires {{t.depends.join(', ')||'no other tasks'}} · {{successors().length?'Unlocks '+successors().join(', '):'Final task'}}</p>
-    <div><small>Editable files</small>@for(file of t.files;track file){<code>{{file}}</code>}</div>
+    @if(t.files.length){<div><small>Editable files</small>@for(file of t.files;track file){<code>{{file}}</code>}</div>}
+    @else {<p>{{t.role==='gate'?'Local verification only':'Independent review of prerequisite changes'}}</p>}
   </div>
 }

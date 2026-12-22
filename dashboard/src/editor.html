@@ -23,8 +23,18 @@
       <div class="task-form">
         <div class="between"><h3>Edit task</h3><button (click)="remove()" [disabled]="tasks().length===1">Remove task</button></div>
         <label>Task ID<input #id maxlength="40" [value]="t.id" (change)="rename(id)"></label>
-        <label>Worker prompt<textarea rows="4" maxlength="16000" [value]="t.prompt" (input)="update({prompt:$any($event.target).value})" placeholder="Describe the change and expected behavior"></textarea></label>
+        <label>Agent role
+          <select [value]="t.role||'build'" (change)="update({role:$any($event.target).value})">
+            @for(role of options();track role){
+              <option [value]="role" [selected]="role===(t.role||'build')">{{role==='gate'?'Local gate':role==='build'?'OpenCode build':'aidc-'+role}}</option>
+            }
+          </select>
+        </label>
+        <p>{{roles()[t.role||'build']}}</p>
+        <label>{{t.role==='gate'?'Check purpose':t.role==='review'?'Review criteria':'Worker prompt'}}<textarea rows="4" maxlength="16000" [value]="t.prompt" (input)="update({prompt:$any($event.target).value})" placeholder="Describe the change and expected behavior"></textarea></label>
+        @if(!readOnly(t.role)||t.files){
         <label>Target files · one per line<textarea rows="2" [value]="t.files" (input)="update({files:$any($event.target).value})" placeholder="src/module.py"></textarea></label>
+        }
         <fieldset><legend>Prerequisites</legend>
           @for(other of tasks();track other.id){
             @if(other.id!==t.id){

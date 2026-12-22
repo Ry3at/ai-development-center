@@ -86,6 +86,15 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status_code, 202, res.text)
         return res.json()["id"]
 
+    async def test_role_catalog_is_scoped(self):
+        from aidc.agents import ROLES
+        res = await self.client.get("/v1/agents", headers={"Authorization":""})
+        self.assertEqual(res.status_code, 401)
+        roles = (await self.client.get("/v1/agents")).json()
+        self.assertEqual(set(roles), ROLES)
+        self.assertNotIn("planner", roles)
+        self.assertNotIn(str(self.home), json.dumps(roles))
+
     async def test_access_controls(self):
         for headers, status in [({"Authorization":""},401),({"Host":"untrusted.local"},403),
                                 ({"Origin":"https://other.invalid"},403)]:
