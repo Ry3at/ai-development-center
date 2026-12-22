@@ -57,6 +57,9 @@ def arguments(argv):
     resume = sub.add_parser("resume", help="resume an interrupted job")
     resume.add_argument("job")
     resume.add_argument("--live", action="store_true")
+    panel = sub.add_parser("dashboard", help="start the local UI or export a demo snapshot")
+    panel.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
+    panel.add_argument("--port", type=int, default=8765)
     listing = sub.add_parser("queue", help="list waiting jobs in submission order")
     listing.add_argument("--report", action="store_true", help="export queue and recent outcomes as HTML")
     cancel = sub.add_parser("cancel", help="cancel a waiting job before dispatch")
@@ -182,6 +185,10 @@ def main(argv=None, *, worker=False):
     if getattr(args, "service", False) and not worker:
         command, unit = service.command(args, home)
         return background.start(argv, command=command, unit=unit, env=service.manager_env())
+    if args.action == "dashboard":
+        from .dashboard import launch_panel
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return launch_panel(home, args)
     if args.action == "queue":
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         queue.show(home, args.report)

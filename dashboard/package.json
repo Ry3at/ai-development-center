@@ -1,0 +1,23 @@
+{
+  "name": "aidc-dashboard",
+  "private": true,
+  "scripts": {
+    "build": "ngc -p tsconfig.json && node bundle.mjs",
+    "test": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@angular/core": "22.1.6",
+    "@angular/common": "22.1.6",
+    "@angular/platform-browser": "22.1.6",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  },
+  "devDependencies": {
+    "@angular/compiler": "22.1.6",
+    "@angular/compiler-cli": "22.1.6",
+    "typescript": "6.0.3",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "@babel/core": "8.0.1"
+  }
+}

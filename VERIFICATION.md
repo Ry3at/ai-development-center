@@ -87,6 +87,23 @@ Three additional offline CLI submissions completed successfully. The first detac
 
 All three combined patches had the same SHA-256 digest. Each passed Git's applicability check against its original clean revision and all three arithmetic tests after application in a separate disposable clone. The refreshed queue report linked to all three job reports and showed zero waiting jobs. Real managed execution, Bubblewrap isolation and live OpenRouter inference remain unverified in this environment.
 
+## Development build 0.2.0.dev5 · December 22, 2026
+
+All 77 Python tests passed with the dashboard dependencies installed. The six new tests cover host, origin and authorization checks, rejection of arbitrary command input, idempotency, cancellation, incremental events, provider controls, background dispatch, patch limits, symlink rejection and export escaping. The API tests use in-process ASGI requests. One test runs an actual detached offline supervisor and checks its result while a second demo stays queued.
+
+The Angular 22.1.6 application compiled with strict template checking. A clean offline install from the package lock and a repeat build succeeded on Linux x86-64. The generated snapshot contained 11 offline demos. An additional local test harness ran the compiled JavaScript against a simulated DOM, exercised search, selection, timeline, events and patch viewing, then connected the client to FastAPI via an in-process transport and pipes. It submitted and cancelled a job, submitted a second demo, ran it and retrieved its patch and events.
+
+The session denied TCP socket creation. The dashboard CLI reported the error and offered offline export. Playwright attempted to launch the installed Chromium binary, which terminated during sandbox initialization with an “Operation not permitted” error from shutdown. Screen layout, real browser interaction and end-to-end loopback HTTP remain unverified.
+
+Reproduce from a built checkout with the dashboard dependencies installed.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm test)
+```
+
+The browser smoke test uses a disposable state folder. It needs a compatible Playwright Chromium installation or an explicit CHROME_BIN executable path. The Python CLI suite also runs without optional dependencies, skipping the HTTP tests in that case.
+
 ## Remaining live checks
 
 1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.

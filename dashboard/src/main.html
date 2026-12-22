@@ -1,0 +1,92 @@
+<header><div class="wrap top">
+  <div class="brand"><svg viewBox="0 0 34 34" fill="none" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#6ae5bc"/><path d="M9 10l7 7-7 7m9-1h8" stroke="#10262a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg> AI Development Center</div>
+  <div class="meta"><span class="dot"></span>{{offline?'Offline snapshot':'Local session'}} <span class="version">{{data().version}}</span></div>
+</div></header>
+<main class="wrap">
+  <div class="heading"><div><h1>Run monitor</h1>
+    <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
+    @if (!offline) {<div class="actions">
+      <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
+      <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
+    </div>} @else {<span class="readonly">Read only · {{data().jobs.length}} demos</span>}
+  </div>
+  @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
+  <div class="metrics">
+    @for(c of counts();track c.name){
+      <button [class.chosen]="filter()===c.name" (click)="setFilter(c.name)" [attr.aria-pressed]="filter()===c.name">
+        <span><i [attr.data-state]="c.name.toUpperCase()"></i>{{c.label}}</span><b>{{c.value}}</b>
+      </button>
+    }
+  </div>
+  <div class="workspace">
+    <aside><div class="listhead"><h2>Runs <small>{{visible().length}}</small></h2>
+      <select aria-label="Filter by state" [value]="filter()" (change)="setFilter($any($event.target).value)">
+        @for(f of filters;track f){<option [value]="f">{{f}}</option>}
+      </select></div>
+      <input type="search" aria-label="Search runs" placeholder="Search title, mode or ID" [value]="query()" (input)="search($any($event.target).value)">
+      <div class="list">
+      @for(j of visible();track j.id){
+        <button class="row" [class.selected]="j.id===selected()" [attr.aria-pressed]="j.id===selected()" (click)="select(j.id)">
+          <div class="between"><code>#{{j.id.slice(-8)}}</code><span class="badge" [attr.data-state]="j.state">{{pretty(j.state)}}</span></div>
+          <strong>{{j.title}}</strong><div class="between sub"><span>{{stamp(j.created)}}</span><span>{{j.passed}}/{{j.total}} tasks</span></div>
+        </button>
+      } @empty {<p class="empty">No matching runs</p>}
+      </div>
+    </aside>
+    <article>
+      @if(detail();as d){
+        <div class="summary">
+          <div class="eyebrow">{{d.mode==='demo'?'Offline demo':d.model}} · #{{d.id.slice(-8)}}</div>
+          <div class="title"><h2>{{d.title}}</h2><span class="badge" [attr.data-state]="d.state">{{pretty(d.state)}}</span></div>
+          <div class="facts"><span><b>{{d.passed}} / {{d.total}}</b> tasks</span><span><b>{{d.tries}}</b> attempts</span>
+            <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
+          </div>
+          @if(!offline && d.mode==='demo' && (d.state==='QUEUED'||active(d))){
+            <button class="danger" [disabled]="busy()" (click)="command('jobs/'+d.id+(d.state==='QUEUED'?'/cancel':'/stop'))">{{d.state==='QUEUED'?'Cancel job':'Stop job'}}</button>
+          }
+        </div>
+        <nav>@for(t of ['Timeline','Events','Patch'];track t){
+          <button [class.current]="tab()===t" [attr.aria-pressed]="tab()===t" (click)="open(t)">{{t}}</button>
+        }</nav>
+        <div class="body">
+        @switch(tab()){
+          @case('Timeline'){
+            <div class="between"><h3>Worker attempts</h3><span class="legend"><i data-state="PASSED"></i>Verified <i data-state="QUEUED"></i>Other</span></div>
+            @if(d.attempts.length){
+              <div class="axis"><span></span><div class="between"><span>0 s</span><span>{{(span(d)/2).toFixed(2)}} s</span><span>{{span(d).toFixed(2)}} s</span></div></div>
+              @for(a of d.attempts;track a.task+a.n){
+                <div class="attempt"><span>{{a.task}} <small>×{{a.n}}</small></span>
+                  <div class="track"><div [class.verified]="a.reason==='verified'" [class.running]="!a.end"
+                    [style.left.%]="100*(a.start-start(d))/span(d)" [style.width.%]="100*(end(a)-a.start)/span(d)"
+                    [title]="a.reason||'Running'"></div></div>
+                  <code>{{(end(a)-a.start).toFixed(2)}}s</code></div>
+                @if(a.hint){<p class="hint">{{a.hint}}</p>}
+              }
+            } @else {<p>Work has not started.</p>}
+            <h3 class="tasks">Task dependencies</h3>
+            @for(task of d.tasks;track task.id){
+              <div class="task"><strong>{{task.id}}</strong><span>{{task.depends.length?'After '+task.depends.join(' + '):'Independent'}}</span>
+              <span class="badge" [attr.data-state]="task.state">{{pretty(task.state)}}</span></div>
+            }
+          }
+          @case('Events'){
+            <h3>Event log · UTC</h3>
+            @for(e of d.events;track e.seq){
+              <div class="event"><code>{{clock(e.ts)}}</code><div><strong>{{e.task||'Job'}} · {{pretty(e.state)}}</strong><p>{{e.note}}</p></div></div>
+            }
+          }
+          @case('Patch'){
+            <h3>Verified changes</h3>
+            @if(d.state!=='PASSED'){<p>Only passed jobs publish a patch.</p>}
+            @else if(patch();as p){
+              @if(p.truncated){<p>Preview limited to 256 KiB. Review the full result.patch locally.</p>}
+              <pre>@for(line of p.text.split('\n');track $index){<span [class]="lineClass(line)">{{line}}&#10;</span>}</pre>
+            } @else {<p>Loading patch…</p>}
+          }
+        }
+        </div>
+      } @else {<p class="empty">{{visible().length?'Loading run…':'Select a different filter or queue a demo.'}}</p>}
+    </article>
+  </div>
+  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Updates every two seconds. Use the CLI for provider jobs.'}}</footer>
+</main>

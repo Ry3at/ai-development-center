@@ -1,0 +1,137 @@
+import {Component, signal, computed, OnDestroy} from '@angular/core';
+import {bootstrapApplication} from '@angular/platform-browser';
+
+interface Job {
+  id:string; title:string; state:string; mode:string; created:number;
+  elapsed:number; passed:number; total:number; tries:number;
+}
+interface Attempt { task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
+interface Patch {text:string; truncated:boolean}
+interface Detail extends Job {
+  base:string; model:string; attempts:Attempt[]; events:Entry[];
+  tasks:{id:string; state:string; tries:number; depends:string[]}[]; patch?:Patch;
+}
+interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
+
+@Component({selector:'aidc-app', templateUrl:'./main.html'})
+class Panel implements OnDestroy {
+  readonly offline = !!document.getElementById('snapshot');
+  readonly token = location.hash.slice(1);
+  data = signal<Board>({jobs:[],version:'',generated:0});
+  selected = signal('');
+  detail = signal<Detail|null>(null);
+  query = signal('');
+  filter = signal('All');
+  tab = signal('Timeline');
+  error = signal('');
+  busy = signal(false);
+  patch = signal<Patch|null>(null);
+  filters = ['All','Active','Queued','Passed','Failed','Interrupted','Cancelled'];
+  active = (j:Job)=>['PENDING','RUNNING','VERIFYING'].includes(j.state);
+  counts = computed(()=>{
+    const jobs=this.data().jobs;
+    return [
+      {name:'All',value:jobs.length,label:'Total runs'},
+      {name:'Active',value:jobs.filter(this.active).length,label:'In progress'},
+      {name:'Queued',value:jobs.filter(j=>j.state==='QUEUED').length,label:'Waiting'},
+      {name:'Passed',value:jobs.filter(j=>j.state==='PASSED').length,label:'Passed'},
+      {name:'Failed',value:jobs.filter(j=>j.state==='FAILED').length,label:'Failed'}
+    ];
+  });
+  waiting = computed(()=>this.data().jobs.some(j=>j.state==='QUEUED' && j.mode==='demo'));
+  visible = computed(()=>this.data().jobs.filter(j=>{
+    const f=this.filter();
+    return (f==='All'||(f==='Active'?this.active(j):f.toUpperCase()===j.state)) &&
+      (j.title+' '+j.id+' '+j.mode).toLowerCase().includes(this.query().trim().toLowerCase());
+  }));
+  private timer?:number;
+  private loading=false;
+  private request=0;
+  private pendingKey='';
+
+  constructor() {
+    if(this.offline) {
+      this.data.set(JSON.parse(document.getElementById('snapshot')!.textContent!));
+      this.match();
+    } else {
+      history.replaceState(null,'',location.pathname);
+      if(!this.token){this.error.set('Open the private URL printed by ./local dashboard.');return;}
+      void this.refresh();
+      this.timer=window.setInterval(()=>void this.refresh(),2000);
+    }
+  }
+  ngOnDestroy(){window.clearInterval(this.timer);}
+  async api<T>(path:string, post=false, key=''):Promise<T> {
+    const headers:Record<string,string>={Authorization:'Bearer '+this.token};
+    if(key) headers['Idempotency-Key']=key;
+    const r=await fetch('/v1/'+path,{method:post?'POST':'GET',headers,cache:'no-store',signal:AbortSignal.timeout(35000)});
+    if(!r.ok) {
+      if(r.status===401) throw Error('Open the private URL from the current dashboard session.');
+      throw Error((await r.json().catch(()=>({}))).detail || 'Request failed ('+r.status+')');
+    }
+    return r.json();
+  }
+  async refresh(){
+    if(this.loading||this.offline) return;
+    this.loading=true;
+    try {
+      this.data.set(await this.api<Board>('jobs'));
+      await this.match();
+    } catch(e){this.error.set(String(e));}
+    finally {this.loading=false;}
+  }
+  match(){
+    const items=this.visible();
+    return this.select(items.find(j=>j.id===this.selected())?.id||items[0]?.id||'');
+  }
+  async select(id:string){
+    const req=++this.request;
+    if(id!==this.selected()){
+      this.selected.set(id); this.detail.set(null); this.patch.set(null); this.tab.set('Timeline');
+    }
+    if(!id) return;
+    try {
+      const old=this.detail()?.events||[];
+      const cursor=old.at(-1)?.seq||0;
+      const d=this.offline?this.data().details![id]:await this.api<Detail>('jobs/'+id+'?after='+cursor);
+      if(req!==this.request) return;
+      if(!this.offline) d.events=[...old,...d.events];
+      this.detail.set(d);
+      if(this.tab()==='Patch' && !this.patch()) await this.open('Patch');
+    } catch(e){this.error.set(String(e));}
+  }
+  setFilter(f:string){this.filter.set(f); void this.match();}
+  search(q:string){this.query.set(q); void this.match();}
+  async open(tab:string){
+    this.tab.set(tab);
+    const d=this.detail();
+    if(tab!=='Patch'||!d||d.state!=='PASSED'||this.patch())return;
+    try{
+      const p=this.offline?d.patch:await this.api<Patch>('jobs/'+d.id+'/patch');
+      if(d.id===this.selected())this.patch.set(p||null);
+    }catch(e){this.error.set(String(e));}
+  }
+  async command(path:string){
+    if(this.offline || this.busy()) return;
+    if(path.includes('/') && !confirm('Confirm '+path.split('/').pop()+' for '+this.selected()+'?'))return;
+    this.busy.set(true); this.error.set('');
+    try {
+      if(path==='jobs'&&!this.pendingKey) this.pendingKey=crypto.randomUUID();
+      const r=await this.api<{id?:string}>(path,true,path==='jobs'?this.pendingKey:'');
+      if(path==='jobs'){
+        this.pendingKey='';this.filter.set('All');this.query.set('');await this.select(r.id!);
+      }
+      await this.refresh();
+    }catch(e){this.error.set(String(e));}
+    finally{this.busy.set(false);}
+  }
+  stamp(ts:number){return new Date(ts*1000).toISOString().slice(5,19).replace('T','  ');}
+  clock(ts:number){return new Date(ts*1000).toISOString().slice(11,23);}
+  pretty(s:string){return s.slice(0,1)+s.slice(1).toLowerCase().replaceAll('_',' ');}
+  end(a:Attempt){return a.end||this.data().generated;}
+  start(d:Detail){return d.attempts[0]?.start||d.created;}
+  span(d:Detail){return Math.max(.001,...d.attempts.map(a=>this.end(a)-this.start(d)));}
+  lineClass(line:string){return line.startsWith('+')?'plus':line.startsWith('-')?'minus':line.startsWith('@@')?'hunk':'';}
+}
+bootstrapApplication(Panel).catch(e=>{document.querySelector('aidc-app')!.textContent='Dashboard could not start.';console.error(e);});

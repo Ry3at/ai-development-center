@@ -1,0 +1,151 @@
+"""In-process HTTP requests use a disposable state folder and never open TCP."""
+import asyncio
+from contextlib import closing
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from aidc import dashboard
+from aidc.demo import sample
+from aidc.store import Run, exclusive
+from aidc.config import Problem
+
+try:
+    import httpx
+    from aidc.api import create_app
+except ModuleNotFoundError as e:
+    if e.name not in ("httpx", "fastapi"):
+        raise
+    httpx = None
+
+
+class ExportTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+
+    def test_projection_excludes_prompts_and_paths(self):
+        repo, spec = sample(self.home)
+        spec["title"] = "</script><b>escaped</b>"
+        spec["tasks"][0]["prompt"] = "PRIVATE_PROMPT"
+        meta = dict(source=str(repo), spec=spec, mode="demo", base="123", model="unused")
+        with closing(Run.create(self.home, meta, queued=True, quiet=True)) as run:
+            data = dashboard.details(run)
+            self.assertNotIn("PRIVATE_PROMPT", json.dumps(data))
+            self.assertNotIn(str(repo), json.dumps(data))
+            with self.assertRaises(Problem):
+                dashboard.patch_view(run)
+        with closing(Run.create(self.home, dict(meta, mode="run"), quiet=True)) as run:
+            self.assertEqual(len(dashboard.board(self.home, demos=True)["jobs"]), 1)
+            if (dashboard.DIST / "app.js").is_file():
+                html = dashboard.export(self.home).read_text()
+                self.assertNotIn(run.path.name, html)
+                self.assertNotIn("PRIVATE_PROMPT", html)
+                self.assertNotIn("</script><b>", html)
+                self.assertIn(r"\u003c/script>", html)
+                self.assertNotIn('src="/app.js"', html)
+                self.assertIn('id="snapshot"', html)
+
+    def test_patch_size_and_links(self):
+        _, spec = sample(self.home)
+        with closing(Run.create(self.home, {"spec":spec}, quiet=True)) as run:
+            run.job("PASSED")
+            patch = run.path / "result.patch"
+            patch.write_bytes(b"A" * (dashboard.PATCH_LIMIT + 5))
+            result = dashboard.patch_view(run)
+            self.assertEqual(len(result["text"]), dashboard.PATCH_LIMIT)
+            self.assertTrue(result["truncated"])
+            patch.unlink()
+            patch.symlink_to(run.path / "run.db")
+            with self.assertRaises(Problem):
+                dashboard.patch_view(run)
+
+
+@unittest.skipUnless(httpx, "requires requirements-dashboard.txt")
+class ApiTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        app = create_app(self.home, "test-secret", 8765)
+        self.client = httpx.AsyncClient(base_url="http://127.0.0.1:8765",
+                                       transport=httpx.ASGITransport(app=app),
+                                       headers={"Authorization":"Bearer test-secret"})
+        self.addAsyncCleanup(self.client.aclose)
+        # Some restricted hosts allow socketpair creation but block cross-thread wakeups.
+        async def tick():
+            while True:
+                await asyncio.sleep(.01)
+        self.ticker = asyncio.create_task(tick())
+        self.addCleanup(self.ticker.cancel)
+
+    async def submit(self, n=1):
+        res = await self.client.post("/v1/jobs", headers={"Idempotency-Key":f"test-submission-{n}"})
+        self.assertEqual(res.status_code, 202, res.text)
+        return res.json()["id"]
+
+    async def test_access_controls(self):
+        for headers, status in [({"Authorization":""},401),({"Host":"untrusted.local"},403),
+                                ({"Origin":"https://other.invalid"},403)]:
+            self.assertEqual((await self.client.get("/v1/jobs",headers=headers)).status_code, status)
+        self.assertEqual((await self.client.post("/v1/jobs",json={"live":True})).status_code,400)
+        self.assertEqual((await self.client.post("/v1/jobs?mode=run")).status_code,400)
+        self.assertEqual((await self.client.post("/v1/jobs")).status_code,400)
+        self.assertEqual((await self.client.get("/v1/jobs/config.json")).status_code,409)
+        self.assertEqual((await self.client.get("/v1/jobs")).json()["jobs"],[])
+        if (dashboard.DIST / "index.html").is_file():
+            index = await self.client.get("/")
+            self.assertNotIn("test-secret",index.text)
+            self.assertIn("frame-ancestors 'none'",index.headers["content-security-policy"])
+            self.assertEqual(index.headers["cache-control"],"no-store")
+            self.assertIn("aidc-app",index.text)
+
+    async def test_submit_deduplicate_cancel_and_replay(self):
+        key = await self.submit()
+        self.assertEqual(key, await self.submit())
+        self.assertEqual(len((await self.client.get("/v1/jobs")).json()["jobs"]),1)
+        route = "/v1/jobs/"+key
+        first = (await self.client.get(route)).json()
+        self.assertEqual(first["state"],"QUEUED")
+        self.assertEqual((await self.client.get(route+"/patch")).status_code,409)
+        self.assertEqual((await self.client.post(route+"/cancel")).status_code,202)
+        self.assertEqual((await self.client.post(route+"/cancel")).status_code,409)
+        events = (await self.client.get(route+"?after=1")).json()["events"]
+        self.assertEqual([e["state"] for e in events],["CANCELLED"])
+        self.assertEqual((await self.client.get(route+"?after=-1")).status_code,400)
+        self.assertEqual((await self.client.post("/v1/work")).status_code,409)
+
+    async def test_provider_is_read_only(self):
+        _, spec = sample(self.home)
+        with closing(Run.create(self.home,dict(mode="run",spec=spec,model="fake/test",base="abc"),
+                                queued=True,quiet=True)) as run:
+            route = "/v1/jobs/"+run.path.name
+            self.assertEqual((await self.client.post(route+"/cancel")).status_code,403)
+            self.assertEqual((await self.client.post("/v1/work")).status_code,409)
+            self.assertEqual(run.state(),"QUEUED")
+
+    async def test_real_background_one_job_and_patch(self):
+        a,b = await self.submit(),await self.submit(2)
+        route = "/v1/jobs/"+a
+        with exclusive(self.home):
+            self.assertEqual((await self.client.post("/v1/work")).status_code,409)
+        self.assertEqual((await self.client.post("/v1/work")).status_code,202)
+        for _ in range(120):
+            await asyncio.sleep(.12)
+            detail = (await self.client.get(route)).json()
+            if detail["state"] == "PASSED":
+                try:
+                    with exclusive(self.home):
+                        break
+                except Problem:
+                    pass
+        else:
+            self.fail(str(detail))
+        self.assertEqual(len(detail["attempts"]),5)
+        self.assertEqual(detail["passed"],3)
+        self.assertEqual((await self.client.get("/v1/jobs/"+b)).json()["state"],"QUEUED")
+        patch = (await self.client.get(route+"/patch")).json()
+        self.assertIn("+def add",patch["text"])
+        self.assertFalse(patch["truncated"])

@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 .env*
 .aidc/
+
+dashboard/node_modules/
+dashboard/dist/
+dashboard/build/

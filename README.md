@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev4
+# AI Development Center · 0.2.0.dev5
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -20,6 +20,30 @@ You need Python 3.11 or newer with SQLite and a modern Git (2.31 or newer recomm
 The start.sh script creates a private profile if absent, runs a local demonstration and checks the OpenCode command via its help output. It does not install software, change your OpenCode configuration, access a model or require a key. Run `python3 -m aidc demo` alone to skip the OpenCode probe.
 
 **Expected outcome.** The addition worker prints a fake tool call. The multiplication worker writes an incorrect function and claims success. Both are retried automatically. The dependent task starts after both fixes pass their tests. You should see `JOB PASSED`, three tasks and five attempts. A single worker is normal on a smaller laptop. [This example report](examples/sample-report.html) shows an offline run under a simulated two-slot resource policy. Open the HTML file locally to see its timeline.
+
+## Open the dashboard
+
+The optional Angular 22 dashboard has two modes. This checkout has been built locally. The commands below run from the project root.
+
+| Command | What opens |
+|---|---|
+| `./local dashboard --export` | Prints the path to a standalone HTML file. Open it in your browser. The newest 30 offline demos include searchable runs, timelines, event logs and verified patch previews. |
+| `./local dashboard` | Prints a private URL. Open the complete URL in your browser while the process runs. This mode lists all local jobs and allows offline demo controls. |
+
+The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
+
+Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only in this interface. The browser cannot submit repositories, upload manifests, start live workers or apply changes. The UI polls every two seconds. A stopped job still needs explicit CLI recovery.
+
+For a new checkout on Linux x86-64, build the optional components once. The tested toolchain was Python 3.14 and Node 26. The CLI continues to work independently.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dashboard.txt
+(cd dashboard && npm ci && npm run build)
+./local dashboard
+```
+
+If loopback sockets are unavailable, run `./local dashboard --export` after the UI build. The export only needs Python's standard library. The standalone file has no live controls or network dependencies. Regenerate it after more demos. Both modes show up to 256 KiB of a verified patch. Keep the local state and reports private.
 
 ## Verify the real connection
 
