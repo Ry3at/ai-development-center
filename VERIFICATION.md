@@ -50,13 +50,25 @@ The two-worker [sample report](examples/sample-report.html) was generated from a
 | Foreground and detached demos | Both completed three tasks in five attempts. Raw tool text and an incorrect multiply implementation triggered independent retries. All three final arithmetic checks passed. The detached run created a private log, patch and HTML report. |
 | Recovery | A real detached process running a waiting stub was stopped and resumed. A simulated interrupted legacy database reconciled once and retained its consumed attempt. No OS reboot or power-loss test was performed. |
 
-The local runtime restricts network access. No provider request, package installation, machine-wide service change or external push was performed. The desktop configuration was preserved. The CLI help check exercises only command compatibility. It does not confirm authentication or a working model.
+## Development build 0.2.0.dev2 · December 22, 2026
+
+All 48 tests passed under Python 3.14.4 on Ubuntu 26.04.1. The 13 new cases cover runtime checks, error classification, redacted event summaries, first activity, heartbeat-only output, startup failure, and provider deadlines across process restarts. A simulated HTTP 429 with a 120-second delay blocked a second submission without spending another attempt. The offline demo remained available. A separate resume test confirmed that the original model route determines admission.
+
+| Actual check | Observed result |
+|---|---|
+| `./local doctor` | CLI help and supported flags passed with the bundled OpenCode v2.6.4. |
+| `./local doctor --runtime` | The session denied writes to standard OpenCode locations and refused a local listener. OpenRouter DNS resolution also failed. |
+| Public smoke test with default runtime | `PROFILE_READ_ONLY` before the first event. A separate version probe confirmed an EROFS error opening the OpenCode log. |
+| Public smoke test with temporary writable data, state and cache | One JSON error event. OpenCode reported that the standalone server exited before readiness. AIDC classified it as `STANDALONE_FAILED`. |
+| Offline demo with two workers | Three tasks passed in five attempts. All five event summaries showed timing and counts. Final integration tests passed. |
+
+The smoke tests exercised the installed OpenCode binary. There was no verified model response or model-generated patch. The account connection, route availability and real model throughput remain unverified. These session restrictions may differ from a normal user terminal. No desktop settings were changed.
 
 ## Remaining live checks
 
 1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.
-2. Run `./local doctor` and check the printed model route.
-3. With the intended OpenRouter account connected, run `python3 -m aidc smoke --live`. This uses one task and at most one OpenCode invocation. It may make several provider requests. Inspect the result, report and applied diff in a disposable copy if needed.
+2. Run `./local doctor --runtime` and check the printed model route and runtime access.
+3. With the intended OpenRouter account connected, run `./local smoke --live`. This uses one task and at most one OpenCode invocation. It may make several provider requests. Inspect the result, report and applied diff in a disposable copy if needed.
 4. Only after that succeeds, use the public three-task example in README.md to evaluate real concurrency and rate limits. Keep private projects out of the free route.
 
 A passing fixture suite establishes the orchestration behavior for the tested events. It cannot establish that a given provider will send the same events, respect tool calls, stay under quota or complete a long job. Investigate actual events before increasing concurrency or enabling unattended background execution.

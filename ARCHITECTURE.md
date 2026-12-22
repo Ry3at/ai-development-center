@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev1
+## Software architecture · laptop edition 0.2.0.dev2
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -41,6 +41,8 @@ Rebuild all patches from the pinned base ──► integration checks
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
+| `diagnostics.py` | Optional runtime checks, error guidance and event summaries | Runtime probes make no model request. Event summaries allow only fixed labels and numeric metrics. |
+| `quota.py` | Store provider retry deadlines and check admission | Respect explicit wait times across CLI sessions under the existing state lock. |
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
 | `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
@@ -70,9 +72,19 @@ The input contains the task, permitted paths and the last short diagnostic if pr
 
 The parser accepts newline-delimited objects with a string `type`. It counts events, distinguishes common error and assistant-text shapes, and ignores heartbeat events for the quiet timer. Recognizable tool markers in assistant text trigger a retry. Text emitted by a native tool result is treated separately. Detection is heuristic and can misclassify legitimate examples or miss a new provider shape. A real diff and passing tests remain mandatory. The parser drops oversized record prefixes and saves event counts and kinds instead of full conversations.
 
+For every completed worker invocation, `agent.json` records elapsed time, the first non-heartbeat activity delay when available, event counts, a bounded classification and any recognized retry deadline. The clock starts before process creation. First activity includes startup and can be an error. Heartbeats alone never satisfy the activity requirement. The status reader tolerates older records without timings, missing files and incomplete diagnostics.
+
+### Provider admission
+
+Read-only profile errors, standalone startup failures and recognized network outages stop further dispatch. The exception text stays out of the report. The CLI and HTML renderer use fixed explanations for the stored reason. A check command is evaluated independently, even if its output contains provider error strings.
+
+For a structured rate-limit event the parser examines `headers` and `responseHeaders` on the event, error object and their data objects. It recognizes a positive integer delay or a future date with timezone information. The deadline is recorded in UTC epoch seconds, keyed by the provider prefix in the model route. The longest observed deadline wins. This conservative policy covers all models under that provider in a single AIDC state directory. It does not estimate remaining calls, account balances or token budgets.
+
+Under the supervisor lock, new live submissions check the configured provider and resumed jobs check their original provider. Rejection precedes CLI launch and attempt consumption. Offline demos bypass the check. Expiry permits a new explicit submission. An HTTP 429 without a usable retry header stops the current job without guessing a wait time.
+
 ### Persistent records
 
-One SQLite database lives under `jobs/<job-id>/run.db`. Job IDs have a UTC timestamp and random suffix. All four tables belong to one job.
+One SQLite database lives under `jobs/<job-id>/run.db`. Job IDs have a UTC timestamp and random suffix. The core tables and the optional control row belong to one job.
 
 | Record | Key | Persisted fields and purpose |
 |---|---|---|
@@ -80,6 +92,7 @@ One SQLite database lives under `jobs/<job-id>/run.db`. Job IDs have a UTC times
 | tasks | task ID | State, consumed attempts, brief feedback and verified binary patch |
 | attempts | task ID + ordinal | Start/end timestamps, reason, event count and last observed activity |
 | events | increasing sequence | Timestamp, optional task ID, state and brief reason |
+| control | optional single row | Cooperative stop request for the active supervisor |
 
 State transitions and the accompanying event use the same SQLite transaction. A successful task stores its patch in that transaction. The filesystem stores check summaries and candidate diffs for inspection. Downstream workers consume the verified database copy. A combined patch is written by temporary file and rename after integration checks. A crash between publication and the last database update may leave an artifact with a nonterminal job state. Treat only a `PASSED` job as publishable.
 
@@ -121,7 +134,7 @@ In the bundled arithmetic job, addition and multiplication have no dependencies.
 | Inactivity for 300 seconds or a 1,800-second worker deadline | Terminate the process group and retry if budget remains. These clocks use monotonic time. |
 | Raw tool text, no events, no diff, nonzero exit or ordinary provider error | Discard the attempt and start a fresh session with a concise failure reason. |
 | Failed task check or check timeout | Save the candidate and a bounded diagnostic. Start again from the verified prerequisites if allowed. |
-| Recognized rate limit, authentication or permission problem, missing executable or scope breach | Stop dispatching new work. Already active tasks may finish. Block remaining tasks. |
+| Recognized rate limit, read-only storage, server startup failure, network outage, authentication or permission problem, missing executable or scope breach | Stop dispatching new work. Already active tasks may finish. Block remaining tasks. |
 | Exhausted retry budget | Fail the task, block its descendants and let unaffected branches finish when dispatch is still enabled. |
 | Integration check fails | End the job with no approved combined patch. |
 | Ctrl+C or SIGTERM | Request cancellation, record interruption and retain verified work. |
@@ -183,7 +196,7 @@ The following interfaces are design targets. The current build exposes a CLI onl
 ## Delivery sequence and acceptance gates
 
 1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The remaining machine-specific gate is the live OpenCode smoke test on the target laptop.
-2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm actual CLI events and latency, then evaluate managed user services, retention and quota-aware scheduling. Test suspend, abrupt termination and loss of connectivity.
+2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm actual CLI events and latency, then evaluate managed user services, retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
 3. **Parallel development hardening.** Add separate toolchain environments, container boundaries and resource controls. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
 4. **Local dashboard.** Provide a versioned API and Angular client. Confirm event replay after disconnect, cancellation, progress reporting and diff review.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.

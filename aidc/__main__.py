@@ -15,7 +15,8 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, report
+from . import background, quota, report
+from .diagnostics import check_runtime
 from .workspace import revision
 
 
@@ -36,7 +37,9 @@ def arguments(argv):
     parser.add_argument("--home", type=Path, default=default_home(), help="private state folder")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("init", help="create a laptop profile if missing")
-    sub.add_parser("doctor", help="check resources and OpenCode CLI compatibility")
+    doctor_cmd = sub.add_parser("doctor", help="check resources and OpenCode CLI compatibility")
+    doctor_cmd.add_argument("--runtime", action="store_true",
+                            help="also check OpenCode storage, loopback and OpenRouter DNS without inference")
     demo = sub.add_parser("demo", help="exercise the supervisor offline")
     smoke = sub.add_parser("smoke", help="test one throwaway task on OpenCode")
     run = sub.add_parser("run", help="run a trusted job on a local Git project")
@@ -133,7 +136,15 @@ def main(argv=None, *, worker=False):
         return 0
     cfg = load_config(home, create=args.action == "init")
     if args.action in {"init", "doctor"}:
-        return 0 if doctor(home, cfg, probe=args.action == "doctor") else 2
+        ready = doctor(home, cfg, probe=args.action == "doctor")
+        if args.action == "doctor":
+            if args.runtime:
+                ready = check_runtime(cfg["model"]) and ready
+            cooldown = quota.active(home, cfg["model"])
+            if cooldown:
+                print(cooldown)
+                ready = False
+        return 0 if ready else 2
     with exclusive(home):
         if resources(home)["disk"] < 1:
             raise Problem("Free at least 1 GiB on the state volume")
@@ -147,6 +158,7 @@ def main(argv=None, *, worker=False):
                 if meta["mode"] != "demo":
                     if not args.live:
                         raise Problem("Add --live to resume a provider job")
+                    quota.admit(home, meta["model"])
                     exe = live_executable(cfg, home)
                 if revision(Path(meta["source"])) != meta["base"]:
                     raise Problem("Source revision changed. Restore it before resuming")
@@ -154,6 +166,8 @@ def main(argv=None, *, worker=False):
                 run.close()
                 raise
         else:
+            if args.action in {"run", "smoke"}:
+                quota.admit(home, cfg["model"])
             if args.action == "run":
                 source = args.repo.expanduser().resolve()
                 if home.is_relative_to(source) or source.is_relative_to(home):
@@ -185,6 +199,8 @@ def main(argv=None, *, worker=False):
             finally:
                 run.control(False)
             run.status()
+            if exe and (cooldown := quota.active(home, run.meta()["model"])):
+                print(cooldown)
             print("Report", report.write(run))
             return 0 if ok else 1
         finally:

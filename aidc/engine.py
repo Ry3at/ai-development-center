@@ -10,9 +10,10 @@ from .config import Problem, capacity, resources
 from .process import execute
 from .spec import ancestors, validate
 from .store import save
-from . import workspace as ws
+from . import quota, workspace as ws
 
-FATAL = {"AUTH_OR_PERMISSION", "RATE_LIMIT", "LAUNCH_ERROR", "SCOPE_VIOLATION"}
+FATAL = {"AUTH_OR_PERMISSION", "RATE_LIMIT", "LAUNCH_ERROR", "SCOPE_VIOLATION",
+         "PROFILE_READ_ONLY", "STANDALONE_FAILED", "NETWORK_UNAVAILABLE"}
 
 
 def command(executable, model, task, n, feedback):
@@ -69,6 +70,8 @@ class Supervisor:
             outcome = await execute(cmd, path, self.cfg["task_seconds"], idle=self.cfg["idle_seconds"],
                                     agent=True, live=self.executable is not None,
                                     progress=lambda count, quiet: self.run.progress(key, n, count, quiet))
+            if self.executable and outcome.reason == "RATE_LIMIT" and outcome.retry_at:
+                quota.remember(self.run.path.parent.parent, self.meta["model"], outcome.retry_at)
             record(folder / "agent.json", outcome)
             if outcome.reason:
                 return outcome.reason, "No verified changes. Previous failure was " + outcome.reason, None

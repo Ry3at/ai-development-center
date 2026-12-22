@@ -101,6 +101,18 @@ class Jobs(unittest.TestCase):
         self.assertEqual(run.db.execute("SELECT count(*) FROM attempts").fetchone()[0], 1)
         self.assertEqual(run.rows()["multiplication"]["state"], "BLOCKED")
 
+    def test_startup_failure_stops_new_work_without_retry(self):
+        self.repo, self.spec = sample(self.home)
+        self.base = revision(self.repo)
+        run = self.job("run", 3)
+        exe = self.fake("print(json.dumps({'type':'error','error':{'type':'unknown',"
+                        "'message':'Standalone server exited before reporting readiness'}}))")
+        self.assertFalse(self.execute(run, exe))
+        self.assertEqual(run.rows()["addition"]["tries"], 1)
+        self.assertEqual(run.rows()["multiplication"]["state"], "BLOCKED")
+        self.assertEqual(run.rows()["total"]["tries"], 0)
+        self.assertFalse((run.path / "result.patch").exists())
+
     def test_unrelated_edit_fails_closed(self):
         run = self.job("run")
         exe = self.fake("Path('test_mathops.py').write_text('')")

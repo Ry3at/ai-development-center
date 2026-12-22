@@ -9,6 +9,7 @@ import time
 import uuid
 
 from .config import Problem
+from .diagnostics import HINTS, event_summary
 
 
 @contextmanager
@@ -159,7 +160,15 @@ class Run:
                 activity = f"  {r['event_count']} events, quiet {max(0,time.time()-r['last_activity']):.0f}s"
             print(f"  {r['id']:<20} {r['state']:<11} attempts {r['tries']}  "
                   f"{(r['seconds'] or 0):.2f}s  {r['reason'] or ''}{activity}")
+            if r["state"] == "FAILED" and r["reason"] in HINTS:
+                print("   ", HINTS[r["reason"]])
         if tail:
+            attempts = self.db.execute("SELECT task,n FROM attempts ORDER BY start DESC LIMIT ?", (tail,))
+            for attempt in reversed(list(attempts)):
+                key, n = attempt
+                summary = event_summary(self.path / key / str(n) / "agent.json")
+                if summary:
+                    print(f"  {key} attempt {n}  {summary}")
             for e in reversed(list(self.db.execute("SELECT * FROM events ORDER BY seq DESC LIMIT ?", (tail,)))):
                 print(" ", time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["task"] or "JOB", e["state"], e["note"])
         print("Artifacts", self.path)

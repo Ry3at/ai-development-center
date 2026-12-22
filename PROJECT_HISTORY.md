@@ -22,12 +22,16 @@ The baseline ran locally on Ubuntu 26.04.1 with Python 3.14.4. All 29 tests pass
 | Milestone | Outcome |
 |---|---|
 | 0.1 | Local supervisor, dependency scheduling, recovery, worktrees, SQLite, verification and HTML reports. Restored and tested. |
-| 0.2 | CLI compatibility and detached execution, graceful stop, explicit resume and reconciliation implemented in a development build. Live model validation remains open. |
+| 0.2 | CLI discovery, runtime checks, detached execution, graceful stop, resume, reconciliation, event timing and provider retry deadlines are implemented. Live model validation remains open. |
 | 0.3 | Add container isolation, resource controls and parallel public integration tests. |
 | 0.4 | Add a local FastAPI service, event streaming and Angular dashboard with review controls. |
 | 0.5 | Integrate GitLab review and CI, then optional Rocket.Chat notifications with explicit approval. |
 | 1.0 | Validate long jobs, crash recovery, backup restoration, quota management and disk limits. |
 
+## December 22 runtime checks
+
+The installed CLI ran the public smoke entry point. Its normal log directory was read-only under the session restrictions. With temporary writable data, state and cache directories, the CLI emitted a structured error before its standalone server became ready. The session independently rejected a loopback listener and failed to resolve OpenRouter. These results concern this execution environment. They do not establish an account problem. No live model response was verified.
+
 ## Next validation
 
-Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. An optional managed user service, restart policy, retention and quota-aware admission remain future work.
+Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. An optional managed user service, restart policy, retention and proactive quota management remain future work.

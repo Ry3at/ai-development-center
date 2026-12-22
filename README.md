@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev1
+# AI Development Center · 0.2.0.dev2
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -30,9 +30,10 @@ The packaged default is `openrouter/nvidia/nemotron-3.5-super-vl:free`. Confirm 
 3. Opt into the smoke test. It sends a generated arithmetic task using your configured provider. One worker invocation may make multiple API calls. The supervisor never adds `--auto` or expands OpenCode's permissions.
 
 ```bash
-python3 -m aidc doctor
-python3 -m aidc smoke --live
+./local doctor --runtime && ./local smoke --live
 ```
+
+The optional `doctor --runtime` checks conventional OpenCode data, log, state and cache paths for write access. It briefly opens an ephemeral loopback listener and performs a bounded DNS lookup for OpenRouter when using that provider. A configured HTTPS or all-protocol proxy skips the direct lookup. This diagnostic makes no model call. Run it in the same shell and environment you intend to use for live tasks. These checks are advisory for custom installations.
 
 A passing smoke test requires the model to edit a file and pass a real unit test in a clean worktree. A successful `doctor` alone checks CLI compatibility only. Your existing context, compaction and reasoning settings stay with OpenCode. AIDC makes a fresh session per attempt. It never requests the full previous conversation.
 
@@ -72,6 +73,8 @@ python3 -m aidc status
 python3 -m aidc status JOB_ID --events
 watch -n 3 python3 -m aidc status JOB_ID
 ```
+
+Use `./local status JOB_ID --events` to see the last 50 attempts with available event summaries, followed by the last 50 state transitions. First activity measures elapsed time from launching the worker to its first non-heartbeat JSON event. An error counts as activity. A short time does not establish that the model responded. Only recognized event types are named, with unknown types combined under `other`.
 
 By default the supervisor stays in the foreground. Ctrl+C requests an orderly interruption. Add `--background` to `demo`, `smoke`, `run` or `resume` to launch a separate session. The launcher prints the job ID and log location after preflight. Exit code 0 from this launcher means the supervisor started. Check the final job state before using a patch.
 
@@ -127,9 +130,15 @@ Two workers require at least four available CPU threads, 11 GiB total RAM, 5 GiB
 | NO_CHANGE or NO_EVENTS | Inspect the OpenCode session locally. Check model tool support, edit permissions, CLI JSON mode and the task's file list. |
 | CHECK_FAILED | Read the attempt's check JSON. A short scrubbed excerpt may be sent on the next attempt. Fix any missing dependencies before rerunning. |
 | IDLE_TIMEOUT or DEADLINE | Check model latency, permissions, network and whether a tool is waiting for input. Increase limits only after investigating. |
-| AUTH_OR_PERMISSION or RATE_LIMIT | Verify OpenRouter credentials, edit permissions or available quota. New dispatch stops. Wait for quota recovery before restarting. |
+| PROFILE_READ_ONLY | Check access to OpenCode logs and state in the current environment. Use `./local doctor --runtime`. |
+| STANDALONE_FAILED | The OpenCode server exited before becoming ready. Check loopback access and local OpenCode logs. |
+| NETWORK_UNAVAILABLE | Check name resolution, provider connectivity and proxy settings. |
+| AUTH_OR_PERMISSION | Verify the provider connection, model access and edit permissions. |
+| RATE_LIMIT | Check the quota and retry time printed by `./local doctor`. Submit again after the limit clears. |
 | SCOPE_VIOLATION | The worker touched unrelated tracked files, staged a symlink, changed history or submitted a patch over 4 MiB. Review the project before another run. |
 | LAUNCH_ERROR | Check the executable and environment paths on this laptop. |
+
+A recognized rate limit stops further dispatch. If the CLI includes a valid `Retry-After` header in a structured rate-limit error, AIDC saves the deadline in `cooldowns.json` in the state directory. AIDC rejects new live jobs and live resumes for that provider until the deadline. The supervisor never resubmits automatically. Without a usable header there is no cross-job delay. Offline demos and other providers remain available.
 
 Foreground CLI exit codes are 0 for success, 1 for a finished unsuccessful job, 2 for input or setup problems and 130 for an orderly interruption. `start.sh` treats missing OpenCode as an offline-only setup after the demo passes.
 

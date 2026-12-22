@@ -3,6 +3,7 @@ from html import escape
 from datetime import datetime, timezone
 
 from .store import save
+from .diagnostics import HINTS
 
 STYLE = """
 *{box-sizing:border-box}
@@ -91,9 +92,17 @@ def render(run):
         reason = row["reason"] or "Interrupted"
         html.append(f"""<tr><td class="mono">{escape(row['task'])}</td><td>{row['n']}</td><td>{row['event_count']}</td>
 <td class="small {color(reason)}">{escape(reason.replace('_',' ').capitalize())}</td></tr>""")
+    hints = []
+    if status == "FAILED":
+        for row in attempts:
+            if tasks[row["task"]]["state"] == "FAILED" and row["n"] == tasks[row["task"]]["tries"]:
+                hint = HINTS.get(row["reason"])
+                if hint and hint not in hints:
+                    hints.append(hint)
+    guidance = "".join(f'<p class="hint">{escape(hint)}</p>' for hint in hints)
     note = ("Review result.patch before applying it to the recorded revision." if status == "PASSED"
             else "No verified result was published. Inspect the event history before continuing.")
-    html.append(f"""</tbody></table></div><p class="hint">{escape(events[-1]['note'])}</p></section>
+    html.append(f"""</tbody></table></div><p class="hint">{escape(events[-1]['note'])}</p>{guidance}</section>
 <footer>{note}<br>Job <code>{escape(run.path.name)}</code> · Base <code>{escape(meta['base'][:12])}</code>
 </footer></body></html>""")
     return "".join(html)

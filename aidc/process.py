@@ -7,12 +7,19 @@ import re
 import signal
 import time
 
+from .diagnostics import EVENT_TYPES
+from .quota import retry_deadline
+
 RAW = re.compile(r"<(?:\|?tool_call[s]?\|?|function(?:_call)?|invoke)(?:\s|=|>)|"
                  r"<\|(?:tool_call_start|python_tag)\|>|[\"']tool_calls[\"']\s*:", re.I)
 AUTH = re.compile(r"unauthori[sz]ed|invalid api[-_ ]?key|authentication failed|"
                   r"no api key|insufficient credits|payment required|provider.*not found|"
                   r"modelnotfounderror|permission (?:denied|rejected)|\b(?:401|402|403)\b", re.I)
 RATE = re.compile(r"rate.?limit|too many requests|\b429\b", re.I)
+READ_ONLY = re.compile(r"\bEROFS\b|read.only file system|attempt to write a readonly database", re.I)
+STANDALONE = re.compile(r"standalone server (?:exited before reporting readiness|failed to start)", re.I)
+NETWORK = re.compile(r"\b(?:EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED)\b|"
+                     r"temporary failure in name resolution|network is unreachable|could not resolve host", re.I)
 SECRET = re.compile(r"(?i)\b(?:sk-[\w-]{6,}|gh[pousr]_[\w-]+|glpat-[\w-]+|"
                     r"(?:authorization|bearer|[\w-]*(?:api.?key|password|token|secret))"
                     r"[\s:=\x22']+(?:bearer\s+)?[^\s,\x22']+)")
@@ -41,15 +48,19 @@ class Outcome:
     tail: str
     elapsed: float
     events: int = 0
+    retry_at: float = 0
+    first_activity_seconds: float | None = None
 
 
 class Capture:
     def __init__(self, agent):
         self.agent = agent
         self.last = time.monotonic()
+        self.first_activity = None
         self.tail = ""
         self.assistant = ""
         self.error = ""
+        self.retry_at = 0
         self.events = 0
         self.raw = False
         self.kinds = {}
@@ -73,10 +84,31 @@ class Capture:
         self.events += 1
         if kind not in {"ping", "heartbeat", "server.heartbeat"}:
             self.last = time.monotonic()
-        if re.fullmatch(r"[a-z_.-]{1,48}", kind) and len(self.kinds) < 64:
-            self.kinds[kind] = self.kinds.get(kind, 0) + 1
+            if self.first_activity is None:
+                self.first_activity = self.last
+        label = kind if kind in EVENT_TYPES else "other"
+        self.kinds[label] = self.kinds.get(label, 0) + 1
         if kind in {"error", "session.error"}:
-            self.error = text[-4000:]
+            # Exclude timestamps, session IDs, headers and request bodies from classification.
+            fields = []
+            error = obj.get("error")
+            if isinstance(error, str):
+                fields.append(error)
+            nodes = [obj]
+            if isinstance(error, dict):
+                nodes.append(error)
+            nodes.extend(node.get("data") for node in list(nodes) if isinstance(node.get("data"), dict))
+            for node in nodes:
+                for key in ("message", "code", "status", "statusCode", "name", "type"):
+                    if isinstance(node.get(key), (str, int)):
+                        fields.append(str(node[key])[:2048])
+            detail = " ".join(fields)
+            if RATE.search(detail):
+                now = time.time()
+                for node in nodes:
+                    for key in ("headers", "responseHeaders"):
+                        self.retry_at = max(self.retry_at, retry_deadline(node.get(key), now))
+            self.error = (self.error + " " + detail)[-8192:]
         if kind in ("text", "assistant", "text_delta"):
             part = obj.get("part") or obj
             msg = part.get("text", part.get("content", "")) if isinstance(part, dict) else ""
@@ -85,12 +117,18 @@ class Capture:
                 self.assistant = (self.assistant + msg)[-512:]
 
     def result(self, code, reason, start):
-        detail = self.error + self.tail
+        detail = self.error + "\n" + self.tail if self.error else self.tail
         if self.agent and (self.error or code or not self.events):
-            if RATE.search(detail):
+            if READ_ONLY.search(detail):
+                reason = "PROFILE_READ_ONLY"
+            elif STANDALONE.search(detail):
+                reason = "STANDALONE_FAILED"
+            elif self.retry_at or RATE.search(detail):
                 reason = "RATE_LIMIT"
             elif AUTH.search(detail):
                 reason = "AUTH_OR_PERMISSION"
+            elif NETWORK.search(detail):
+                reason = "NETWORK_UNAVAILABLE"
             elif self.error:
                 reason = "PROVIDER_ERROR"
         if not reason and code:
@@ -98,10 +136,11 @@ class Capture:
         if self.agent and not reason:
             if self.raw:
                 reason = "RAW_TOOL_TEXT"
-            elif not self.events:
+            elif self.first_activity is None:
                 reason = "NO_EVENTS"
         tail = scrub(detail[-4000:]) if not self.agent else json.dumps(self.kinds, sort_keys=True)
-        return Outcome(code, reason, tail, time.monotonic() - start, self.events)
+        latency = None if self.first_activity is None else max(0, self.first_activity - start)
+        return Outcome(code, reason, tail, time.monotonic() - start, self.events, self.retry_at, latency)
 
 
 async def drain(reader, cap, stderr):
