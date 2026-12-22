@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev6
+## Software architecture · laptop edition 0.2.0.dev7
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -49,6 +49,8 @@ Rebuild all patches from the pinned base ──► integration checks
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
 | `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
+| `planner.py` | Produce an optional draft from a goal and target catalog | No model-supplied check commands or automatic worker launch. |
+| `usage.py` | Validate numeric step metrics and summarize retained records | Missing invocation telemetry remains distinguishable from measured zero. |
 | `engine.py` | Task scheduling, retry policy and verification | Only a verified task can release a dependency. |
 | `process.py` | Process groups, stdin, event recognition, output limits, timeout and cleanup | No model text is executed by the supervisor. |
 | `workspace.py` | Local shallow snapshot, detached worktrees and scoped patch extraction | The user's checkout stays outside the staging and verification path. |
@@ -56,6 +58,12 @@ Rebuild all patches from the pinned base ──► integration checks
 | `demo.py` and `fixture.py` | Create a public sample and reproduce failures offline | Demo workers run as actual subprocesses. No inference is simulated as a real provider response. |
 
 ## Contracts and state
+
+### Planning and review
+
+`plan BRIEF --live` takes the execution lock, checks admission and starts OpenCode's plan agent with a fresh temporary working directory. Its input contains only planning instructions, a user-supplied goal and an allowlist of target names. The local brief maps those targets to executable checks. The supervisor accepts at most 65,536 characters of assistant output, rejects reported tool use and validates a JSON task array. These checks occur after execution. They do not restrict access by OpenCode itself. One proposal may group files, subject to normal task and check limits. AIDC requires complete disjoint ownership and assigns checks from the brief before applying ordinary graph validation.
+
+The proposal is a private manifest, independent of the project registry. The Angular editor loads a local JSON file into tab memory and exports a new file via a browser download. Its graph and validation run locally. Neither the planner nor the browser can change an approved registration. The user reviews prompts, files and command arrays, then explicitly registers or submits a manifest. This review boundary separates plan generation from the existing deterministic worker scheduler.
 
 ### Job manifest
 
@@ -94,6 +102,7 @@ One SQLite database lives under `jobs/<job-id>/run.db`. Job IDs have a UTC times
 | job | single row | Manifest, mode, source path, pinned SHA, model, attempt limit and current state |
 | tasks | task ID | State, consumed attempts, brief feedback and verified binary patch |
 | attempts | task ID + ordinal | Start/end timestamps, reason, event count and last observed activity |
+| usage | task ID + ordinal | Optional cumulative numeric step snapshot per worker attempt. Older databases acquire the table on their first metered progress update. |
 | events | increasing sequence | Timestamp, optional task ID, state and brief reason |
 | control | optional single row | Cooperative stop request for the active supervisor |
 
@@ -164,6 +173,12 @@ Resume uses the original revision, graph, model and attempt budget. Worker count
 
 The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. Admission starts from process CPU affinity and Linux `/proc/meminfo`. The current unified cgroup and each visible ancestor constrain the estimate through `cpu.max`, `memory.max`, `memory.current`, `pids.max` and `pids.current`. Unreadable usage under a known cap reduces concurrency to one. The profile does not measure GPU memory, battery or thermal pressure. Managed ceilings cover the whole job. They do not reserve resources for individual workers. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. A detached supervisor can survive terminal closure. Laptop suspend pauses useful work.
 
+### Dispatch pressure and usage
+
+Each scheduling wave recomputes capacity, bounded by the initial worker count. Active attempts finish even if capacity falls. Low disk or an exhausted optional live job token threshold prevents new attempts and leaves unfinished work interrupted for explicit recovery. The threshold uses reported input plus output across all attempts, including retries. It does not bound a running call or the separate planning invocation. Parallel calls can overshoot.
+
+OpenCode `step_finish` parts with valid input and output counts contribute numeric metrics. Progress replaces each SQLite snapshot in the same transaction as the event count. Summing the latest snapshots avoids counting periodic updates repeatedly. Planner metrics live in private per-invocation JSON. The CLI groups retained data by configured route and role and reports metered coverage. Provider invoices and remaining credit are outside this model.
+
 ## Local job control
 
 The foreground CLI and detached child share one execution path. The detached launcher starts a fresh session with closed input. It relays preflight diagnostics through a pipe until the child opens a private append-only log and redirects both output streams. A successful launch acknowledges admission. SQLite records completion, with the verified patch and HTML report stored alongside it.
@@ -211,6 +226,8 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | `POST /v1/jobs/{id}/start` | Claim a waiting job for the enabled registration by exact ID. |
 | `GET /v1/jobs` | Return newest-first summaries of direct and queued jobs. |
 | `GET /v1/jobs/{id}?after=N` | Return task states, dependencies, attempt metadata and up to 500 ordered events after sequence N. |
+| `GET /v1/resources` | Current host capacity, configured and effective worker limits, optional token threshold. |
+| `GET /v1/jobs/{id}/events` | Authenticated server-sent events after a sequence cursor. Last-Event-ID takes precedence over the after query parameter. |
 | `GET /v1/jobs/{id}/patch` | Return a bounded text preview for a passed job. Reject symlinks and missing results. |
 | `POST /v1/jobs` | Enqueue the bundled demo with an Idempotency-Key header. The process remembers the last 1,024 distinct submission keys until restart. |
 | `POST /v1/work` | Launch one background queue batch with a one-job limit and live dispatch disabled. |
@@ -218,7 +235,7 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 All POST commands reject request bodies and query parameters. The API accepts no shell commands, filesystem paths, credentials for providers or user-selected model routes. The CLI owns provider execution. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
-The Angular client polls job summaries and fetches new events for the selected run by sequence number. It drops stale detail responses when selection changes. The event view uses recorded supervisor transitions. Raw agent streams, prompts, checks and environment variables stay out of the projection. Patch contents can still reveal source code. Offline export inlines the compiled application, styles and escaped demo-only data with network access disabled. The browser receives a read-only snapshot of at most 30 demos.
+The Angular client opens a bearer-authenticated fetch stream for the selected waiting or active job. Each frame triggers an incremental detail refresh by sequence number. The server releases SQLite transactions before streaming and closes after replaying terminal events. Two-second polling refreshes resources and summaries and recovers after a disconnect. It drops stale detail responses when selection changes. The event view uses recorded supervisor transitions. Raw agent streams, prompts, checks and environment variables stay out of the projection. Patch contents can still reveal source code. Offline export inlines the compiled application, styles and escaped demo-only data with network access disabled. The browser receives a read-only snapshot of at most 30 demos.
 
 ## Planned service extensions
 
@@ -230,14 +247,14 @@ The following items extend the local API and CLI.
 | Storage | SQLAlchemy repository interfaces and migrations, SQLite first, optional PostgreSQL | Multiple supervisors or remote workers need transactional leases |
 | Worker queue | Locally claim ready tasks first. Add Redis and Celery for distributed execution if needed | More than one worker host, durable scheduling across hosts |
 | Isolation | Rootless containers per task, resource limits, read-only dependency caches, scoped outbound access | Before unattended work on less-trusted projects |
-| Planning | Optional model produces a candidate graph. Validate ownership, budgets and an approved check catalog before dispatch | Stable manual task schema and reliable live telemetry |
-| User interface | Graph editing, budget meter, approvals and server-sent events | Stable API and event contracts |
+| Planning | Persist explicit review decisions and link multiple proposals to one project | Multi-user review |
+| User interface | Compare draft revisions and approval history | Durable review records |
 | Integrations | GitLab feature branches, merge requests and CI results. Optional Rocket.Chat notifications through a transactional outbox | Explicit credentials and human approval of external actions |
 
 ### Proposed extensions to the API and reliability model
 
 - `POST /v1/jobs` accepts a registered project ID, pinned SHA and validated graph. An idempotency key maps duplicates to a single job. Return HTTP 202 with job ID and event cursor.
-- `GET /v1/jobs/{id}` returns current task states, attempts, elapsed time and artifact references. `GET /v1/jobs/{id}/events` streams ordered events with an SSE cursor. Reconnect with the last sequence number to recover gaps.
+- Extend job details with an inventory of bounded, authorized artifact references.
 - `POST /v1/jobs/{id}/pause` stops new dispatch. `resume` restores eligible work. `cancel` terminates active workers and suppresses publication. Record the actor and state version for each decision.
 - `GET /v1/jobs/{id}/artifacts/{artifact_id}` resolves stored IDs inside a registered project. The service will not accept arbitrary filesystem paths or arbitrary shell commands from a browser.
 - A future worker claims a task with a lease, attempt ID and increasing generation number. Heartbeats renew the lease. A stale completion cannot replace a newer result. Persist task success and dependent readiness in one transaction. Retry only transient failures with bounded backoff and a per-project cost ceiling.
@@ -245,10 +262,10 @@ The following items extend the local API and CLI.
 
 ## Delivery sequence and acceptance gates
 
-1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The remaining machine-specific gate is the live OpenCode smoke test on the target laptop.
-2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm live CLI events and latency, run the managed service on an unrestricted user manager, then evaluate retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
-3. **Parallel development hardening.** Verify Bubblewrap on a namespace-capable host. Add per-worker toolchain environments and container boundaries for the coding agents. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
-4. **Local dashboard.** The optional versioned API and Angular client support demo control, event polling and patch inspection. Registered plans support scoped dispatch. Verify real browser rendering and loopback access on the laptop.
+1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The live OpenCode smoke and parallel arithmetic jobs passed on the target laptop.
+2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Live CLI events and managed isolated demo checks passed. Evaluate retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
+3. **Parallel development hardening.** Verify Bubblewrap on a namespace-capable host. Add per-worker toolchain environments and container boundaries for the coding agents. Two real agents ran concurrently on public code. Extend conflict and failure testing.
+4. **Local dashboard.** The optional versioned API and Angular client support demo control, event streaming, local draft editing and patch inspection. Registered plans support scoped dispatch. Browser tests exercise loopback access and offline export.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.
 6. **Long-run validation.** Exercise overnight jobs, crash recovery, disk pressure, cost limits and backup restoration. Measure progress, time-to-recovery and intervention frequency before raising concurrency.
 

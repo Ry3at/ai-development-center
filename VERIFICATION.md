@@ -112,7 +112,7 @@ The Angular build succeeded. The compiled application ran in a simulated DOM usi
 
 This session still denied TCP sockets and writes to the OpenCode profile. OpenRouter DNS failed. The live provider, browser layout and HTTP listener remain unverified. No model request was made for this increment.
 
-## Remaining live checks
+## Live checks planned at dev6
 
 1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.
 2. Run `./local doctor --runtime` and check the printed model route and runtime access.
@@ -120,3 +120,31 @@ This session still denied TCP sockets and writes to the OpenCode profile. OpenRo
 4. Only after that succeeds, use the public three-task example in README.md to evaluate real concurrency and rate limits. Keep private projects out of the free route.
 
 A passing fixture suite establishes the orchestration behavior for the tested events. It cannot establish that a given provider will send the same events, respect tool calls, stay under quota or complete a long job. Investigate actual events before increasing concurrency or enabling unattended background execution.
+
+
+## Development build 0.2.0.dev7 · December 22, 2026
+
+The clean baseline at `1ad5531` passed 83 tests. The final Python 3.14.4 run passed **94 tests in 50.475 seconds** including the FastAPI tests. Added coverage includes bounded planner parsing, rejection of injected checks and unsafe targets, planner-to-worker dispatch, persistent usage across retries, legacy coverage, resource admission and authenticated event replay. The Angular build and both real Chromium suites passed.
+
+```bash
+./local doctor --runtime
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm test && npm run test:connected)
+./local usage
+```
+
+Runtime checks found writable OpenCode directories, a working listener, DNS resolution and the bundled CLI. The initial browser sandbox could not start inside the restricted workspace. Chromium passed using its own sandbox on the host. A separate Chrome session verified the actual local run history, registration graph, real usage tab and generated arithmetic draft at 1280 and 390 CSS pixels. The connected regression uses a disposable state folder, starts FastAPI, observes a streaming connection, runs an offline demo, inspects results and tests draft import, editing, validation and download. The server stops after each browser test.
+
+### Public live evidence
+
+Only public arithmetic data was used for these provider exercises. All calls used the configured `openrouter/nvidia/nemotron-3.5-super-vl:free` route through OpenCode. Job IDs below refer to local state, excluded from Git.
+
+| Exercise | Evidence |
+|---|---|
+| Smoke `20261222-195827-c5076d84` | First activity after 3.769 s. Four step starts, four finishes, three tool events and one text event. One 10.18 s attempt produced a two-line addition function. Task and integration checks passed. Independent replay passed the named test and 10,201 integer pairs. This run predates metering. |
+| Registered plan `20261222-195936-16d08290` | Two concurrent workers passed in 8.17 and 13.72 s. The dependent worker then passed in 49.03 s. Thirteen metered steps, 56,166 input and 2,274 output tokens. |
+| Planner `ef41787a59cb405ba810cbd16fb8f9ae` | One step with 10,377 input and 214 output tokens. The public brief produced independent add and multiply tasks and a dependent total task. The local supervisor attached the named checks. The draft was reviewed before execution. |
+| Generated plan `20261222-200208-46549502` | All three tasks passed on first attempts. Two concurrent workers, then the dependent task. Fourteen metered steps, 58,724 input and 2,094 output tokens. Elapsed job time 65.11 s. |
+| Managed offline demo `20261222-201004-b03f64aa` | In separate verification state, the host systemd user manager launched a transient unit. The supervisor confirmed cgroup ceilings and required Bubblewrap verification. The job passed in five attempts including both expected retries. |
+
+Both three-task patches changed only the three helper modules. Each passed Git's applicability check against `4bcd501412d2`, all three named arithmetic tests after replay in a disposable clone and 9,261 independent total-function comparisons. Neither changed its original checkout. OpenCode reported zero cost for all metered steps. This does not establish account billing, rate limit behavior under sustained load or a hard token cap. The planner and coding workers retain the OS user's normal access. Bubblewrap covered the verification commands in the managed demo.

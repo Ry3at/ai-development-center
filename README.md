@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev6
+# AI Development Center · 0.2.0.dev7
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -32,7 +32,7 @@ The optional Angular 22 dashboard has two modes. This checkout has been built lo
 
 The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
 
-Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The UI polls every two seconds. A stopped job still needs explicit CLI recovery.
+Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The selected active or waiting job streams events. The UI also polls every two seconds for recovery, usage and host capacity. A stopped job still needs explicit CLI recovery.
 
 For a new checkout on Linux x86-64, build the optional components once. The tested toolchain was Python 3.14 and Node 26. The CLI continues to work independently.
 
@@ -60,6 +60,24 @@ The packaged default is `openrouter/nvidia/nemotron-3.5-super-vl:free`. Confirm 
 The optional `doctor --runtime` checks conventional OpenCode data, log, state and cache paths for write access. It briefly opens an ephemeral loopback listener and performs a bounded DNS lookup for OpenRouter when using that provider. A configured HTTPS or all-protocol proxy skips the direct lookup. This diagnostic makes no model call. Run it in the same shell and environment you intend to use for live tasks. These checks are advisory for custom installations.
 
 A passing smoke test requires the model to edit a file and pass a real unit test in a clean worktree. A successful `doctor` alone checks CLI compatibility only. Your existing context, compaction and reasoning settings stay with OpenCode. AIDC makes a fresh session per attempt. It never requests the full previous conversation.
+
+## Draft a plan with OpenCode
+
+The planner is optional. Start with the [public brief](examples/brief.json) after the smoke test succeeds.
+
+```bash
+./local plan examples/brief.json --live --output .aidc/draft.json
+./local usage
+./local dashboard
+```
+
+A brief supplies a title, a goal, a map of 1–32 target filenames to trusted check commands, and final integration checks. AIDC prompts OpenCode with the goal and target names in an empty temporary directory. Review both for sensitive material first. OpenCode uses the existing profile, plugins and permissions. This directory provides no OS sandbox. The command uses the configured model and makes one planner invocation, which can involve multiple provider requests.
+
+The planner chooses task boundaries, prompts and dependencies. AIDC requires coverage of every target exactly once, rejects unknown paths, extra fields and cycles, and attaches the supplied checks locally. A rejected proposal never starts a coding worker. Successful drafts are stored in the state directory under `plans/ID/manifest.json`. The optional output path must be new. Planner telemetry is stored beside the draft in `usage.json`.
+
+Choose **Plan editor → Open manifest** in the connected dashboard. Open the saved file or [examples/job.json](examples/job.json). To build from scratch, fill in the initial task and use **Add task**. Select graph nodes to edit their prompts, targets, checks and prerequisite buttons. Renaming a task updates its links. Disabled prerequisite buttons prevent cycles. Changes stay in the tab. Download before reloading. The editor accepts local files up to 4 MiB and never submits them to the API.
+
+**Review every prompt, target and executable check in the saved JSON.** The planner's text may contain unsafe instructions. Use the reviewed manifest with `./local project add NAME REPO MANIFEST` and the queue controls below, or with `./local run REPO MANIFEST --live`. Existing registrations remain unchanged. The CLI repeats validation before accepting a manifest.
 
 ## Run a project
 
@@ -195,6 +213,14 @@ git -C "$repo" apply --check "$patch"
 ```
 
 After approving the diff on the recorded base, `git -C "$repo" apply "$patch"` writes the edits locally. AIDC does not commit or push to your project.
+
+### Model usage and resource admission
+
+`./local usage` summarizes retained planner and worker records by model route. The dashboard **Usage** tab breaks down the selected job by attempt. Counts come from OpenCode step events and can be incomplete, especially for interrupted or legacy runs. Unmetered invocations are excluded from totals. Reported costs are estimates from OpenCode. A missing cost appears as unknown. Use provider records for billing.
+
+The capacity row estimates the worker ceiling from the dashboard process and local policy. Managed units may have tighter limits. The scheduler checks CPU, memory, process slots and free disk between dispatches. Falling below 1 GiB free disk interrupts pending work once active attempts finish. Free space and resume explicitly.
+
+An optional positive integer `job_token_limit` in the AIDC profile pauses further live worker attempts when cumulative reported input plus output reaches the threshold. In-flight work may exceed it. Cache and reasoning fields are displayed separately. This is a soft admission check, with no enforcement for missing metrics or the separate planner call. Review usage and raise or remove the threshold before resuming a paused job. No threshold is configured by default.
 
 ### Laptop profile
 

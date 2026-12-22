@@ -22,7 +22,7 @@ The baseline ran locally on Ubuntu 26.04.1 with Python 3.14.4. All 29 tests pass
 | Milestone | Outcome |
 |---|---|
 | 0.1 | Local supervisor, dependency scheduling, recovery, worktrees, SQLite, verification and HTML reports. Restored and tested. |
-| 0.2 | CLI discovery, runtime checks, detached execution, graceful stop, resume, reconciliation, event timing and provider retry deadlines are implemented. Live model validation remains open. |
+| 0.2 | CLI discovery, runtime checks, detached execution, graceful stop, resume, reconciliation, event timing and provider retry deadlines are implemented. Live model validation passed in dev7. |
 | 0.3 | Add container isolation, resource controls and parallel public integration tests. |
 | 0.4 | Add a local FastAPI service, event streaming and Angular dashboard with review controls. |
 | 0.5 | Integrate GitLab review and CI, then optional Rocket.Chat notifications with explicit approval. |
@@ -50,6 +50,15 @@ Added optional FastAPI and Angular components on a separate development track wh
 
 Codex continued development in the original checkout. OpenCode remains the configured coding worker. The project registry pins reviewed task plans and permits a single registration per dashboard session for live execution. A named dispatch command targets one waiting job. The graph inspector is available in both exported demo histories and the connected monitor. The local arithmetic example is registered for inspection. No private project was registered.
 
-## Next validation
+## Validation planned at dev6
 
 Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. Verify the managed service and isolated checks with the offline demo in a user session that supports those features. Retention, proactive quota management and full coding-worker isolation remain open.
+
+
+## Verified planning and monitoring · 0.2.0.dev7
+
+The original 83 tests passed before development. The public OpenCode smoke run, two parallel three-task runs and independent patch replay passed on the configured OpenRouter route. The second graph came from the new planner after review. Local browser tests exercised the connected Angular application and offline export. A transient systemd user unit ran the offline demo with Bubblewrap verification.
+
+The planner turns an explicit goal and allowed targets into a draft using local checks. The browser edits local manifests and the CLI retains registration authority. Authenticated event streaming supplements polling. OpenCode step usage is recorded per worker attempt and planner invocation. Resource admission responds to changing host capacity, disk pressure and an optional per-job input and output token threshold. The default profile and OpenCode settings remain unchanged.
+
+Next work includes durable review history, isolation for coding workers, retention, recovery after host sleep and provider quota testing over longer runs. See [verification](VERIFICATION.md) for observed limits.
