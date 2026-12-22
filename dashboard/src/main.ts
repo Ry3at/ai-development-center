@@ -1,3 +1,4 @@
+import {PlanEditor} from './editor';
 import {Component, signal, computed, OnDestroy} from '@angular/core';
 import {TaskGraph, Task} from './graph';
 import {bootstrapApplication} from '@angular/platform-browser';
@@ -26,7 +27,7 @@ interface Plan {
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
-@Component({imports:[TaskGraph],selector:'aidc-app', templateUrl:'./main.html'})
+@Component({imports:[TaskGraph,PlanEditor],selector:'aidc-app', templateUrl:'./main.html'})
 class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
@@ -36,6 +37,7 @@ class Panel implements OnDestroy {
   private stream?:AbortController;
   plans = signal<Plan[]>([]);
   showPlans = signal(false);
+  editing = signal(false);
   planId = signal('');
   plan = computed(()=>this.plans().find(p=>p.id===this.planId())||this.plans().find(p=>p.enabled)||this.plans()[0]);
   canControl = computed(()=>this.plans().some(p=>p.enabled && p.id===this.detail()?.registration));

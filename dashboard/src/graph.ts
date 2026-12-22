@@ -1,4 +1,4 @@
-import {Component, computed, input, signal} from '@angular/core';
+import {Component, computed, input, model} from '@angular/core';
 
 export interface Task {
   id:string; state:string; tries:number; depends:string[];
@@ -11,7 +11,7 @@ export interface Task {
 })
 export class TaskGraph {
   tasks = input.required<Task[]>();
-  focus = signal('');
+  focus = model('');
   selected = computed(()=>this.tasks().find(t=>t.id===this.focus()) || this.tasks()[0]);
   successors = computed(()=>this.tasks().filter(t=>t.depends.includes(this.selected().id)).map(t=>t.id));
   layout = computed(()=>{

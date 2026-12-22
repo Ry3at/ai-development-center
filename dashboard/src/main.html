@@ -6,12 +6,14 @@
   <div class="heading"><div><h1>Run monitor</h1>
     <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
     @if (!offline) {<div class="actions">
+      <button [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">Plan editor</button>
       <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
       <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
       <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
     </div>} @else {<span class="readonly">Read only · {{data().jobs.length}} demos</span>}
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
+  @if(!offline && token){<plan-editor [hidden]="!editing()"/>}
   @if(!offline && showPlans()){
     <section class="projects">
       <div class="between"><h2>Registered projects</h2>

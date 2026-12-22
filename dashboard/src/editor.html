@@ -1,0 +1,43 @@
+<section class="projects editor">
+  <div class="between">
+    <div><h2>Plan editor</h2><p>Local draft · Changes stay in this tab until downloaded.</p></div>
+    <div class="actions">
+      <input #file hidden type="file" accept=".json,application/json" (change)="load(file)">
+      <button (click)="file.click()">Open manifest</button>
+      <button (click)="add()" [disabled]="tasks().length>=32">＋ Add task</button>
+      <button class="primary" [disabled]="!!problem()" (click)="download()">Download plan</button>
+    </div>
+  </div>
+  @if(message()){<div class="alert" role="alert">{{message()}}</div>}
+  <div class="edit-grid">
+    <div>
+      <label>Plan title<input maxlength="150" [value]="title()" (input)="title.set($any($event.target).value);changed()"></label>
+      <task-graph [tasks]="nodes()" [(focus)]="focus"/>
+      <label>Integration checks
+        <textarea rows="2" spellcheck="false" [value]="integration()" (input)="integration.set($any($event.target).value);changed()"
+          placeholder='[["python3","-m","unittest","discover","-v"]]'></textarea>
+      </label>
+      <p>Checks run as executable argument arrays. Review every command before registration.</p>
+    </div>
+    @if(current();as t){
+      <div class="task-form">
+        <div class="between"><h3>Edit task</h3><button (click)="remove()" [disabled]="tasks().length===1">Remove task</button></div>
+        <label>Task ID<input #id maxlength="40" [value]="t.id" (change)="rename(id)"></label>
+        <label>Worker prompt<textarea rows="4" maxlength="16000" [value]="t.prompt" (input)="update({prompt:$any($event.target).value})" placeholder="Describe the change and expected behavior"></textarea></label>
+        <label>Target files · one per line<textarea rows="2" [value]="t.files" (input)="update({files:$any($event.target).value})" placeholder="src/module.py"></textarea></label>
+        <fieldset><legend>Prerequisites</legend>
+          @for(other of tasks();track other.id){
+            @if(other.id!==t.id){
+              <button [attr.aria-pressed]="t.depends.includes(other.id)" [disabled]="blocked().has(other.id)"
+                [title]="blocked().has(other.id)?'Would create a cycle':'Toggle prerequisite'" (click)="toggle(other.id)">{{other.id}}</button>
+            }
+          }
+          @if(tasks().length===1){<p>Add a second task to link dependencies.</p>}
+        </fieldset>
+        <label>Task checks<textarea rows="2" spellcheck="false" [value]="t.checks" (input)="update({checks:$any($event.target).value})"
+          placeholder='[["python3","-m","unittest","test_module"]]'></textarea></label>
+      </div>
+    }
+  </div>
+  <div class="draft-status" [class.invalid]="!!problem()" role="status">{{problem()||'Ready to download. Review the saved manifest before using project add.'}}</div>
+</section>
