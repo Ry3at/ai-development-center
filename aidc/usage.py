@@ -80,9 +80,12 @@ def show(home):
             meta = run.meta()
             if meta["mode"] == "demo":
                 continue
+            roles = {t["id"]: t.get("role", "build") for t in meta["spec"]["tasks"]}
             meters = run.metering()
             for task, n in run.db.execute("SELECT task,n FROM attempts"):
-                include(meta["model"], "worker", meters.get((task, n), Usage()))
+                role = roles[task]
+                if role != "gate":
+                    include(meta["model"], "worker" if role == "build" else role, meters.get((task, n), Usage()))
     for path in (home / "plans").glob("*/usage.json"):
         if not re.fullmatch("[a-f0-9]{32}", path.parent.name) or path.parent.is_symlink() or path.is_symlink():
             continue

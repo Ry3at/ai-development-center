@@ -1,0 +1,75 @@
+{
+  "title": "Public addition and usage guide",
+  "tasks": [
+    {
+      "id": "addition",
+      "depends_on": [],
+      "files": [
+        "add.py"
+      ],
+      "prompt": "Implement add(a, b) in add.py. Return the sum of the two arguments.",
+      "checks": [
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "test_mathops.Arithmetic.test_add"
+        ]
+      ],
+      "role": "software"
+    },
+    {
+      "id": "guide",
+      "depends_on": [
+        "addition"
+      ],
+      "role": "documents",
+      "files": [
+        "USAGE.md"
+      ],
+      "prompt": "Write a short Markdown usage guide for add.py, starting with a level one heading. Show how to import add and the literal example add(-1, 4) returning 3. Include the literal import from add import add. Use inline backticks for code and no fenced blocks.",
+      "checks": [
+        [
+          "python3",
+          "-c",
+          "from pathlib import Path; text = Path('USAGE.md').read_text(); assert text.startswith('# ') and 'from add import add' in text and 'add(-1, 4)' in text and '3' in text; assert sum(line.strip().startswith('```') for line in text.splitlines()) % 2 == 0, 'Unclosed Markdown code fence'"
+        ]
+      ]
+    },
+    {
+      "id": "audit",
+      "role": "review",
+      "depends_on": [
+        "guide"
+      ],
+      "files": [],
+      "prompt": "Check that add returns the sum for arbitrary integers and that the guide correctly illustrates add(-1, 4). Check Markdown formatting and reject unclosed code blocks.",
+      "checks": [
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "test_mathops.Arithmetic.test_add"
+        ],
+        [
+          "python3",
+          "-c",
+          "from pathlib import Path; text = Path('USAGE.md').read_text(); assert text.startswith('# ') and 'from add import add' in text and 'add(-1, 4)' in text and '3' in text; assert sum(line.strip().startswith('```') for line in text.splitlines()) % 2 == 0, 'Unclosed Markdown code fence'"
+        ]
+      ]
+    }
+  ],
+  "checks": [
+    [
+      "python3",
+      "-m",
+      "unittest",
+      "test_mathops.Arithmetic.test_add"
+    ],
+    [
+      "python3",
+      "-c",
+      "from pathlib import Path; text = Path('USAGE.md').read_text(); assert text.startswith('# ') and 'from add import add' in text and 'add(-1, 4)' in text and '3' in text; assert sum(line.strip().startswith('```') for line in text.splitlines()) % 2 == 0, 'Unclosed Markdown code fence'"
+    ]
+  ]
+}

@@ -11,6 +11,9 @@ EVENT_TYPES = frozenset({"step_start", "step_finish", "tool_use", "text", "text_
                          "reasoning", "error", "session.error", "heartbeat", "ping", "server.heartbeat"})
 
 HINTS = {
+    "REVIEW_REJECTED": "Reviewer rejected the changes. Inspect the private review.json in the attempt folder.",
+    "REVIEW_UNSUPPORTED": "Review requires a UTF-8 text diff up to 64 KiB. Split the work or review binary files manually.",
+    "INVALID_REVIEW": "The reviewer did not return a valid decision.",
     "PROFILE_READ_ONLY": "OpenCode cannot write local data. Check its log, data and cache locations with doctor --runtime.",
     "STANDALONE_FAILED": "OpenCode's standalone server failed to start. Check local socket access and the OpenCode logs.",
     "NETWORK_UNAVAILABLE": "Check DNS, the network connection and any configured proxy before resubmitting.",

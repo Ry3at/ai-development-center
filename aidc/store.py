@@ -212,13 +212,15 @@ class Run:
             print("  Managed job requires --service")
         if meta.get("isolate_checks"):
             print("  Verification requires Bubblewrap")
+        roles = {t["id"]: t.get("role") for t in meta["spec"]["tasks"]}
         for r in self.db.execute("""SELECT t.id,t.state,t.tries,a.reason,a.event_count,a.last_activity,
                                 coalesce(a.end,?) - a.start AS seconds FROM tasks t
                                 LEFT JOIN attempts a ON t.id=a.task AND t.tries=a.n""", (time.time(),)):
             activity = ""
+            label = r["id"] + (" [" + roles[r["id"]] + "]" if roles.get(r["id"]) else "")
             if r["state"] == "RUNNING" and r["last_activity"]:
                 activity = f"  {r['event_count']} events, quiet {max(0,time.time()-r['last_activity']):.0f}s"
-            print(f"  {r['id']:<20} {r['state']:<11} attempts {r['tries']}  "
+            print(f"  {label:<20} {r['state']:<11} attempts {r['tries']}  "
                   f"{(r['seconds'] or 0):.2f}s  {r['reason'] or ''}{activity}")
             if r["state"] == "FAILED" and r["reason"] in HINTS:
                 print("   ", HINTS[r["reason"]])

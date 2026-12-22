@@ -3,6 +3,7 @@ from pathlib import PurePosixPath
 import re
 
 from .config import Problem
+from .agents import ROLES
 
 
 def require(condition, reason):
@@ -19,8 +20,10 @@ def validate(spec):
     require(isinstance(items, list) and 1 <= len(items) <= 32, "Provide 1 to 32 tasks")
     by_id, owned = {}, set()
     for task in items:
-        require(isinstance(task, dict) and set(task) == {"id", "prompt", "depends_on", "files", "checks"},
+        require(isinstance(task, dict) and set(task) - {"role"} == {"id", "prompt", "depends_on", "files", "checks"},
                 "Each task needs id, prompt, depends_on, files and checks")
+        role = task.get("role", "build")
+        require(isinstance(role, str) and role in ROLES, "Unknown AIDC task role")
         key = task["id"]
         require(isinstance(key, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", key)
                 and key not in by_id, "Invalid or duplicate task id")
@@ -32,6 +35,9 @@ def validate(spec):
         require(isinstance(deps, list) and all(isinstance(d, str) for d in deps)
                 and len(set(deps)) == len(deps), f"Invalid dependencies in {key}")
         files = task["files"]
+        if role in {"gate", "review"}:
+            require(files == [] and deps, f"{role} requires prerequisites and no editable files")
+            continue
         require(isinstance(files, list) and 1 <= len(files) <= 64, f"Declare target files in {key}")
         for path in files:
             require(isinstance(path, str) and path and len(path) <= 256 and path.isprintable()

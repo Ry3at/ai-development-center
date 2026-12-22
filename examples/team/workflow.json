@@ -1,0 +1,25 @@
+{
+  "title": "Synthetic nearest centroid experiment",
+  "streams": [
+    {
+      "id": "ml",
+      "manifest": "experiment.json",
+      "depends_on": []
+    },
+    {
+      "id": "docs",
+      "manifest": "publication.json",
+      "depends_on": [
+        "ml"
+      ]
+    }
+  ],
+  "checks": [
+    [
+      "python3",
+      "verify.py",
+      "-v"
+    ]
+  ],
+  "review": "Check the nearest centroid implementation, synthetic data and model card. Reject incorrect claims, leakage or missing caveats."
+}

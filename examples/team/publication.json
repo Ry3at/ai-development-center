@@ -1,0 +1,28 @@
+{
+  "title": "Publication",
+  "tasks": [
+    {
+      "id": "card",
+      "role": "documents",
+      "files": [
+        "model-card.md"
+      ],
+      "depends_on": [],
+      "prompt": "Write a short Markdown model card with a level one heading. Explain the nearest centroid classifier, synthetic training and holdout sets, verified correct/count as a fraction such as 4/4 and a Limitations section. Do not extrapolate to real data.",
+      "checks": [
+        [
+          "python3",
+          "verify.py",
+          "Experiment.test_card"
+        ]
+      ]
+    }
+  ],
+  "checks": [
+    [
+      "python3",
+      "verify.py",
+      "Experiment.test_card"
+    ]
+  ]
+}

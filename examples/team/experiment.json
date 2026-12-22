@@ -1,0 +1,73 @@
+{
+  "title": "Experiment",
+  "tasks": [
+    {
+      "id": "data",
+      "role": "data",
+      "files": [
+        "train.csv"
+      ],
+      "depends_on": [],
+      "prompt": "Create a UTF-8 CSV with header value,label and these four rows in order. 0,low then 2,low then 8,high then 10,high. No other rows.",
+      "checks": [
+        [
+          "python3",
+          "verify.py",
+          "Experiment.test_data"
+        ]
+      ]
+    },
+    {
+      "id": "model",
+      "role": "ai",
+      "files": [
+        "classifier.py"
+      ],
+      "depends_on": [],
+      "prompt": "Implement predict(rows, x) for a list of (numeric value, string label) training pairs. Compute the mean for each label and return the label whose mean is nearest to x. Resolve ties by lexical label order. Raise ValueError on empty input. Python standard library only.",
+      "checks": [
+        [
+          "python3",
+          "verify.py",
+          "Experiment.test_model"
+        ]
+      ]
+    },
+    {
+      "id": "metrics",
+      "role": "software",
+      "files": [
+        "metrics.json"
+      ],
+      "depends_on": [
+        "data",
+        "model"
+      ],
+      "prompt": "Using the verified training data and predict function, evaluate holdout pairs (1,low), (3,low), (7,high), (9,high). Write a JSON object with integer fields correct and count only. Derive counts from the predictions.",
+      "checks": [
+        [
+          "python3",
+          "verify.py",
+          "Experiment.test_metrics"
+        ]
+      ]
+    }
+  ],
+  "checks": [
+    [
+      "python3",
+      "verify.py",
+      "Experiment.test_data"
+    ],
+    [
+      "python3",
+      "verify.py",
+      "Experiment.test_model"
+    ],
+    [
+      "python3",
+      "verify.py",
+      "Experiment.test_metrics"
+    ]
+  ]
+}

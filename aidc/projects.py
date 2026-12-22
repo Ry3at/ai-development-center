@@ -80,7 +80,7 @@ def graph(spec, rows=None):
     for key, task in validate(spec).items():
         deps = task["depends_on"]
         levels[key] = 1 + max((levels[parent] for parent in deps), default=-1)
-        nodes.append(dict(id=key, level=levels[key], depends=deps, files=task["files"],
+        nodes.append(dict(id=key, role=task.get("role", "build"), level=levels[key], depends=deps, files=task["files"],
                           checks=len(task["checks"]), tries=rows[key]["tries"] if rows else 0,
                           state=rows[key]["state"] if rows else "PLANNED"))
     return nodes

@@ -41,6 +41,12 @@ def arguments(argv):
     doctor_cmd = sub.add_parser("doctor", help="check resources and OpenCode CLI compatibility")
     doctor_cmd.add_argument("--runtime", action="store_true",
                             help="also check OpenCode storage, loopback and OpenRouter DNS without inference")
+    compose = sub.add_parser("compose", help="combine reviewed workstreams into one dependency graph")
+    compose.add_argument("workflow", type=Path)
+    compose.add_argument("--output", type=Path, required=True)
+    agents = sub.add_parser("agents", help="inspect and verify AIDC OpenCode profiles")
+    agents.add_argument("--check", action="store_true", help="check agent discovery without inference")
+    agents.add_argument("--export", type=Path, help="create a fresh folder containing .opencode/agents")
     plan = sub.add_parser("plan", help="decompose a goal into a review-only task manifest")
     plan.add_argument("brief", type=Path)
     plan.add_argument("--live", action="store_true", required=True, help="send goal and target names to OpenCode")
@@ -249,6 +255,12 @@ def main(argv=None, *, worker=False):
                 run.close()
         return 0
     cfg = load_config(home, create=args.action == "init")
+    if args.action == "compose":
+        from .compose import write
+        return write(args.workflow, args.output)
+    if args.action == "agents":
+        from . import agents
+        return agents.cli(home, cfg, args)
     if args.action == "plan":
         from .planner import propose
         with exclusive(home):

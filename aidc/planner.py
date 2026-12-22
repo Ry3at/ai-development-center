@@ -6,7 +6,7 @@ import signal
 import tempfile
 import uuid
 
-from . import quota
+from . import agents, quota
 from .config import Problem, live_executable, resources
 from .process import Capture, execute
 from .spec import require, validate
@@ -35,15 +35,23 @@ class Proposal(Capture):
 
 
 def prompt(brief):
-    require(isinstance(brief, dict) and set(brief) == {"title", "goal", "targets", "checks"},
+    require(isinstance(brief, dict) and set(brief) - {"roles"} == {"title", "goal", "targets", "checks"},
             "Brief requires title, goal, targets and checks")
     targets = brief["targets"]
     require(isinstance(targets, dict) and 1 <= len(targets) <= 32, "Provide 1 to 32 targets with checks")
+    if "roles" in brief:
+        roles = brief["roles"]
+        require(isinstance(roles, dict) and set(roles) == set(targets)
+                and all(isinstance(role, str) and role in agents.WORKERS for role in roles.values()),
+                "Assign one known editing specialist per target")
     # Apply ordinary path, prompt and argv validation before any model traffic.
     validate(dict(title=brief["title"], checks=brief["checks"], tasks=[
         dict(id=f"target{i}", files=[name], depends_on=[], prompt=brief["goal"], checks=checks)
         for i, (name, checks) in enumerate(targets.items())]))
-    data = json.dumps(dict(goal=brief["goal"], files=list(targets)), ensure_ascii=False)
+    data = dict(goal=brief["goal"], files=list(targets))
+    if "roles" in brief:
+        data["roles"] = brief["roles"]
+    data = json.dumps(data, ensure_ascii=False)
     require(len(data.encode()) < 100000, "Brief too large")
     return ("Decompose this goal into small independent coding tasks for separate workers. "
             "Use no tools and do not implement anything. Return only a JSON array, no prose. "
@@ -52,7 +60,7 @@ def prompt(brief):
             "Use lowercase ASCII identifiers starting with a letter, at most 40 characters. "
             "Assign every listed path exactly once. Prefer one task per file. "
             "Use prerequisite task IDs in depends_on when importing other workers' results. "
-            "No cycles, checks, shell commands or extra fields. Input follows.\n" + data)
+            "Never group files with different roles. Do not output roles. No cycles, checks, shell commands or extra fields. Input follows.\n" + data)
 
 
 def assemble(brief, items):
@@ -70,7 +78,12 @@ def assemble(brief, items):
             for check in remaining.pop(name):
                 if check not in checks:
                     checks.append(check)
-        tasks.append(dict(item, checks=checks))
+        task = dict(item, checks=checks)
+        if "roles" in brief:
+            roles = {brief["roles"][name] for name in files}
+            require(len(roles) == 1, "Planner grouped files assigned to different specialists")
+            task["role"] = roles.pop()
+        tasks.append(task)
     require(not remaining, "Planner omitted a required target")
     spec = dict(title=brief["title"], tasks=tasks, checks=brief["checks"])
     spec["tasks"] = list(validate(spec).values())
@@ -86,8 +99,9 @@ async def propose(home, cfg, brief_path, output=None):
         raise Problem("Free at least 1 GiB on the state volume")
     model = cfg["model"]
     quota.admit(home, model)
+    profile = "aidc-planner" if "roles" in brief else "plan"
     cmd = [live_executable(cfg, home), "run", "--standalone", "--format", "json",
-           "--model", model, "--agent", "plan", message]
+           "--model", model, "--agent", profile, message]
     folder = home / "plans" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     print("Planning with", model, "·", folder.name, flush=True)
@@ -96,7 +110,12 @@ async def propose(home, cfg, brief_path, output=None):
     loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     try:
         with tempfile.TemporaryDirectory(prefix="aidc-plan-") as tmp:
-            result = await execute(cmd, Path(tmp), cfg["task_seconds"], idle=cfg["idle_seconds"],
+            work = Path(tmp)
+            if "roles" in brief:
+                agents.install(work, ["planner"])
+                work = work / "workspace"
+                work.mkdir()
+            result = await execute(cmd, work, cfg["task_seconds"], idle=cfg["idle_seconds"],
                                    live=True, agent=True, capture=capture)
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
