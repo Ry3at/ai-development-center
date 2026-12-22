@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 import fcntl
 import json
 import os
+from pathlib import Path
 import sqlite3
 import time
+import tempfile
 import uuid
 
 from .config import Problem
@@ -52,23 +54,59 @@ class Run:
             """)
 
     @classmethod
-    def create(cls, home, meta, quiet=False):
+    def create(cls, home, meta, quiet=False, *, queued=False):
         job_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
         path = home / "jobs" / job_id
-        path.mkdir(mode=0o700, parents=True)
-        run = cls(path, create=True, quiet=quiet)
-        with run.db:
-            run.db.execute("INSERT INTO job VALUES(?, 'PENDING')", (json.dumps(meta),))
-            for t in meta["spec"]["tasks"]:
-                run.db.execute("INSERT INTO tasks(id,state) VALUES(?, 'PENDING')", (t["id"],))
-            run.event(None, "PENDING", job_id)
-        return run
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        state = "QUEUED" if queued else "PENDING"
+        # Readers must never see a partially populated run, even while another
+        # supervisor owns the execution lock. Publish the entire directory once.
+        with tempfile.TemporaryDirectory(dir=home, prefix=".new-job-") as tmp:
+            stage = Path(tmp) / job_id
+            stage.mkdir(mode=0o700)
+            run = cls(stage, create=True, quiet=True)
+            try:
+                if queued:
+                    meta = dict(meta, queued_ns=time.time_ns())
+                with run.db:
+                    run.db.execute("INSERT INTO job VALUES(?, ?)", (json.dumps(meta), state))
+                    for t in meta["spec"]["tasks"]:
+                        run.db.execute("INSERT INTO tasks(id,state) VALUES(?, 'PENDING')", (t["id"],))
+                    run.event(None, state, job_id)
+            finally:
+                run.close()
+            stage.rename(path)
+        if not quiet:
+            print(time.strftime("%H:%M:%S"), "JOB", state, job_id, flush=True)
+        return cls(path, quiet=quiet)
+
+    def leave_queue(self, *, cancel=False, managed=False):
+        # Claim and cancellation race on one SQLite record. Only the winner
+        # can move a queued job or change its execution requirements.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state() != "QUEUED":
+                return False
+            if cancel:
+                self.db.execute("UPDATE job SET state='CANCELLED'")
+                self.db.execute("UPDATE tasks SET state='CANCELLED'")
+                self.event(None, "CANCELLED", "Cancelled before dispatch")
+            else:
+                meta = self.meta()
+                if managed:
+                    meta["require_service"] = True
+                self.db.execute("UPDATE job SET state='PENDING',meta=?", (json.dumps(meta),))
+                self.event(None, "PENDING", "Claimed by queue worker")
+            return True
 
     def close(self):
         self.db.close()
 
     def meta(self):
-        return json.loads(self.db.execute("SELECT meta FROM job").fetchone()[0])
+        row = self.db.execute("SELECT meta FROM job").fetchone()
+        if row is None:
+            raise Problem(f"Incomplete job record in {self.path}")
+        return json.loads(row[0])
 
     def state(self):
         row = self.db.execute("SELECT state FROM job").fetchone()

@@ -1,6 +1,7 @@
 """CLI for running, resuming and inspecting local jobs."""
 import argparse
 import asyncio
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, isolation, quota, report, service
+from . import background, isolation, queue, quota, report, service
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -56,14 +57,26 @@ def arguments(argv):
     resume = sub.add_parser("resume", help="resume an interrupted job")
     resume.add_argument("job")
     resume.add_argument("--live", action="store_true")
-    for p in (demo, run, smoke, resume):
+    listing = sub.add_parser("queue", help="list waiting jobs in submission order")
+    listing.add_argument("--report", action="store_true", help="export queue and recent outcomes as HTML")
+    cancel = sub.add_parser("cancel", help="cancel a waiting job before dispatch")
+    cancel.add_argument("job")
+    work = sub.add_parser("work", help="process one snapshot of eligible queued jobs")
+    work.add_argument("--live", action="store_true", help="also allow queued provider jobs")
+    work.add_argument("--limit", type=int, help="maximum number of jobs to claim")
+    for p in (demo, run, smoke, resume, work):
         modes = p.add_mutually_exclusive_group()
+        if p in (demo, run, smoke):
+            modes.add_argument("--enqueue", action="store_true", help="save a job for a later work batch")
         modes.add_argument("--background", action="store_true", help="run in a separate Linux session")
         modes.add_argument("--service", action="store_true", help="use a resource-limited systemd user service")
     stop = sub.add_parser("stop", help="request an orderly interruption of a running job")
     stop.add_argument("job")
     sub.add_parser("reconcile", help="mark abandoned jobs interrupted under the supervisor lock")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if getattr(args, "limit", None) is not None and args.limit < 1:
+        parser.error("--limit must be positive")
+    return args
 
 
 def open_run(home, key):
@@ -110,6 +123,55 @@ def reconcile(home):
     return 0
 
 
+def submission(home, args, cfg):
+    if args.action == "run":
+        source = args.repo.expanduser().resolve()
+        if home.is_relative_to(source) or source.is_relative_to(home):
+            raise Problem("Use separate directories for the source and AIDC state")
+        spec = json.loads(args.manifest.expanduser().read_text())
+    else:
+        source, spec = sample(home, args.action == "smoke")
+    validate(spec)
+    return dict(spec=spec, source=str(source), base=revision(source), mode=args.action,
+                model=cfg["model"], isolate_checks=args.isolate_checks, require_service=args.service,
+                attempts={"smoke": 1, "demo": 2}.get(args.action, cfg["attempts"]))
+
+
+def prepare(home, args, cfg, meta):
+    if meta.get("require_service") and not args.service:
+        raise Problem("Resume this managed job with --service")
+    exe = None
+    if meta["mode"] != "demo":
+        if not args.live:
+            raise Problem("Add --live to resume a provider job")
+        quota.admit(home, meta["model"])
+        exe = live_executable(cfg, home)
+    sandbox = isolation.probe(home) if meta.get("isolate_checks") else None
+    if revision(Path(meta["source"])) != meta["base"]:
+        raise Problem("Source revision changed. Restore it before dispatch")
+    return exe, sandbox
+
+
+def execute(run, home, cfg, exe, sandbox, worker):
+    meta = run.meta()
+    print("Source", meta["source"], "at", meta["base"], flush=True)
+    if exe:
+        print("Live OpenCode run with", meta["model"],
+              "— use only trusted, non-sensitive projects", flush=True)
+    run.control(True)
+    try:
+        if worker:
+            background.redirect(run.path / "supervisor.log", f"Job {run.path.name}")
+        ok = asyncio.run(launch(run, cfg, exe, sandbox))
+    finally:
+        run.control(False)
+    run.status()
+    if exe and (cooldown := quota.active(home, meta["model"])):
+        print(cooldown)
+    print("Report", report.write(run), flush=True)
+    return 0 if ok else 1
+
+
 def main(argv=None, *, worker=False):
     os.umask(0o077)
     argv = sys.argv[1:] if argv is None else argv
@@ -120,6 +182,15 @@ def main(argv=None, *, worker=False):
     if getattr(args, "service", False) and not worker:
         command, unit = service.command(args, home)
         return background.start(argv, command=command, unit=unit, env=service.manager_env())
+    if args.action == "queue":
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        queue.show(home, args.report)
+        return 0
+    if args.action == "cancel":
+        with closing(open_run(home, args.job)) as run:
+            if not run.leave_queue(cancel=True):
+                raise Problem("Only queued jobs can be cancelled. Use stop for an active job")
+        return 0
     if args.action == "stop":
         run = open_run(home, args.job)
         try:
@@ -153,75 +224,36 @@ def main(argv=None, *, worker=False):
                 print(cooldown)
                 ready = False
         return 0 if ready else 2
+    if getattr(args, "enqueue", False):
+        if resources(home)["disk"] < 1:
+            raise Problem("Free at least 1 GiB on the state volume")
+        with closing(Run.create(home, submission(home, args, cfg), queued=True, quiet=True)) as run:
+            print("Queued", run.path.name, run.meta()["spec"]["title"])
+        return 0
     if args.service:
         service.verify(cfg)
     with exclusive(home):
+        if args.action == "work":
+            return queue.drain(home, args, cfg, worker, prepare, execute)
         if resources(home)["disk"] < 1:
             raise Problem("Free at least 1 GiB on the state volume")
-        exe = None
-        sandbox = None
         if args.action == "resume":
-            run = open_run(home, args.job)
-            try:
-                meta = run.meta()
-                if run.state() in {"PASSED", "FAILED"}:
+            with closing(open_run(home, args.job)) as run:
+                if run.state() == "QUEUED":
+                    raise Problem("Use work to dispatch a queued job")
+                if run.state() in {"PASSED", "FAILED", "CANCELLED"}:
                     raise Problem("Job already finished. Submit a new job instead")
-                if meta.get("require_service") and not args.service:
-                    raise Problem("Resume this managed job with --service")
-                if meta["mode"] != "demo":
-                    if not args.live:
-                        raise Problem("Add --live to resume a provider job")
-                    quota.admit(home, meta["model"])
-                    exe = live_executable(cfg, home)
-                if meta.get("isolate_checks"):
-                    sandbox = isolation.probe(home)
-                if revision(Path(meta["source"])) != meta["base"]:
-                    raise Problem("Source revision changed. Restore it before resuming")
-            except Exception:
-                run.close()
-                raise
-        else:
-            if args.action in {"run", "smoke"}:
-                quota.admit(home, cfg["model"])
-            if args.isolate_checks:
-                sandbox = isolation.probe(home)
-            if args.action == "run":
-                source = args.repo.expanduser().resolve()
-                if home.is_relative_to(source) or source.is_relative_to(home):
-                    raise Problem("Use separate directories for the source and AIDC state")
-                spec = json.loads(args.manifest.expanduser().read_text())
-                validate(spec)
-                base = revision(source)
-                exe = live_executable(cfg, home)
-            else:
-                if args.action == "smoke":
-                    exe = live_executable(cfg, home)
-                source, spec = sample(home, args.action == "smoke")
-                validate(spec)
-                base = revision(source)
-            attempts = {"smoke": 1, "demo": 2}.get(args.action, cfg["attempts"])
-            meta = dict(spec=spec, source=str(source), base=base, mode=args.action, model=cfg["model"],
-                        attempts=attempts, isolate_checks=args.isolate_checks, require_service=args.service)
-            run = Run.create(home, meta)
-        try:
-            print("Source", run.meta()["source"], "at", run.meta()["base"], flush=True)
-            if exe:
-                print("Live OpenCode run with", run.meta()["model"],
-                      "— use only trusted, non-sensitive projects", flush=True)
-            run.control(True)
-            try:
-                if worker:
-                    background.redirect(run)
-                ok = asyncio.run(launch(run, cfg, exe, sandbox))
-            finally:
-                run.control(False)
-            run.status()
-            if exe and (cooldown := quota.active(home, run.meta()["model"])):
-                print(cooldown)
-            print("Report", report.write(run))
-            return 0 if ok else 1
-        finally:
-            run.close()
+                exe, sandbox = prepare(home, args, cfg, run.meta())
+                return execute(run, home, cfg, exe, sandbox, worker)
+        exe = None
+        if args.action in {"run", "smoke"}:
+            quota.admit(home, cfg["model"])
+        sandbox = isolation.probe(home) if args.isolate_checks else None
+        meta = submission(home, args, cfg) if args.action == "run" else None
+        if args.action in {"run", "smoke"}:
+            exe = live_executable(cfg, home)
+        with closing(Run.create(home, meta or submission(home, args, cfg))) as run:
+            return execute(run, home, cfg, exe, sandbox, worker)
 
 
 def entry(*, worker=False):

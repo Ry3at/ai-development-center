@@ -45,6 +45,8 @@ def command(args, home):
     child = [sys.executable, "-m", "aidc.background", "--home", str(home), args.action]
     if args.action == "run":
         child.extend([str(args.repo.expanduser().resolve()), str(args.manifest.expanduser().resolve())])
+    if args.action == "work" and args.limit is not None:
+        child.extend(["--limit", str(args.limit)])
     if args.action == "resume":
         child.append(args.job)
     if getattr(args, "isolate_checks", False):

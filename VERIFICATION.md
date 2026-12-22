@@ -79,6 +79,14 @@ All 63 automated tests passed on Python 3.14.4. The 15 additional tests exercise
 
 On a host with a functioning user service manager and namespace support, run `./local demo --service --isolate-checks` and inspect the resulting job with `./local status JOB_ID --events`. This offline exercise uses no provider. A successful launch acknowledges admission. Confirm the final state is PASSED and review the report.
 
+## Development build 0.2.0.dev4 · December 22, 2026
+
+All 71 tests passed in 47.3 seconds. Eight queue tests covered FIFO order, limits, submission during execution, cancellation, stopping an active batch, crash recovery, route and revision pinning, report escaping, service arguments and provider deferral. A local substitute exercised OpenCode calls and HTTP 429 handling. No API key or real inference was needed.
+
+Three additional offline CLI submissions completed successfully. The first detached process disappeared when the command session ended. Its execution lock was free and both unfinished attempts were still recorded. Reconciliation marked one job interrupted and left the next submission waiting. Explicit resume finished the first job within its two-attempt budget. A second background batch completed the remaining two jobs in order with the command session kept open. Use foreground mode in short-lived execution environments.
+
+All three combined patches had the same SHA-256 digest. Each passed Git's applicability check against its original clean revision and all three arithmetic tests after application in a separate disposable clone. The refreshed queue report linked to all three job reports and showed zero waiting jobs. Real managed execution, Bubblewrap isolation and live OpenRouter inference remain unverified in this environment.
+
 ## Remaining live checks
 
 1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.

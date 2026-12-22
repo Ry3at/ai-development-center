@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev3
+## Software architecture · laptop edition 0.2.0.dev4
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -113,7 +113,16 @@ Task     PENDING → RUNNING → VERIFYING → PASSED
              └── dependency failure or dispatch stopped → BLOCKED
 ```
 
-The CLI holds a nonblocking Linux file lock for the active job. Other processes may inspect state. This prevents accidental concurrent supervisors sharing one state directory. A separate state directory creates a separate limit. This release has no cross-machine lock or queue of multiple jobs.
+### Durable local queue
+
+A submitted job can start in `QUEUED` before entering the ordinary `PENDING` state. The supervisor stages the SQLite database and all task rows in a private directory on the same volume. A rename publishes the complete job directory in one step. Submission and inspection remain available during an active run. A queue timestamp in metadata distinguishes submissions from direct runs and preserves compatibility with earlier records.
+
+`work` takes the same nonblocking Linux file lock as direct execution, resume and reconciliation. It enumerates waiting records once, ordered by submission wall clock in nanoseconds with job ID as a tie breaker. This local ordering assumes a stable system clock. Inventory reads each job in its own transaction. A concurrent submission may miss the scan and wait for the next batch. Each state directory has a separate lock and queue.
+
+1. Check dispatch consent, provider availability, isolation requirements and the saved source revision before claiming. Deferred jobs retain their budgets. A batch has no automatic retry timer.
+2. Claim and cancellation both use `BEGIN IMMEDIATE` and check for `QUEUED` again. The winning transaction records either `PENDING` or terminal `CANCELLED`. Cancellation closes the tasks without starting attempts. A managed claim records the service requirement for recovery.
+3. Execute one claimed job through the ordinary supervisor. A fatal attempt halts further dispatch for that provider in this batch. Explicit provider retry deadlines also survive restarts. A requested interruption ends the batch. After a crash, reconciliation only marks previously claimed or active jobs interrupted. Recovery requires explicit resume.
+4. Keep each SQLite record as the source of truth. The optional local HTML index contains titles, identifiers, model routes, states and progress with relative links to individual reports. Regeneration replaces the index atomically. It scans all job databases, so long-term retention matters for large histories.
 
 ## Scheduling and workspace mechanics
 
@@ -189,7 +198,7 @@ The following interfaces are design targets. The current build exposes a CLI onl
 
 | Layer | Design | Trigger for adding it |
 |---|---|---|
-| Local control | FastAPI bound to loopback, authenticated local client, job submission, pause, cancellation and inspection | Need for a managed queue or multiple clients |
+| Local control | FastAPI bound to loopback, authenticated local client, job submission, pause, cancellation and inspection | Need for interactive monitoring or multiple clients |
 | Storage | SQLAlchemy repository interfaces and migrations, SQLite first, optional PostgreSQL | Multiple supervisors or remote workers need transactional leases |
 | Worker queue | Locally claim ready tasks first. Add Redis and Celery for distributed execution if needed | More than one worker host, durable scheduling across hosts |
 | Isolation | Rootless containers per task, resource limits, read-only dependency caches, scoped outbound access | Before unattended work on less-trusted projects |

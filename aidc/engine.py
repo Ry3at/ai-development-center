@@ -140,6 +140,8 @@ class Supervisor:
             await asyncio.gather(*active.values(), return_exceptions=True)
 
     async def execute(self):
+        if self.run.state() in {"QUEUED", "CANCELLED"}:
+            raise Problem("Only a claimed queue job may run")
         if self.run.state() in {"PASSED", "FAILED"}:
             raise Problem("Job already finished. Submit a new job for another run")
         if self.run.state() in {"RUNNING", "VERIFYING"}:

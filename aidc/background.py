@@ -27,10 +27,9 @@ def start(argv, *, command=None, unit=None, env=None):
     return proc.wait() or 2
 
 
-def redirect(run):
-    path = run.path / "supervisor.log"
+def redirect(path, label):
     with path.open("ab", buffering=0) as log:
-        print("Job", run.path.name)
+        print(label)
         print("Log", path, flush=True)
         sys.stderr.flush()
         with os.fdopen(os.dup(1), "wb", buffering=0) as reply:

@@ -38,6 +38,10 @@ Added optional systemd user services with CPU, memory and task ceilings, cgroup-
 
 The user reported that OpenRouter is connected in OpenCode. Leave credentials there. The current session blocked OpenCode's log write before it could list providers and also denied local sockets, user manager access and namespace creation. No credential was requested or copied into AIDC. See [verification](VERIFICATION.md) for the limits of testing.
 
+## Persistent local queue · 0.2.0.dev4
+
+The CLI now stores waiting jobs and can run a finite batch in the foreground, in a detached session or under the existing managed service option. The worker requires fresh consent for provider jobs. Cancellation, explicit recovery and the HTML queue snapshot use the same local job records. Three offline jobs passed, including one recovered after its command session ended. Their patches matched and replayed successfully in independent copies.
+
 ## Next validation
 
 Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. Verify the managed service and isolated checks with the offline demo in a user session that supports those features. Retention, proactive quota management and full coding-worker isolation remain open.

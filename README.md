@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev3
+# AI Development Center · 0.2.0.dev4
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -63,6 +63,29 @@ python3 -m aidc run ~/projects/my-app ~/jobs/my-job.json --live
 - A task sees its verified ancestors and the base commit. Make shared contracts prerequisites of their consumers. Write tests in advance and keep them outside the editable file lists.
 - Each check is an array of executable and arguments, such as `["python3","-m","unittest","discover","-v"]`. Checks run in sequence from the fresh project root. Provide real checks that fail on missing functionality. Python's unittest discovery can report success when zero tests are found. Prefer named tests for task checks.
 - No dependencies are installed. For a trusted Python project, activate its prebuilt virtual environment first or name its absolute Python executable in the checks. Ignored files, local virtual environments, node_modules, LFS data and submodule checkouts are absent from this snapshot. Use small projects without these dependencies for the first trial.
+
+## Queue multiple jobs
+
+Submit now and start a finite batch when you want work to run. This example uses only offline demos.
+
+```bash
+./local demo --enqueue
+./local demo --enqueue
+./local queue
+./local work --limit 1
+./local queue --report
+./local work
+./local queue --report
+```
+
+Open the printed `queue.html` locally for waiting jobs, active and interrupted jobs, and the 20 most recent submissions with a final outcome. Follow a completed job's title to its report. Reports show queue wait separately from elapsed time since dispatch. Run `./local queue --report` again to refresh the snapshot.
+
+- Each `work` command takes one snapshot. It runs eligible jobs one at a time in submission order, with up to two concurrent tasks inside each job. Later submissions wait for the next command. There is no resident worker.
+- Use `./local cancel JOB_ID` for a waiting job. This is final and consumes no attempts. Use `./local stop JOB_ID` for an active job. If interrupted, the batch ends and the remaining jobs stay queued. Use `resume` for interrupted jobs.
+- Add `--enqueue` to `smoke --live` or `run REPO MANIFEST --live` to save a provider job. Submission records the validated manifest, clean Git revision, model and attempt limit without contacting OpenCode. Add `--isolate-checks` at submission to require it. Keep the source available at its original revision.
+- **Only `work --live` can dispatch queued provider jobs.** Review the queue first. This authorizes all eligible provider jobs in that snapshot, subject to `--limit`. Deferred jobs stay queued and do not count toward the limit. Reasons include a changed checkout, unavailable isolation or an active provider cooldown.
+- `work --background` and `work --service` print a batch ID and log path under `batches/`. The launcher confirms startup before individual jobs are checked. Inspect the log for deferrals and the final outcome. Environments that terminate child processes when a command ends may require foreground execution.
+- A foreground batch exits with 0 for normal completion, 1 if a job failed, 2 for deferrals without failures or a command error, and 130 on orderly interruption. A fatal provider or scope error defers further jobs on that provider for the batch. Unrelated jobs can still run.
 
 ## Managed execution and isolated checks
 

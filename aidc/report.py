@@ -58,7 +58,9 @@ def render(run):
     tasks = run.rows()
     events = list(run.db.execute("SELECT * FROM events ORDER BY seq"))
     attempts = list(run.db.execute("SELECT * FROM attempts ORDER BY start"))
-    start = events[0]["ts"]
+    submitted = events[0]["ts"]
+    start = next((e["ts"] for e in events if e["task"] is None and e["state"] == "PENDING"), submitted)
+    wait = f" · Queue wait {max(0, start - submitted):.2f} s" if "queued_ns" in meta else ""
     total = max(0.001, events[-1]["ts"] - start)
     passed = sum(r["state"] == "PASSED" for r in tasks.values())
     retries = sum(r["n"] > 1 for r in attempts)
@@ -70,7 +72,7 @@ def render(run):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>{escape(meta['spec']['title'])} | AIDC</title><style>{STYLE}</style></head>
 <body><header><div class="eyebrow">AI Development Center &nbsp; / &nbsp; Run report</div>
-<h1>{escape(meta['spec']['title'])}</h1><p>{escape(label)} &nbsp; · &nbsp; {date}</p></header>
+<h1>{escape(meta['spec']['title'])}</h1><p>{escape(label)} &nbsp; · &nbsp; {date}{wait}</p></header>
 <dl class="summary"><div><dt>Job status</dt><dd class="{color(status)}">{escape(status.title())}</dd></div>
 <div><dt>Tasks passed</dt><dd>{passed} / {len(tasks)}</dd></div>
 <div><dt>Retries</dt><dd>{retries}</dd></div><div><dt>Elapsed</dt><dd>{total:.2f} s</dd></div></dl>
