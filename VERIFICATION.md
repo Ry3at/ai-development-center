@@ -38,12 +38,24 @@ The two-worker [sample report](examples/sample-report.html) was generated from a
 | multiplication | CHECK_FAILED | Verified |
 | total | Verified after both prerequisites | Unused |
 
-## Checks still needed on the target device
+## Laptop verification · 2026-12-22
 
-The development host was a Debian container. It did not expose the user's laptop, its OpenCode executable or an authenticated OpenRouter provider. Python 3.14 and the actual Ubuntu installation were not tested. Browser preview was unavailable in the test environment. Report markup and data were checked programmatically.
+| Check | Observation |
+|---|---|
+| Baseline integrity | 25 of 25 files in commit `e4eeddf` matched the source text embedded in the original installer byte for byte. |
+| Host | Ubuntu 26.04.1 LTS, Python 3.14.4, SQLite 3.46.1, Git 2.53.0. The profile admitted two workers with 8 CPU threads and 15.0 GiB RAM. |
+| Original suite | 29 of 29 tests passed before making changes. |
+| Development build 0.2.0.dev1 | 35 of 35 tests passed. Six added tests cover detached completion, exclusion and live opt-in, stop and resume, legacy crash reconciliation, profile precedence and isolated CLI discovery. |
+| Real CLI | The default executable returned Rune desktop help. The bundled OpenCode CLI reported v2.6.4 and supported the required run flags. `python3 -m aidc doctor` passed. |
+| Foreground and detached demos | Both completed three tasks in five attempts. Raw tool text and an incorrect multiply implementation triggered independent retries. All three final arithmetic checks passed. The detached run created a private log, patch and HTML report. |
+| Recovery | A real detached process running a waiting stub was stopped and resumed. A simulated interrupted legacy database reconciled once and retained its consumed attempt. No OS reboot or power-loss test was performed. |
 
-1. Run `bash start.sh` on the laptop. Confirm `JOB PASSED` and the expected worker limit. The effective count can be lower than the configured count when the laptop is busy.
-2. Run `python3 -m aidc doctor` and confirm CLI compatibility. Check the printed model route. The command does not print API keys.
+The local runtime restricts network access. No provider request, package installation, machine-wide service change or external push was performed. The desktop configuration was preserved. The CLI help check exercises only command compatibility. It does not confirm authentication or a working model.
+
+## Remaining live checks
+
+1. Confirm a network-enabled session, the intended OpenRouter connection and permission to send the public example.
+2. Run `./local doctor` and check the printed model route.
 3. With the intended OpenRouter account connected, run `python3 -m aidc smoke --live`. This uses one task and at most one OpenCode invocation. It may make several provider requests. Inspect the result, report and applied diff in a disposable copy if needed.
 4. Only after that succeeds, use the public three-task example in README.md to evaluate real concurrency and rate limits. Keep private projects out of the free route.
 

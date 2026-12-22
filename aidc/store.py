@@ -70,7 +70,10 @@ class Run:
         return json.loads(self.db.execute("SELECT meta FROM job").fetchone()[0])
 
     def state(self):
-        return self.db.execute("SELECT state FROM job").fetchone()[0]
+        row = self.db.execute("SELECT state FROM job").fetchone()
+        if row is None:
+            raise Problem(f"Incomplete job record in {self.path}")
+        return row[0]
 
     def rows(self):
         return {r["id"]: r for r in self.db.execute("SELECT id,state,tries,feedback FROM tasks")}
@@ -111,11 +114,39 @@ class Run:
                             (state, feedback, patch, key))
             self.event(key, state, reason)
 
+    def control(self, active):
+        # Added lazily so old jobs can still be opened and resumed.
+        with self.db:
+            self.db.execute("CREATE TABLE IF NOT EXISTS control (stop INTEGER NOT NULL)")
+            self.db.execute("DELETE FROM control")
+            if active:
+                self.db.execute("INSERT INTO control VALUES(0)")
+
+    def request_stop(self):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state() in {"PASSED", "FAILED"} or not self.db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='control'").fetchone():
+                raise Problem("No active supervisor for this job")
+            if not self.db.execute("UPDATE control SET stop=1").rowcount:
+                raise Problem("No active supervisor for this job")
+            self.event(None, "STOP_REQUESTED", "Waiting for supervisor cleanup")
+
+    def stop_requested(self):
+        return bool(self.db.execute("SELECT 1 FROM control WHERE stop=1").fetchone())
+
     def interrupt(self):
-        for key, row in self.rows().items():
-            if row["state"] in ("RUNNING", "VERIFYING"):
-                self.task(key, "PENDING", "interrupted", "Previous attempt interrupted. Start from the clean baseline.")
-        self.job("INTERRUPTED", "Use resume to continue within the remaining attempt budget")
+        # Commit all interrupted attempts and the job transition together.
+        with self.db:
+            for key, row in self.rows().items():
+                if row["state"] in ("RUNNING", "VERIFYING"):
+                    self.db.execute("UPDATE attempts SET end=?,reason='interrupted' "
+                                    "WHERE task=? AND end IS NULL", (time.time(), key))
+                    self.db.execute("UPDATE tasks SET state='PENDING',feedback=?,patch=NULL WHERE id=?",
+                                    ("Previous attempt interrupted. Start from the clean baseline.", key))
+                    self.event(key, "PENDING", "interrupted")
+            self.db.execute("UPDATE job SET state='INTERRUPTED'")
+            self.event(None, "INTERRUPTED", "Use resume to continue within the remaining attempt budget")
 
     def status(self, tail=0):
         meta = self.meta()

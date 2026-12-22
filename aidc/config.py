@@ -6,7 +6,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
+BUNDLED_CLI = "/usr/share/opencode/opencode-cli"
 MODEL = "openrouter/nvidia/nemotron-3.5-super-vl:free"
 GIB = 1024**3
 
@@ -66,16 +68,30 @@ def load_config(home, create=False):
     return cfg
 
 
+def _probe(executable, home):
+    # Help can initialize logs and a database. Keep those out of the user's profile.
+    with tempfile.TemporaryDirectory(dir=home, prefix="probe-") as tmp:
+        env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL") if k in os.environ}
+        env.update(HOME=tmp, OPENCODE_DISABLE_AUTOUPDATE="true", NO_COLOR="1")
+        try:
+            return subprocess.run([executable, "run", "--help"], cwd=tmp, env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, timeout=15)
+        except subprocess.TimeoutExpired as e:
+            raise Problem("OpenCode help timed out") from e
+
+
 def live_executable(cfg, home):
-    executable = shutil.which(cfg["opencode"])
+    name = cfg["opencode"]
+    executable = shutil.which(name)
     if not executable:
         raise Problem("OpenCode was not found. Check PATH or set opencode in config.json")
     executable = os.path.abspath(executable)
-    try:
-        p = subprocess.run([executable, "run", "--help"], cwd=home, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=15)
-    except subprocess.TimeoutExpired as e:
-        raise Problem("OpenCode help timed out") from e
+    p = _probe(executable, home)
+    # Ubuntu's desktop package ships a Rune launcher and a separate CLI.
+    if name == "opencode" and b"Rune tooling" in p.stdout and shutil.which(BUNDLED_CLI):
+        executable = BUNDLED_CLI
+        p = _probe(executable, home)
     required = ("--standalone", "--model", "--format", "--agent")
     missing = [s for s in required if s.encode() not in p.stdout]
     if p.returncode or missing:

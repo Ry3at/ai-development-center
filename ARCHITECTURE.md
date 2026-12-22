@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.1.0
+## Software architecture · laptop edition 0.2.0.dev1
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -40,6 +40,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | Module | Responsibility | Main invariant |
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
+| `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
 | `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
@@ -136,7 +137,17 @@ Resume uses the original revision, graph, model and attempt budget. Worker count
 | At least four schedulable CPU threads, 11 GiB total memory, 5 GiB available memory and 5 GiB free disk | Up to two workers |
 | Smaller host or incomplete RAM measurements | One worker |
 
-The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. RAM is measured using Linux `/proc/meminfo`. Container limits, GPU memory, battery and thermal pressure are not measured. Limits apply at admission. This release does not reserve memory or enforce per-worker quotas. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. The supervisor stays in the foreground and laptop suspend pauses useful work.
+The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. RAM is measured using Linux `/proc/meminfo`. Container limits, GPU memory, battery and thermal pressure are not measured. Limits apply at admission. This release does not reserve memory or enforce per-worker quotas. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. A detached supervisor can survive terminal closure. Laptop suspend pauses useful work.
+
+## Local job control
+
+The foreground CLI and detached child share one execution path. The detached launcher starts a fresh session with closed input. It relays preflight diagnostics through a pipe until the child opens a private append-only log and redirects both output streams. A successful launch acknowledges admission. SQLite records completion, with the verified patch and HTML report stored alongside it.
+
+The single state lock remains with the executing supervisor. At admission the supervisor creates a one-row control table in the job database if needed. A stop request sets a flag through a separate SQLite connection. The event loop checks it roughly every 200 ms when responsive. Cancellation uses the existing process-group cleanup and records interrupted tasks and job state in one transaction. Running attempts retain their consumed budget. A stop can race with completion. The final job state resolves that race.
+
+After a crash, `reconcile` requires the same exclusive lock. It marks abandoned pending, running and verifying jobs interrupted. It does not kill processes, delete scratch trees, retry work or make model calls. Inspect any surviving workers before resuming. Each resume validates the original source revision and requires fresh live consent for provider jobs.
+
+The CLI probes help in a temporary home without provider credentials. For the default command only, Rune desktop help triggers a second probe of `/usr/share/opencode/opencode-cli`. An explicit executable path remains authoritative. Actual model runs use the configured user profile.
 
 ## Trust boundaries
 
@@ -148,11 +159,11 @@ The profile and current capacity are combined by taking the lower bound. Free sp
 
 ## Planned service architecture
 
-The following interfaces are design targets. Version 0.1.0 exposes a CLI only.
+The following interfaces are design targets. The current build exposes a CLI only.
 
 | Layer | Design | Trigger for adding it |
 |---|---|---|
-| Local control | FastAPI bound to loopback, authenticated local client, job submission, pause, cancellation and inspection | Need for background execution and more than one queued job |
+| Local control | FastAPI bound to loopback, authenticated local client, job submission, pause, cancellation and inspection | Need for a managed queue or multiple clients |
 | Storage | SQLAlchemy repository interfaces and migrations, SQLite first, optional PostgreSQL | Multiple supervisors or remote workers need transactional leases |
 | Worker queue | Locally claim ready tasks first. Add Redis and Celery for distributed execution if needed | More than one worker host, durable scheduling across hosts |
 | Isolation | Rootless containers per task, resource limits, read-only dependency caches, scoped outbound access | Before unattended work on less-trusted projects |
@@ -172,7 +183,7 @@ The following interfaces are design targets. Version 0.1.0 exposes a CLI only.
 ## Delivery sequence and acceptance gates
 
 1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The remaining machine-specific gate is the live OpenCode smoke test on the target laptop.
-2. **Reliability on the actual laptop.** Confirm the installed CLI's event schema and actual latency. Then add an optional user-level background service, post-reboot reconciliation, disk retention and quota-aware scheduling. Test suspend, abrupt termination and loss of connectivity.
+2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Confirm actual CLI events and latency, then evaluate managed user services, retention and quota-aware scheduling. Test suspend, abrupt termination and loss of connectivity.
 3. **Parallel development hardening.** Add separate toolchain environments, container boundaries and resource controls. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
 4. **Local dashboard.** Provide a versioned API and Angular client. Confirm event replay after disconnect, cancellation, progress reporting and diff review.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.

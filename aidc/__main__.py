@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
 import sys
 
 from . import __version__
@@ -14,19 +15,29 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import report
+from . import background, report
 from .workspace import revision
+
+
+def default_home():
+    xdg = os.environ.get("XDG_STATE_HOME")
+    if xdg:
+        return Path(xdg) / "aidc"
+    user = Path.home() / ".local/state/aidc"
+    local = Path(__file__).resolve().parents[1] / ".aidc/aidc"
+    if not user.exists() and (local / "config.json").is_file():
+        return local
+    return user
 
 
 def arguments(argv):
     parser = argparse.ArgumentParser(prog="python3 -m aidc", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
-    parser.add_argument("--home", type=Path, default=Path(os.environ.get("XDG_STATE_HOME") or
-                        Path.home() / ".local/state") / "aidc", help="private state folder")
+    parser.add_argument("--home", type=Path, default=default_home(), help="private state folder")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("init", help="create a laptop profile if missing")
     sub.add_parser("doctor", help="check resources and OpenCode CLI compatibility")
-    sub.add_parser("demo", help="exercise the supervisor offline")
+    demo = sub.add_parser("demo", help="exercise the supervisor offline")
     smoke = sub.add_parser("smoke", help="test one throwaway task on OpenCode")
     run = sub.add_parser("run", help="run a trusted job on a local Git project")
     run.add_argument("repo", type=Path)
@@ -39,6 +50,11 @@ def arguments(argv):
     resume = sub.add_parser("resume", help="resume an interrupted job")
     resume.add_argument("job")
     resume.add_argument("--live", action="store_true")
+    for p in (demo, run, smoke, resume):
+        p.add_argument("--background", action="store_true", help="run in a separate Linux session")
+    stop = sub.add_parser("stop", help="request an orderly interruption of a running job")
+    stop.add_argument("job")
+    sub.add_parser("reconcile", help="mark abandoned jobs interrupted under the supervisor lock")
     return parser.parse_args(argv)
 
 
@@ -52,16 +68,57 @@ async def launch(run, cfg, exe):
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    work = asyncio.create_task(Supervisor(run, cfg, exe).execute())
     try:
-        return await Supervisor(run, cfg, exe).execute()
+        while not work.done():
+            await asyncio.wait([work], timeout=.2)
+            if not work.done() and run.stop_requested():
+                work.cancel()
+                break
+        return await work
     finally:
+        if not work.done():
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
         loop.remove_signal_handler(signal.SIGTERM)
 
 
-def main(argv=None):
+def reconcile(home):
+    # Only the lock owner can conclude that another job has lost its supervisor.
+    with exclusive(home):
+        count = 0
+        for db in sorted((home / "jobs").glob("*/run.db")):
+            run = open_run(home, db.parent.name)
+            try:
+                if run.state() in {"RUNNING", "VERIFYING", "PENDING"}:
+                    print("Recovering", run.path.name)
+                    run.interrupt()
+                    count += 1
+                if run.state() == "INTERRUPTED":
+                    run.control(False)
+            finally:
+                run.close()
+        print("Abandoned jobs marked interrupted", count)
+    return 0
+
+
+def main(argv=None, *, worker=False):
     os.umask(0o077)
+    argv = sys.argv[1:] if argv is None else argv
     args = arguments(argv)
+    if getattr(args, "background", False) and not worker:
+        return background.start(argv)
     home = args.home.expanduser().resolve()
+    if args.action == "stop":
+        run = open_run(home, args.job)
+        try:
+            run.request_stop()
+        finally:
+            run.close()
+        return 0
+    if args.action == "reconcile":
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return reconcile(home)
     if args.action == "status":
         keys = [args.job] if args.job else sorted((p.parent.name for p in
                     (home / "jobs").glob("*/run.db")), reverse=True)[:10]
@@ -120,7 +177,13 @@ def main(argv=None):
             if exe:
                 print("Live OpenCode run with", run.meta()["model"],
                       "— use only trusted, non-sensitive projects", flush=True)
-            ok = asyncio.run(launch(run, cfg, exe))
+            run.control(True)
+            try:
+                if worker:
+                    background.redirect(run)
+                ok = asyncio.run(launch(run, cfg, exe))
+            finally:
+                run.control(False)
             run.status()
             print("Report", report.write(run))
             return 0 if ok else 1
@@ -128,12 +191,16 @@ def main(argv=None):
             run.close()
 
 
-if __name__ == "__main__":
+def entry(*, worker=False):
     try:
-        sys.exit(main())
-    except (Problem, OSError, ValueError) as e:
+        sys.exit(main(worker=worker))
+    except (Problem, OSError, ValueError, sqlite3.Error) as e:
         print("Error —", e, file=sys.stderr)
         sys.exit(2)
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("Interrupted. Inspect the job with status", file=sys.stderr)
         sys.exit(130)
+
+
+if __name__ == "__main__":
+    entry()

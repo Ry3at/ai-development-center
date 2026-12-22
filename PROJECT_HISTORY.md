@@ -1,0 +1,33 @@
+# AI Development Center · project handoff
+
+The December 22, 2026 discussion was titled **OpenCode Overview**. This document records the recovered requirements, decisions and open work. The shared view exposed only the final two user messages directly. Earlier requirements were recovered from prior conversation context, the visible replies and the release files. This is a working summary. The original conversation remains separate.
+
+## What led to the project
+
+1. The initial evaluation covered OpenCode, Claude Code, how OpenRouter can route model requests, and local progress and usage displays. OpenCode is the first worker implementation. Alternative harnesses and plugins were considered.
+2. The target model is `openrouter/nvidia/nemotron-3.5-super-vl:free`. Keep the user's long context configuration and existing permissions. Frequent compaction and a small enforced context window interfere with long coding sessions. Keep tuning options minimal.
+3. A key failure was the model printing tool-call markup instead of invoking a tool. A worker can also stall, finish early or report success after an incorrect edit. Recognize these separately and use an independent test and patch review before accepting work.
+4. The goal is to let several workers make progress in parallel without repeated requests to continue. Give each attempt its own worktree and session. Persist task dependencies, failure reasons, attempt counts and verified results outside the model conversation.
+5. The selected design was a self-hosted development center. A deterministic Python supervisor handles resources, scheduling, retries and verification. A planner may eventually propose tasks. The first implementation accepts a trusted manual graph. Start with one or two local workers, keep retry budgets finite and require human review of results.
+6. Develop incrementally on the laptop, maintain Git history, preserve settings, test each stage and update architecture alongside code. Use the existing work folder for edits. Avoid replacement archives. Keep private repositories off the public test route. Merges and external integrations require a separate decision.
+
+## Restored baseline
+
+The original installer contained 25 UTF-8 project files, including the architecture, tests, demo and example HTML report. The installation was restored from these embedded file literals without running the bootstrap launcher or opening another development session. Local Git commit `e4eeddf` preserves the original 0.1.0 tree. The standalone installer and local test logs are retained outside Git under `../.import/`. The original ZIP was not downloaded separately.
+
+The baseline ran locally on Ubuntu 26.04.1 with Python 3.14.4. All 29 tests passed. The desktop launcher returned Rune help for the run command. The package's separate CLI supported the required flags. See [verification](VERIFICATION.md) for what was subsequently tested.
+
+## Development sequence
+
+| Milestone | Outcome |
+|---|---|
+| 0.1 | Local supervisor, dependency scheduling, recovery, worktrees, SQLite, verification and HTML reports. Restored and tested. |
+| 0.2 | CLI compatibility and detached execution, graceful stop, explicit resume and reconciliation implemented in a development build. Live model validation remains open. |
+| 0.3 | Add container isolation, resource controls and parallel public integration tests. |
+| 0.4 | Add a local FastAPI service, event streaming and Angular dashboard with review controls. |
+| 0.5 | Integrate GitLab review and CI, then optional Rocket.Chat notifications with explicit approval. |
+| 1.0 | Validate long jobs, crash recovery, backup restoration, quota management and disk limits. |
+
+## Next validation
+
+Start with the public arithmetic smoke task in a network-enabled session with the user's OpenRouter connection and explicit live opt-in. Check the actual JSON event types, the accepted diff, verification outcome and elapsed time. Only after a successful smoke test should the public three-task example be tried with real concurrency. Keep the existing model configuration. Measure rate limiting before increasing worker counts. An optional managed user service, restart policy, retention and quota-aware admission remain future work.

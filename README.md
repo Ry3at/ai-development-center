@@ -1,20 +1,23 @@
-# AI Development Center · 0.1.0
+# AI Development Center · 0.2.0.dev1
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
 ## Start here on Ubuntu
 
-Use a normal user account. Run these commands in the directory containing the ZIP file.
+Run from the root of this Git checkout using a normal Linux account. The [project history](PROJECT_HISTORY.md) covers the original design, local restoration and open milestones.
 
 ```bash
-unzip AI-Development-Center-0.1.0.zip
-cd ai-development-center
-bash start.sh
+./local init
+./local doctor
+./local demo --background
+./local status
 ```
 
-You need Python 3.11 or newer with SQLite and a modern Git (2.31 or newer recommended). The supervisor uses the Python standard library. No pip packages, database server, Docker, root privileges or NVIDIA GPU are required. If the Ubuntu command line utilities are missing, install them with `sudo apt install python3 git unzip`.
+The `local` launcher uses private state in `.aidc/aidc/` in this checkout and resolves relative arguments from the checkout root. The commands below use the Python module directly. Use `./local` in place of `python3 -m aidc` to always select this checkout's profile. For an offline foreground setup and demonstration in the default profile, run `bash start.sh`.
 
-The script creates a private profile if absent, runs a local demonstration and checks the OpenCode command via its help output. It does not install software, change your OpenCode configuration, access a model or require a key. Run `python3 -m aidc demo` alone to skip the OpenCode probe.
+You need Python 3.11 or newer with SQLite and a modern Git (2.31 or newer recommended). The supervisor uses the Python standard library. No pip packages, database server, Docker, root privileges or NVIDIA GPU are required. If the Ubuntu command line utilities are missing, install them with `sudo apt install python3 git`.
+
+The start.sh script creates a private profile if absent, runs a local demonstration and checks the OpenCode command via its help output. It does not install software, change your OpenCode configuration, access a model or require a key. Run `python3 -m aidc demo` alone to skip the OpenCode probe.
 
 **Expected outcome.** The addition worker prints a fake tool call. The multiplication worker writes an incorrect function and claims success. Both are retried automatically. The dependent task starts after both fixes pass their tests. You should see `JOB PASSED`, three tasks and five attempts. A single worker is normal on a smaller laptop. [This example report](examples/sample-report.html) shows an offline run under a simulated two-slot resource policy. Open the HTML file locally to see its timeline.
 
@@ -62,7 +65,7 @@ python3 -m aidc run ~/projects/my-app ~/jobs/my-job.json --live
 
 ## Observe and recover
 
-Run from the extracted folder in a second terminal. Substitute the printed job identifier for `JOB_ID`.
+Run from the checkout root. Substitute the printed job identifier for `JOB_ID`.
 
 ```bash
 python3 -m aidc status
@@ -70,7 +73,19 @@ python3 -m aidc status JOB_ID --events
 watch -n 3 python3 -m aidc status JOB_ID
 ```
 
-The supervisor runs in the foreground. Keep the laptop awake and the terminal open. Ctrl+C requests an orderly stop. After a stop, resume with `python3 -m aidc resume JOB_ID` for the offline example or `python3 -m aidc resume JOB_ID --live` for real work. A hard crash can leave subprocesses or scratch folders. Inspect those before resuming. Use the same clean Git revision. Completed tasks are reused and interrupted attempts count against the budget. A finished failed job requires a new submission after you address the cause.
+By default the supervisor stays in the foreground. Ctrl+C requests an orderly interruption. Add `--background` to `demo`, `smoke`, `run` or `resume` to launch a separate session. The launcher prints the job ID and log location after preflight. Exit code 0 from this launcher means the supervisor started. Check the final job state before using a patch.
+
+```bash
+./local status JOB_ID --events
+./local stop JOB_ID
+./local status JOB_ID
+# Wait for INTERRUPTED and completion of cleanup before resuming.
+./local resume JOB_ID --background
+```
+
+A stop is cooperative. A job that finishes before it observes the request can still pass. Every live submission and live resume requires `--live`. Test with the public example in the foreground before considering unattended use. Background logs stay in the job directory as `supervisor.log`. Closing the terminal leaves the job running on a normal Linux session. Logout, reboot and laptop suspend can still interrupt work.
+
+After a supervisor crash, check for surviving workers and scratch folders. Use `./local reconcile` to mark abandoned jobs interrupted when the state lock is free. Reconciliation never starts a worker. Resume explicitly with the original clean source revision. Completed tasks are reused and interrupted attempts count against the budget. A finished failed job requires a new submission after you address the cause.
 
 ### Results
 
@@ -90,7 +105,7 @@ After approving the diff on the recorded base, `git -C "$repo" apply "$patch"` w
 
 ### Laptop profile
 
-`init` prints the state directory. By default this is `~/.local/state/aidc` or `$XDG_STATE_HOME/aidc`. The only AIDC configuration file is `config.json` in that folder. Existing settings survive subsequent starts. To use a different directory, put `--home /absolute/private/path` before every subcommand.
+`init` prints the state directory. An explicit `--home` takes priority, followed by `$XDG_STATE_HOME/aidc`. Otherwise the CLI uses `~/.local/state/aidc` unless that directory is absent and a local `.aidc/aidc/config.json` already exists. The only AIDC configuration file is `config.json` in that folder. Existing settings survive subsequent starts. To use a different directory, put `--home /absolute/private/path` before every subcommand.
 
 | Field | Initial setting | Effect |
 |---|---|---|
@@ -100,7 +115,7 @@ After approving the diff on the recorded base, `git -C "$repo" apply "$patch"` w
 | task_seconds | 1800 | Maximum time per agent invocation, including chatty loops. |
 | check_seconds | 180 | Maximum time per check command. |
 | model | OpenRouter Nemotron 3.5 Super VL free route | Use the exact provider/model name supported by your OpenCode installation. |
-| opencode | opencode | Find the executable in PATH or use an absolute path. |
+| opencode | opencode | Find the executable in PATH. For the Ubuntu Rune desktop launcher, try its bundled CLI. An explicit path overrides discovery. |
 
 Two workers require at least four available CPU threads, 11 GiB total RAM, 5 GiB available memory and 5 GiB of free space. These thresholds are conservative heuristics for remote inference. Larger repositories and builds need more space. At least 1 GiB free on the state volume is required for jobs. There is one active job per state directory.
 
@@ -116,6 +131,6 @@ Two workers require at least four available CPU threads, 11 GiB total RAM, 5 GiB
 | SCOPE_VIOLATION | The worker touched unrelated tracked files, staged a symlink, changed history or submitted a patch over 4 MiB. Review the project before another run. |
 | LAUNCH_ERROR | Check the executable and environment paths on this laptop. |
 
-CLI exit codes are 0 for success, 1 for a finished unsuccessful job, 2 for input or setup problems and 130 for an orderly interruption. `start.sh` treats missing OpenCode as an offline-only setup after the demo passes.
+Foreground CLI exit codes are 0 for success, 1 for a finished unsuccessful job, 2 for input or setup problems and 130 for an orderly interruption. `start.sh` treats missing OpenCode as an offline-only setup after the demo passes.
 
 Run `python3 -m unittest discover -s tests -v` for the local test suite. Read [ARCHITECTURE.md](ARCHITECTURE.md) for design and milestones, and [VERIFICATION.md](VERIFICATION.md) for test evidence and limits.
