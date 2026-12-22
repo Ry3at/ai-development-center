@@ -1,0 +1,134 @@
+"""One private job directory per run. SQLite is the single source of truth."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+import sqlite3
+import time
+import uuid
+
+from .config import Problem
+
+
+@contextmanager
+def exclusive(home):
+    with (home / "supervisor.lock").open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise Problem("Another job is active in this state directory. Use status") from e
+        yield
+
+
+def save(path, data):
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+class Run:
+    def __init__(self, path, *, create=False, quiet=False):
+        self.path = path
+        self.quiet = quiet
+        file = path / "run.db"
+        if not create and not file.is_file():
+            raise Problem(f"Unknown job {path.name}")
+        self.db = sqlite3.connect(file)
+        self.db.row_factory = sqlite3.Row
+        if create:
+            self.db.executescript("""
+            CREATE TABLE job (meta TEXT NOT NULL, state TEXT NOT NULL);
+            CREATE TABLE tasks (id TEXT PRIMARY KEY, state TEXT NOT NULL, tries INTEGER DEFAULT 0,
+                               feedback TEXT DEFAULT '', patch BLOB);
+            CREATE TABLE attempts (task TEXT, n INTEGER, start REAL, end REAL, reason TEXT, event_count INTEGER DEFAULT 0,
+                                   last_activity REAL,
+                                   PRIMARY KEY(task,n));
+            CREATE TABLE events (seq INTEGER PRIMARY KEY, ts REAL, task TEXT, state TEXT, note TEXT);
+            """)
+
+    @classmethod
+    def create(cls, home, meta, quiet=False):
+        job_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
+        path = home / "jobs" / job_id
+        path.mkdir(mode=0o700, parents=True)
+        run = cls(path, create=True, quiet=quiet)
+        with run.db:
+            run.db.execute("INSERT INTO job VALUES(?, 'PENDING')", (json.dumps(meta),))
+            for t in meta["spec"]["tasks"]:
+                run.db.execute("INSERT INTO tasks(id,state) VALUES(?, 'PENDING')", (t["id"],))
+            run.event(None, "PENDING", job_id)
+        return run
+
+    def close(self):
+        self.db.close()
+
+    def meta(self):
+        return json.loads(self.db.execute("SELECT meta FROM job").fetchone()[0])
+
+    def state(self):
+        return self.db.execute("SELECT state FROM job").fetchone()[0]
+
+    def rows(self):
+        return {r["id"]: r for r in self.db.execute("SELECT id,state,tries,feedback FROM tasks")}
+
+    def patch(self, key):
+        return self.db.execute("SELECT patch FROM tasks WHERE id=?", (key,)).fetchone()[0]
+
+    def event(self, key, state, note):
+        now = time.time()
+        self.db.execute("INSERT INTO events(ts,task,state,note) VALUES(?,?,?,?)", (now, key, state, note))
+        if not self.quiet:
+            print(time.strftime("%H:%M:%S"), key or "JOB", state, note, flush=True)
+
+    def job(self, state, note=""):
+        with self.db:
+            self.db.execute("UPDATE job SET state=?", (state,))
+            self.event(None, state, note)
+
+    def start(self, key):
+        with self.db:
+            n = self.rows()[key]["tries"] + 1
+            self.db.execute("UPDATE tasks SET state='RUNNING',tries=? WHERE id=?", (n, key))
+            self.db.execute("INSERT INTO attempts(task,n,start) VALUES(?,?,?)", (key, n, time.time()))
+            self.event(key, "RUNNING", f"attempt {n}")
+        return n
+
+    def progress(self, key, n, count, quiet_for):
+        with self.db:
+            self.db.execute("UPDATE attempts SET event_count=?,last_activity=? WHERE task=? AND n=?",
+                            (count, time.time() - quiet_for, key, n))
+
+    def task(self, key, state, reason="", feedback="", patch=None):
+        with self.db:
+            if state != "VERIFYING":
+                self.db.execute("UPDATE attempts SET end=?,reason=? WHERE task=? AND end IS NULL",
+                                (time.time(), reason or state, key))
+            self.db.execute("UPDATE tasks SET state=?,feedback=?,patch=? WHERE id=?",
+                            (state, feedback, patch, key))
+            self.event(key, state, reason)
+
+    def interrupt(self):
+        for key, row in self.rows().items():
+            if row["state"] in ("RUNNING", "VERIFYING"):
+                self.task(key, "PENDING", "interrupted", "Previous attempt interrupted. Start from the clean baseline.")
+        self.job("INTERRUPTED", "Use resume to continue within the remaining attempt budget")
+
+    def status(self, tail=0):
+        meta = self.meta()
+        print(self.path.name, self.state(), meta["spec"]["title"], f"({meta['mode']})")
+        for r in self.db.execute("""SELECT t.id,t.state,t.tries,a.reason,a.event_count,a.last_activity,
+                                coalesce(a.end,?) - a.start AS seconds FROM tasks t
+                                LEFT JOIN attempts a ON t.id=a.task AND t.tries=a.n""", (time.time(),)):
+            activity = ""
+            if r["state"] == "RUNNING" and r["last_activity"]:
+                activity = f"  {r['event_count']} events, quiet {max(0,time.time()-r['last_activity']):.0f}s"
+            print(f"  {r['id']:<20} {r['state']:<11} attempts {r['tries']}  "
+                  f"{(r['seconds'] or 0):.2f}s  {r['reason'] or ''}{activity}")
+        if tail:
+            for e in reversed(list(self.db.execute("SELECT * FROM events ORDER BY seq DESC LIMIT ?", (tail,)))):
+                print(" ", time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["task"] or "JOB", e["state"], e["note"])
+        print("Artifacts", self.path)

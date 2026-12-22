@@ -1,0 +1,105 @@
+"""Linux host profiling and validation. No keys are stored by this module."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+MODEL = "openrouter/nvidia/nemotron-3.5-super-vl:free"
+GIB = 1024**3
+
+
+class Problem(Exception):
+    """Expected, actionable failure."""
+
+
+def resources(home):
+    mem = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, rest = line.split(":", 1)
+            if key in {"MemTotal", "MemAvailable"}:
+                mem[key] = int(rest.split()[0]) * 1024
+    except (OSError, ValueError):
+        pass
+    return dict(cpu=len(os.sched_getaffinity(0)), ram=mem.get("MemTotal", 0) / GIB,
+                available=mem.get("MemAvailable", 0) / GIB, disk=shutil.disk_usage(home).free / GIB)
+
+
+def capacity(r):
+    # This is an upper bound for remote inference, not an estimate of GPU capacity.
+    return 2 if (r["cpu"] >= 4 and r["ram"] >= 11 and
+                 r["available"] >= 5 and r["disk"] >= 5) else 1
+
+
+def defaults(r):
+    return dict(model=MODEL, opencode="opencode", workers=capacity(r),
+                attempts=2, idle_seconds=300, task_seconds=1800, check_seconds=180)
+
+
+def load_config(home, create=False):
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    file = home / "config.json"
+    default = defaults(resources(home))
+    if create and not file.exists():
+        with file.open("x", encoding="utf-8") as f:
+            json.dump(default, f, indent=2)
+            f.write("\n")
+        print("Created", file)
+    cfg = json.loads(file.read_text()) if file.exists() else default
+    if not isinstance(cfg, dict) or set(cfg) != set(default):
+        raise Problem(f"Expected these fields in {file} — {', '.join(default)}")
+    if not isinstance(cfg["model"], str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\/[a-zA-Z0-9._:/-]+", cfg["model"]):
+        raise Problem("Use a provider/model identifier in config.json")
+    if not isinstance(cfg["opencode"], str) or not cfg["opencode"].strip():
+        raise Problem("opencode must be an executable name or absolute path")
+    if "/" in cfg["opencode"] and not Path(cfg["opencode"]).is_absolute():
+        raise Problem("Use an absolute path for the OpenCode executable")
+    for key, upper in dict(workers=2, attempts=4, idle_seconds=7200, task_seconds=14400,
+                           check_seconds=3600).items():
+        if type(cfg[key]) is not int or not 1 <= cfg[key] <= upper:
+            raise Problem(f"{key} must be an integer from 1 to {upper}")
+    if cfg["idle_seconds"] > cfg["task_seconds"]:
+        raise Problem("idle_seconds cannot exceed task_seconds")
+    return cfg
+
+
+def live_executable(cfg, home):
+    executable = shutil.which(cfg["opencode"])
+    if not executable:
+        raise Problem("OpenCode was not found. Check PATH or set opencode in config.json")
+    executable = os.path.abspath(executable)
+    try:
+        p = subprocess.run([executable, "run", "--help"], cwd=home, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=15)
+    except subprocess.TimeoutExpired as e:
+        raise Problem("OpenCode help timed out") from e
+    required = ("--standalone", "--model", "--format", "--agent")
+    missing = [s for s in required if s.encode() not in p.stdout]
+    if p.returncode or missing:
+        raise Problem("Incompatible OpenCode run interface. Check opencode run --help. "
+                      "Required flags " + ", ".join(required))
+    return executable
+
+
+def doctor(home, cfg, probe=True):
+    r = resources(home)
+    print(f"Python {sys.version.split()[0]}   Git {shutil.which('git') or 'MISSING'}")
+    print(f"CPU threads {r['cpu']}   RAM {r['ram']:.1f} GiB   Available {r['available']:.1f} GiB"
+          f"   Disk free {r['disk']:.1f} GiB")
+    print(f"State {home}\nModel {cfg['model']}")
+    print(f"Workers configured {cfg['workers']}   Effective now {min(cfg['workers'],capacity(r))}")
+    if not shutil.which("git"):
+        raise Problem("Install Git before running jobs")
+    if r["disk"] < 1:
+        raise Problem("Free at least 1 GiB on the state volume")
+    if probe:
+        try:
+            print("OpenCode CLI compatible", live_executable(cfg, home))
+            print("Provider authentication and model availability are untested. Use smoke --live.")
+        except Problem as e:
+            print("Offline mode ready. Live mode unavailable.", e)
+            return False
+    return True

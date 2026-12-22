@@ -1,0 +1,186 @@
+# AI Development Center
+## Software architecture · laptop edition 0.1.0
+
+**Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
+
+**Scope.** This first increment implements noninteractive execution plus a small working version of persistence, parallel dispatch and verification. The service, dashboard and external integrations described in the final sections are planned work. The initial system serves a single trusted user on Linux.
+
+### Why this split matters
+
+A conversation can stop without finishing a task. A model may print a tool call, claim success after writing incorrect code or reach the end of a long session. The supervisor can check a process, a Git diff and a test result independently of what the model says. A larger context window can still be useful within a session. The job survives across sessions through verified changes and explicit dependencies.
+
+The cloud model handles inference. Local resources go to Git, Python, the OpenCode client and the project's tools. A small laptop can use a single worker without changing the job graph. There is no dependency on a continuously running database server, message broker, web server, GPU or separate planning model.
+
+## Current execution path
+
+```text
+Trusted user
+    │  CLI + manifest + clean Git project
+    ▼
+Preflight ─────► model/CLI capability check for live runs
+    │
+    ▼
+Supervisor ◄───► SQLite run.db ─────► status and event history
+    │                │
+    │                └──────────────► verified patches and attempt metadata
+    ▼
+Ready queue, at most two occupied slots
+    ├── worker A ──► fresh OpenCode process ──► scoped diff ──► clean checks
+    └── worker B ──► fresh OpenCode process ──► scoped diff ──► clean checks
+    │
+    ▼
+Release dependent tasks only after their inputs pass
+    │
+    ▼
+Rebuild all patches from the pinned base ──► integration checks
+    │
+    └──► report.html and, on success, result.patch ──► human review
+```
+
+| Module | Responsibility | Main invariant |
+|---|---|---|
+| `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
+| `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
+| `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
+| `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
+| `engine.py` | Task scheduling, retry policy and verification | Only a verified task can release a dependency. |
+| `process.py` | Process groups, stdin, event recognition, output limits, timeout and cleanup | No model text is executed by the supervisor. |
+| `workspace.py` | Local shallow snapshot, detached worktrees and scoped patch extraction | The user's checkout stays outside the staging and verification path. |
+| `report.py` | Static report from observed job data | Excludes prompts, test output and code. |
+| `demo.py` and `fixture.py` | Create a public sample and reproduce failures offline | Demo workers run as actual subprocesses. No inference is simulated as a real provider response. |
+
+## Contracts and state
+
+### Job manifest
+
+The caller supplies a JSON object with `title`, `tasks` and `checks`. Each task has a stable `id`, a standalone `prompt`, a `depends_on` array, an exact `files` list and one or more `checks`. The top-level checks assess the integrated result. The manifest is trusted executable input. AIDC invokes checks directly with argument vectors. A program named in a check can do anything permitted to that user.
+
+Jobs contain 1–32 tasks, each with 1–64 paths and 1–12 checks. IDs are unique. Each target has a single owner, even across dependent tasks. A file cannot also be another target's parent directory. This sidesteps automated conflict resolution. Split features along file boundaries or assign all edits of a shared file to one task. Read-only research and no-change successes need a future result contract.
+
+### Worker contract
+
+Each live invocation is equivalent to the following command, with the model and prompt passed as separate arguments.
+
+```bash
+opencode run --standalone --format json --model "$MODEL" --agent build "$PROMPT"
+```
+
+The input contains the task, permitted paths and the last short diagnostic if present. The worker starts in a disposable Git worktree. Standard input is closed. No auto-approval or session continuation flag is added. A shell does not parse the prompt. OpenCode still controls its own tools, permissions and provider selection.
+
+The parser accepts newline-delimited objects with a string `type`. It counts events, distinguishes common error and assistant-text shapes, and ignores heartbeat events for the quiet timer. Recognizable tool markers in assistant text trigger a retry. Text emitted by a native tool result is treated separately. Detection is heuristic and can misclassify legitimate examples or miss a new provider shape. A real diff and passing tests remain mandatory. The parser drops oversized record prefixes and saves event counts and kinds instead of full conversations.
+
+### Persistent records
+
+One SQLite database lives under `jobs/<job-id>/run.db`. Job IDs have a UTC timestamp and random suffix. All four tables belong to one job.
+
+| Record | Key | Persisted fields and purpose |
+|---|---|---|
+| job | single row | Manifest, mode, source path, pinned SHA, model, attempt limit and current state |
+| tasks | task ID | State, consumed attempts, brief feedback and verified binary patch |
+| attempts | task ID + ordinal | Start/end timestamps, reason, event count and last observed activity |
+| events | increasing sequence | Timestamp, optional task ID, state and brief reason |
+
+State transitions and the accompanying event use the same SQLite transaction. A successful task stores its patch in that transaction. The filesystem stores check summaries and candidate diffs for inspection. Downstream workers consume the verified database copy. A combined patch is written by temporary file and rename after integration checks. A crash between publication and the last database update may leave an artifact with a nonterminal job state. Treat only a `PASSED` job as publishable.
+
+```text
+Job      PENDING → RUNNING → VERIFYING → PASSED
+                      │           │
+                      ├───────────┴────► FAILED
+                      └─ interrupted ──► INTERRUPTED → resume → RUNNING
+
+Task     PENDING → RUNNING → VERIFYING → PASSED
+             │         │          │
+             │         └────┬─────┘
+             │              ├── retry permitted → RETRY → RUNNING
+             │              └── fatal or exhausted → FAILED
+             └── dependency failure or dispatch stopped → BLOCKED
+```
+
+The CLI holds a nonblocking Linux file lock for the active job. Other processes may inspect state. This prevents accidental concurrent supervisors sharing one state directory. A separate state directory creates a separate limit. This release has no cross-machine lock or queue of multiple jobs.
+
+## Scheduling and workspace mechanics
+
+1. **Preflight.** Validate the graph, require a clean Git root, record HEAD and check disk space. For live runs, locate OpenCode and verify relevant flags from its help. A compatible CLI does not establish an authenticated provider session.
+2. **Freeze the source.** Create a depth-one bare clone of the local HEAD through a local file URL. Compare its revision with the pinned SHA and remove its origin. Git commands disable hooks and ignore global and system Git configuration. Source changes after cloning do not change the snapshot.
+3. **Choose ready tasks.** A stable topological ordering breaks ties. Tasks become eligible when every dependency has passed. An asyncio scheduler runs up to the effective number of workers. An occupied slot covers the agent, verification and any short backoff. Git preparation is synchronous and may briefly delay event handling on large repositories.
+4. **Build one input.** Create a detached worktree at the base. Apply the transitive closure of verified prerequisite patches once in topological order. Commit prerequisites locally as a private baseline. Independent siblings see only the base and their own ancestors.
+5. **Observe one attempt.** Persist its ordinal first. Launch the worker in a new process group. Read both streams concurrently, update activity about every two seconds and apply idle and absolute deadlines. On timeout or cancellation send TERM then KILL to the process group. A detached process that leaves this group can survive.
+6. **Extract a candidate.** Reject a changed HEAD, empty diff, disallowed tracked paths, new symlinks, submodules and oversized patches. The 4 MiB limit is on the produced patch, not peak memory. Ignored untracked files never cross the boundary. Save the candidate for diagnosis.
+7. **Verify independently.** Dispose of the worker tree. Build a clean worktree from the pinned base, active dependencies and candidate. Run the task's checks sequentially, then discard the check workspace. Store a patch only after every check succeeds.
+8. **Integrate.** After all tasks pass, construct a clean worktree with every verified patch exactly once. Capture the combined diff before final checks so that check-generated edits cannot enter the deliverable. A failing integration check vetoes publication. The user reviews and applies a successful patch manually.
+
+### Example with two branches
+
+In the bundled arithmetic job, addition and multiplication have no dependencies. The total task depends on both. The first addition attempt emits raw tool text and exits successfully. Its output is discarded. The first multiplication attempt submits a bad change. Its real unit test fails. Both tasks are attempted again from clean inputs. The total task then imports the verified helpers. The final test suite runs against all three changes. This exercises the same scheduler, Git pipeline, process handling and acceptance rules as live mode.
+
+## Recovery policy
+
+| Observed condition | Current action |
+|---|---|
+| Inactivity for 300 seconds or a 1,800-second worker deadline | Terminate the process group and retry if budget remains. These clocks use monotonic time. |
+| Raw tool text, no events, no diff, nonzero exit or ordinary provider error | Discard the attempt and start a fresh session with a concise failure reason. |
+| Failed task check or check timeout | Save the candidate and a bounded diagnostic. Start again from the verified prerequisites if allowed. |
+| Recognized rate limit, authentication or permission problem, missing executable or scope breach | Stop dispatching new work. Already active tasks may finish. Block remaining tasks. |
+| Exhausted retry budget | Fail the task, block its descendants and let unaffected branches finish when dispatch is still enabled. |
+| Integration check fails | End the job with no approved combined patch. |
+| Ctrl+C or SIGTERM | Request cancellation, record interruption and retain verified work. |
+| Crash, reboot or terminal loss | State may still read RUNNING. Check for orphan processes, then invoke resume. A surviving lock prevents a second supervisor. |
+
+Resume uses the original revision, graph, model and attempt budget. Worker count and timeouts are re-read from the local profile. Interrupted attempts consume a slot in their retry budget. In-progress edits are discarded. Already verified tasks are reused and integration checks are repeated. The guarantee is bounded re-execution. External side effects cannot be undone. Jobs should be idempotent and avoid deployment, payments, network mutations and production state changes.
+
+## Laptop resource policy
+
+| Condition at job start | Effective limit |
+|---|---|
+| Below 1 GiB free disk space | Refuse launch |
+| At least four schedulable CPU threads, 11 GiB total memory, 5 GiB available memory and 5 GiB free disk | Up to two workers |
+| Smaller host or incomplete RAM measurements | One worker |
+
+The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. RAM is measured using Linux `/proc/meminfo`. Container limits, GPU memory, battery and thermal pressure are not measured. Limits apply at admission. This release does not reserve memory or enforce per-worker quotas. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. The supervisor stays in the foreground and laptop suspend pauses useful work.
+
+## Trust boundaries
+
+- **Code execution.** A worktree protects the ordinary edit workflow from conflicts. An agent, plugin, project configuration or test can still access any file, network endpoint or credential available to its OS user. Only run trusted jobs and repositories. Use a restricted account or disposable VM for initial trials. Avoid production credentials.
+- **Model traffic.** Live prompts, accessible repository content and a bounded excerpt of failed checks can reach the model provider. Check the [free endpoint's data policy](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free). Use public examples only on that endpoint. Choose a provider approved for the data before working with private material.
+- **Secrets.** No key is required in the manifest or AIDC profile. The process runner supplies a small environment including home and PATH. OpenRouter credentials from the environment, selected proxy settings and OpenCode configuration paths are passed only to live agents. OpenCode may use its own stored credentials. Check output receives best-effort redaction. Source, prompts, diffs and test records can still contain sensitive data. Prompt arguments may appear in local process listings.
+- **Local records.** The CLI sets a restrictive umask. Keep the state location private. Run records and sample repositories accumulate until removed by the operator. Normal temporary worktrees are removed on exit. OpenCode session storage is separate.
+- **Verification.** An exit code validates only the properties covered by that check. Protect trusted test files by omitting them from editable lists. Review all diffs. The supervisor does not merge, push, notify external parties or deploy.
+
+## Planned service architecture
+
+The following interfaces are design targets. Version 0.1.0 exposes a CLI only.
+
+| Layer | Design | Trigger for adding it |
+|---|---|---|
+| Local control | FastAPI bound to loopback, authenticated local client, job submission, pause, cancellation and inspection | Need for background execution and more than one queued job |
+| Storage | SQLAlchemy repository interfaces and migrations, SQLite first, optional PostgreSQL | Multiple supervisors or remote workers need transactional leases |
+| Worker queue | Locally claim ready tasks first. Add Redis and Celery for distributed execution if needed | More than one worker host, durable scheduling across hosts |
+| Isolation | Rootless containers per task, resource limits, read-only dependency caches, scoped outbound access | Before unattended work on less-trusted projects |
+| Planning | Optional model produces a candidate graph. Validate ownership, budgets and an approved check catalog before dispatch | Stable manual task schema and reliable live telemetry |
+| User interface | Angular project view, task graph, timelines, budget meter, log tail, diff review and approvals over SSE | Stable API and event contracts |
+| Integrations | GitLab feature branches, merge requests and CI results. Optional Rocket.Chat notifications through a transactional outbox | Explicit credentials and human approval of external actions |
+
+### Proposed API and reliability model
+
+- `POST /v1/jobs` accepts a registered project ID, pinned SHA and validated graph. An idempotency key maps duplicates to a single job. Return HTTP 202 with job ID and event cursor.
+- `GET /v1/jobs/{id}` returns current task states, attempts, elapsed time and artifact references. `GET /v1/jobs/{id}/events` streams ordered events with an SSE cursor. Reconnect with the last sequence number to recover gaps.
+- `POST /v1/jobs/{id}/pause` stops new dispatch. `resume` restores eligible work. `cancel` terminates active workers and suppresses publication. Record the actor and state version for each decision.
+- `GET /v1/jobs/{id}/artifacts/{artifact_id}` resolves stored IDs inside a registered project. The service will not accept arbitrary filesystem paths or arbitrary shell commands from a browser.
+- A future worker claims a task with a lease, attempt ID and increasing generation number. Heartbeats renew the lease. A stale completion cannot replace a newer result. Persist task success and dependent readiness in one transaction. Retry only transient failures with bounded backoff and a per-project cost ceiling.
+- Service storage adds projects, job dependencies, immutable artifacts, approvals, provider usage, leases and an outbox to the existing records. An outbox entry references the exact verified revision and patch. External delivery needs a deduplication key. Approval expires if the target revision or patch changes.
+
+## Delivery sequence and acceptance gates
+
+1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The remaining machine-specific gate is the live OpenCode smoke test on the target laptop.
+2. **Reliability on the actual laptop.** Confirm the installed CLI's event schema and actual latency. Then add an optional user-level background service, post-reboot reconciliation, disk retention and quota-aware scheduling. Test suspend, abrupt termination and loss of connectivity.
+3. **Parallel development hardening.** Add separate toolchain environments, container boundaries and resource controls. Verify two simultaneous real agents on public code, then test conflicting edits, dependency failures and a final integration veto.
+4. **Local dashboard.** Provide a versioned API and Angular client. Confirm event replay after disconnect, cancellation, progress reporting and diff review.
+5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.
+6. **Long-run validation.** Exercise overnight jobs, crash recovery, disk pressure, cost limits and backup restoration. Measure progress, time-to-recovery and intervention frequency before raising concurrency.
+
+### Interface references
+
+- [OpenCode CLI commands](https://opencode.ai/docs/cli/commands/) covers standalone runs, JSON output, agents and model flags.
+- [OpenCode permissions](https://opencode.ai/docs/permissions/) describes the permission policy controlled by the local installation.
+- [Git worktree](https://git-scm.com/docs/git-worktree) describes detached working trees.
+- [OpenRouter model listing](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free) describes the model and free endpoint conditions.

@@ -1,0 +1,27 @@
+{
+  "title": "Verified arithmetic helpers",
+  "tasks": [
+    {
+      "id": "addition",
+      "depends_on": [],
+      "files": ["add.py"],
+      "prompt": "Implement add(a, b) in add.py. Return the sum of the two arguments.",
+      "checks": [["python3", "-m", "unittest", "test_mathops.Arithmetic.test_add"]]
+    },
+    {
+      "id": "multiplication",
+      "depends_on": [],
+      "files": ["multiply.py"],
+      "prompt": "Implement multiply(a, b) in multiply.py. Return the product of the two arguments.",
+      "checks": [["python3", "-m", "unittest", "test_mathops.Arithmetic.test_multiply"]]
+    },
+    {
+      "id": "total",
+      "depends_on": ["addition", "multiplication"],
+      "files": ["total.py"],
+      "prompt": "Implement total(a, b, c) in total.py. Import add from add.py and multiply from multiply.py. Return add(multiply(a, b), c).",
+      "checks": [["python3", "-m", "unittest", "test_mathops.Arithmetic.test_total"]]
+    }
+  ],
+  "checks": [["python3", "-m", "unittest", "discover", "-v"]]
+}
