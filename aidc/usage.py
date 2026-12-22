@@ -55,3 +55,42 @@ class Usage:
         return (f"{self.steps} metered steps, {self.input} input, {self.output} output, "
                 f"{self.reasoning} reasoning, cache {self.cache_read} read / {self.cache_write} write, "
                 f"reported cost {cost}")
+
+
+def show(home):
+    """Sum current snapshots, retaining the number of unmetered invocations."""
+    import json
+    import re
+    from .dashboard import JOB, record
+
+    groups = {}
+
+    def include(model, role, usage):
+        key = (model, role)
+        count, metered, total = groups.get(key, (0, 0, Usage()))
+        total.add(usage)
+        groups[key] = count + 1, metered + int(usage.steps > 0), total
+
+    for path in (home / "jobs").glob("*/run.db"):
+        key = path.parent.name
+        if not JOB.fullmatch(key):
+            continue
+        with record(home, key) as run:
+            run.db.execute("BEGIN")
+            meta = run.meta()
+            if meta["mode"] == "demo":
+                continue
+            meters = run.metering()
+            for task, n in run.db.execute("SELECT task,n FROM attempts"):
+                include(meta["model"], "worker", meters.get((task, n), Usage()))
+    for path in (home / "plans").glob("*/usage.json"):
+        if not re.fullmatch("[a-f0-9]{32}", path.parent.name) or path.parent.is_symlink() or path.is_symlink():
+            continue
+        data = json.loads(path.read_text())
+        include(data["model"], "planner", Usage(**data["usage"]))
+    print("OpenCode usage in retained history · excludes offline demos")
+    for (model, role), (count, metered, total) in sorted(groups.items()):
+        print(model, role, f"· {metered}/{count} invocations with usage")
+        print(" ", total.summary() if metered else "No usage reported")
+    if not groups:
+        print("No provider invocations recorded")

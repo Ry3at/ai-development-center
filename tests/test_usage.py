@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -7,7 +9,7 @@ from aidc import config, dashboard
 from aidc.demo import sample
 from aidc.process import Capture
 from aidc.store import Run
-from aidc.usage import Usage
+from aidc.usage import Usage, show
 
 
 class Metering(unittest.TestCase):
@@ -51,3 +53,20 @@ class Metering(unittest.TestCase):
                 (home/"config.json").write_text(json.dumps(dict(cfg, job_token_limit=value)))
                 with self.assertRaises(config.Problem):
                     config.load_config(home)
+
+    def test_usage_distinguishes_unmetered_history_and_excludes_demo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            _, spec = sample(home, True)
+            for mode in ("demo", "run", "smoke"):
+                run = Run.create(home, dict(spec=spec, mode=mode, model="test/model"), quiet=True)
+                run.start("addition")
+                if mode != "smoke":
+                    run.progress("addition", 1, 1, 0, Usage(1, 12, 4))
+                run.close()
+            output = io.StringIO()
+            with redirect_stdout(output):
+                show(home)
+            self.assertIn("worker · 1/2", output.getvalue())
+            self.assertIn("12 input", output.getvalue())
+            self.assertIn("cost unavailable", output.getvalue())

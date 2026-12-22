@@ -103,3 +103,8 @@ print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=
         self.assertEqual(run.state(), "PASSED")
         self.assertEqual(run.total_usage().input, 300)
         git(repo, "apply", "--check", str(run.path/"result.patch"))
+        report = cli("usage")
+        self.assertIn("planner · 1/1", report)
+        self.assertIn("worker · 3/3", report)
+        self.assertIn("300 input", report)
+        self.assertNotIn("Implement", report)

@@ -55,6 +55,7 @@ def arguments(argv):
                        help="require Bubblewrap for verification, with no network or user home")
     for p in (smoke, run):
         p.add_argument("--live", action="store_true", required=True, help="permit a real provider call")
+    sub.add_parser("usage", help="summarize recorded model usage for planners and workers")
     status = sub.add_parser("status", help="list recent jobs or inspect a job")
     status.add_argument("job", nargs="?")
     status.add_argument("--events", action="store_true", help="show last 50 transitions")
@@ -231,6 +232,10 @@ def main(argv=None, *, worker=False):
     if args.action == "reconcile":
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         return reconcile(home)
+    if args.action == "usage":
+        from .usage import show
+        show(home)
+        return 0
     if args.action == "status":
         keys = [args.job] if args.job else sorted((p.parent.name for p in
                     (home / "jobs").glob("*/run.db")), reverse=True)[:10]
