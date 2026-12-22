@@ -6,11 +6,18 @@ interface Job {
   id:string; title:string; state:string; mode:string; created:number;
   elapsed:number; passed:number; total:number; tries:number;
 }
-interface Attempt { task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface Usage {
+  steps:number; input:number; output:number; reasoning:number;
+  cache_read:number; cache_write:number; cost:number|null;
+}
+interface Resources {
+  configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
+}
+interface Attempt { usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
-  base:string; model:string; attempts:Attempt[]; events:Entry[];
+  base:string; model:string; usage:Usage; attempts:Attempt[]; events:Entry[];
   registration:string|null; budget:number; tasks:Task[]; patch?:Patch;
 }
 interface Plan {
@@ -24,6 +31,9 @@ class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
   data = signal<Board>({jobs:[],version:'',generated:0});
+  resources = signal<Resources|null>(null);
+  streaming = signal(false);
+  private stream?:AbortController;
   plans = signal<Plan[]>([]);
   showPlans = signal(false);
   planId = signal('');
@@ -71,7 +81,31 @@ class Panel implements OnDestroy {
       this.timer=window.setInterval(()=>void this.refresh(),2000);
     }
   }
-  ngOnDestroy(){window.clearInterval(this.timer);}
+  ngOnDestroy(){window.clearInterval(this.timer);this.stream?.abort();}
+  // Use fetch so the bearer token never enters the URL. The detail endpoint
+  // remains the source of truth for both stream notifications and recovery.
+  async watch(id:string,cursor:number){
+    const stream=this.stream=new AbortController();
+    try {
+      const r=await fetch('/v1/jobs/'+id+'/events?after='+cursor,{
+        headers:{Authorization:'Bearer '+this.token},signal:stream.signal,cache:'no-store'
+      });
+      if(!r.ok||!r.body||stream.signal.aborted)return;
+      const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
+      this.streaming.set(true);
+      let buffer='';
+      while(!stream.signal.aborted){
+        const {done,value}=await reader.read();
+        if(done||stream.signal.aborted)break;
+        const frames=(buffer+value).split('\n\n');
+        buffer=frames.pop()!;
+        if(frames.some(f=>f.startsWith('id:')))await this.select(id);
+      }
+    } catch { /* Reconnect on the next poll using the last applied sequence. */ }
+    finally {
+      if(this.stream===stream){this.stream=undefined;this.streaming.set(false);}
+    }
+  }
   async api<T>(path:string, post=false, key=''):Promise<T> {
     const headers:Record<string,string>={Authorization:'Bearer '+this.token};
     if(key) headers['Idempotency-Key']=key;
@@ -86,7 +120,9 @@ class Panel implements OnDestroy {
     if(this.loading||this.offline) return;
     this.loading=true;
     try {
-      const [board,plans]=await Promise.all([this.api<Board>('jobs'),this.api<Plan[]>('projects')]);
+      const [board,plans,resources]=await Promise.all([
+        this.api<Board>('jobs'),this.api<Plan[]>('projects'),this.api<Resources>('resources')]);
+      this.resources.set(resources);
       this.data.set(board);
       this.plans.set(plans);
       await this.match();
@@ -100,6 +136,7 @@ class Panel implements OnDestroy {
   async select(id:string){
     const req=++this.request;
     if(id!==this.selected()){
+      this.stream?.abort();this.stream=undefined;this.streaming.set(false);
       this.selected.set(id); this.detail.set(null); this.patch.set(null); this.tab.set('Timeline');
     }
     if(!id) return;
@@ -110,6 +147,8 @@ class Panel implements OnDestroy {
       if(req!==this.request) return;
       if(!this.offline) d.events=[...old,...d.events];
       this.detail.set(d);
+      if(!this.offline && !this.stream && (this.active(d)||d.state==='QUEUED'))
+        void this.watch(id,d.events.at(-1)?.seq||0);
       if(this.tab()==='Patch' && !this.patch()) await this.open('Patch');
     } catch(e){this.error.set(String(e));}
   }

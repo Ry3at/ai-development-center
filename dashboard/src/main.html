@@ -34,6 +34,15 @@
       }
     </section>
   }
+  @if(resources();as r){
+    <div class="capacity facts">
+      <span><b>{{r.slots}} / {{r.configured}}</b> worker slots available by policy</span>
+      <span><b>{{r.cpu}}</b> CPU slots</span>
+      <span><b>{{r.available.toFixed(1)}} GiB</b> RAM available</span>
+      <span><b>{{r.disk.toFixed(1)}} GiB</b> disk free</span>
+      @if(r.token_limit){<span>Job threshold <b>{{r.token_limit.toLocaleString()}}</b> input + output</span>}
+    </div>
+  }
   <div class="metrics">
     @for(c of counts();track c.name){
       <button [class.chosen]="filter()===c.name" (click)="setFilter(c.name)" [attr.aria-pressed]="filter()===c.name">
@@ -64,6 +73,7 @@
           <div class="facts"><span><b>{{d.passed}} / {{d.total}}</b> tasks</span><span><b>{{d.tries}}</b> attempts</span>
             <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
           </div>
+          @if(streaming()){<p class="stream"><i></i> Streaming job events</p>}
           @if(!offline && canControl() && d.state==='QUEUED'){
             <button class="primary start" [disabled]="busy()" (click)="command('jobs/'+d.id+'/start')">Start live job</button>
           }
@@ -71,7 +81,7 @@
             <button class="danger" [disabled]="busy()" (click)="command('jobs/'+d.id+(d.state==='QUEUED'?'/cancel':'/stop'))">{{d.state==='QUEUED'?'Cancel job':'Stop job'}}</button>
           }
         </div>
-        <nav>@for(t of ['Timeline','Events','Patch'];track t){
+        <nav>@for(t of ['Timeline','Events','Usage','Patch'];track t){
           <button [class.current]="tab()===t" [attr.aria-pressed]="tab()===t" (click)="open(t)">{{t}}</button>
         }</nav>
         <div class="body">
@@ -80,7 +90,7 @@
             <div class="between"><h3>Worker attempts</h3><span class="legend"><i data-state="PASSED"></i>Verified <i data-state="QUEUED"></i>Other</span></div>
             @if(d.attempts.length){
               <div class="axis"><span></span><div class="between"><span>0 s</span><span>{{(span(d)/2).toFixed(2)}} s</span><span>{{span(d).toFixed(2)}} s</span></div></div>
-              @for(a of d.attempts;track a.task+a.n){
+              @for(a of d.attempts;track a.task+'-'+a.n){
                 <div class="attempt"><span>{{a.task}} <small>×{{a.n}}</small></span>
                   <div class="track"><div [class.verified]="a.reason==='verified'" [class.running]="!a.end"
                     [style.left.%]="100*(a.start-start(d))/span(d)" [style.width.%]="100*(end(a)-a.start)/span(d)"
@@ -97,6 +107,32 @@
               <div class="event"><code>{{clock(e.ts)}}</code><div><strong>{{e.task||'Job'}} · {{pretty(e.state)}}</strong><p>{{e.note}}</p></div></div>
             }
           }
+          @case('Usage'){
+            <h3>OpenCode usage</h3>
+            @if(d.usage.steps){
+              <p>Reported across {{d.usage.steps}} metered steps, including retries. Billing may differ.</p>
+              <div class="usage">
+                <div>Input<b>{{d.usage.input.toLocaleString()}}</b></div>
+                <div>Output<b>{{d.usage.output.toLocaleString()}}</b></div>
+                <div>Reasoning<b>{{d.usage.reasoning.toLocaleString()}}</b></div>
+                <div>Cache read<b>{{d.usage.cache_read.toLocaleString()}}</b></div>
+                <div>Cache write<b>{{d.usage.cache_write.toLocaleString()}}</b></div>
+                <div>Reported cost<b>{{d.usage.cost===null?'Unknown':'$'+d.usage.cost.toFixed(6)}}</b></div>
+              </div>
+              @if(resources()?.token_limit;as limit){
+                <label>Input + output · {{d.usage.input+d.usage.output}} / {{limit}} current dispatch threshold
+                  <progress [max]="limit" [value]="d.usage.input+d.usage.output"></progress>
+                </label>
+              }
+            } @else {<p>{{d.mode==='demo'?'Offline demo · no model requests.':'No step usage reported.'}}</p>}
+            @for(a of d.attempts;track a.task+'-'+a.n){
+              <div class="task">
+                <strong>{{a.task}} ×{{a.n}}</strong>
+                <span>{{a.event_count}} events</span>
+                @if(a.usage;as u){<code>{{u.input}} in · {{u.output}} out</code>} @else {<small>Unmetered</small>}
+              </div>
+            }
+          }
           @case('Patch'){
             <h3>Verified changes</h3>
             @if(d.state!=='PASSED'){<p>Only passed jobs publish a patch.</p>}
@@ -110,5 +146,5 @@
       } @else {<p class="empty">{{visible().length?'Loading run…':'Select a different filter or queue a demo.'}}</p>}
     </article>
   </div>
-  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Updates every two seconds. Live controls require a project selected at launch.'}}</footer>
+  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Selected jobs stream events. Polling refreshes every two seconds. Live controls require a project selected at launch.'}}</footer>
 </main>

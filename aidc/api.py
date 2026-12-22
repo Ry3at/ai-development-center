@@ -1,16 +1,19 @@
 """Single-user, single-process local API. No arbitrary check, project or provider input."""
 from collections import OrderedDict
+import asyncio
 import hmac
+import json
 import re
 import subprocess
 import sys
 import threading
+import time
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import projects
-from .config import Problem, load_config, resources
+from .config import Problem, capacity, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
 from .demo import sample
 from .spec import validate
@@ -60,6 +63,48 @@ def create_app(home, token, port, *, live_project=None):
     @app.get("/v1/jobs")
     def jobs():
         return board(home)
+
+    @app.get("/v1/resources")
+    def profile():
+        cfg = load_config(home)
+        host = resources(home)
+        slots = min(cfg["workers"], capacity(host)) if host["disk"] >= 1 else 0
+        return dict(**host, configured=cfg["workers"], slots=slots, token_limit=cfg.get("job_token_limit"))
+
+    def read_events(key, cursor):
+        # Release the SQLite read transaction before yielding to a slow client.
+        with record(home, key) as run:
+            run.db.execute("BEGIN")
+            rows = run.db.execute("SELECT seq,ts,task,state,note FROM events "
+                                  "WHERE seq>? ORDER BY seq LIMIT 500", (cursor,))
+            return run.state(), [dict(row) for row in rows]
+
+    @app.get("/v1/jobs/{key}/events")
+    async def stream(key: str, request: Request, after: int = 0):
+        last = request.headers.get("last-event-id", str(after))
+        if not re.fullmatch(r"[0-9]{1,19}", last) or int(last) >= 2**63:
+            raise HTTPException(400, "Invalid event cursor")
+        start = int(last)
+        initial = await asyncio.to_thread(read_events, key, start)
+
+        async def frames():
+            state, rows = initial
+            cursor = start
+            heartbeat = time.monotonic()
+            while True:
+                for event in rows:
+                    cursor = event["seq"]
+                    yield f"id: {cursor}\ndata: {json.dumps(event)}\n\n"
+                if len(rows) < 500:
+                    if state in {"PASSED", "FAILED", "CANCELLED", "INTERRUPTED"}:
+                        return
+                    if time.monotonic() - heartbeat >= 10:
+                        yield ": keepalive\n\n"
+                        heartbeat = time.monotonic()
+                    await asyncio.sleep(.35)
+                state, rows = await asyncio.to_thread(read_events, key, cursor)
+        return StreamingResponse(frames(), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no"})
 
     @app.get("/v1/jobs/{key}")
     def job(key: str, after: int = 0):

@@ -149,3 +149,20 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         patch = (await self.client.get(route+"/patch")).json()
         self.assertIn("+def add",patch["text"])
         self.assertFalse(patch["truncated"])
+
+    async def test_event_stream_replay_and_resource_privacy(self):
+        path = "/v1/jobs/" + await self.submit() + "/events"
+        self.assertEqual((await self.client.get(path, headers={"Authorization":""})).status_code,401)
+        self.assertEqual((await self.client.get(path+"?after=-1")).status_code,400)
+        self.assertEqual((await self.client.get(path, headers={"Last-Event-ID":"x"})).status_code,400)
+        self.assertEqual((await self.client.post(path.replace("/events","/cancel"))).status_code,202)
+        res = await self.client.get(path, headers={"Last-Event-ID":"1"})
+        self.assertIn("text/event-stream", res.headers["content-type"])
+        self.assertIn("id: 2", res.text)
+        self.assertIn("CANCELLED", res.text)
+        self.assertNotIn("QUEUED", res.text)
+        self.assertEqual((await self.client.get(path+"?after=2")).text, "")
+        profile = (await self.client.get("/v1/resources")).json()
+        self.assertIn(profile["slots"], (0,1,2))
+        self.assertNotIn("opencode", profile)
+        self.assertNotIn("model", profile)

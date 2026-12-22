@@ -120,3 +120,10 @@ footer{text-align:center;padding:22px 0 32px}
 .inspector{border:1px solid var(--edge);border-top:0;border-radius:0 0 10px 10px;padding:13px 15px;overflow-wrap:anywhere}
 .inspector div{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:8px}
 .inspector code{background:#f1f5f8;padding:2px 6px;border-radius:4px;max-width:100%}
+.capacity{margin:0 0 16px}
+.stream{margin-top:10px;color:var(--green)}
+.stream i{background:#0c9e76;margin-right:4px}
+.usage{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:16px 0}
+.usage div{background:#f3f8fa;color:var(--muted);padding:10px;border-radius:8px;font-size:12px}
+.usage b{display:block;color:#172939;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+progress{display:block;width:100%;accent-color:var(--green);margin:8px 0 18px}

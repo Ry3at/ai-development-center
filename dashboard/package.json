@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "ngc -p tsconfig.json && node bundle.mjs",
-    "test": "node smoke.mjs"
+    "test": "node smoke.mjs",
+    "test:connected": "node connected.mjs"
   },
   "dependencies": {
     "@angular/core": "22.1.6",
