@@ -41,6 +41,10 @@ def arguments(argv):
     doctor_cmd = sub.add_parser("doctor", help="check resources and OpenCode CLI compatibility")
     doctor_cmd.add_argument("--runtime", action="store_true",
                             help="also check OpenCode storage, loopback and OpenRouter DNS without inference")
+    plan = sub.add_parser("plan", help="decompose a goal into a review-only task manifest")
+    plan.add_argument("brief", type=Path)
+    plan.add_argument("--live", action="store_true", required=True, help="send goal and target names to OpenCode")
+    plan.add_argument("--output", type=Path, help="also save a copy to a new file for editing")
     demo = sub.add_parser("demo", help="exercise the supervisor offline")
     smoke = sub.add_parser("smoke", help="test one throwaway task on OpenCode")
     run = sub.add_parser("run", help="run a trusted job on a local Git project")
@@ -240,6 +244,10 @@ def main(argv=None, *, worker=False):
                 run.close()
         return 0
     cfg = load_config(home, create=args.action == "init")
+    if args.action == "plan":
+        from .planner import propose
+        with exclusive(home):
+            return asyncio.run(propose(home, cfg, args.brief, args.output))
     if args.action == "project":
         return projects.cli(home, cfg, args)
     if args.action in {"init", "doctor"}:

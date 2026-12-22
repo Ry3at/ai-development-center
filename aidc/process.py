@@ -67,6 +67,10 @@ class Capture:
         self.kinds = {}
         self.usage = Usage()
 
+    def assistant_text(self, msg):
+        self.raw |= bool(RAW.search(self.assistant + msg))
+        self.assistant = (self.assistant + msg)[-512:]
+
     def line(self, text, stderr):
         if not self.agent:
             self.tail = (self.tail + text + "\n")[-5000:]
@@ -117,8 +121,7 @@ class Capture:
             part = obj.get("part") or obj
             msg = part.get("text", part.get("content", "")) if isinstance(part, dict) else ""
             if isinstance(msg, str):
-                self.raw |= bool(RAW.search(self.assistant + msg))
-                self.assistant = (self.assistant + msg)[-512:]
+                self.assistant_text(msg)
 
     def result(self, code, reason, start):
         detail = self.error + "\n" + self.tail if self.error else self.tail
@@ -172,9 +175,9 @@ async def terminate_group(pid):
         pass
 
 
-async def execute(argv, cwd, timeout, *, idle=None, agent=False, live=False, progress=None):
+async def execute(argv, cwd, timeout, *, idle=None, agent=False, live=False, progress=None, capture=None):
     start = time.monotonic()
-    cap = Capture(agent)
+    cap = capture if capture is not None else Capture(agent)
     try:
         proc = await asyncio.create_subprocess_exec(*argv, cwd=cwd, env=environment(live),
             start_new_session=True, stdin=asyncio.subprocess.DEVNULL,

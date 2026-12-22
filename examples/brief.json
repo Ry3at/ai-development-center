@@ -1,0 +1,10 @@
+{
+  "title": "Verified arithmetic helpers",
+  "goal": "Implement add(a, b) for addition, multiply(a, b) for multiplication and total(a, b, c) which must import both helpers and return add(multiply(a, b), c). Each function belongs in its own matching Python module. Plan parallel work where possible.",
+  "targets": {
+    "add.py": [["python3", "-m", "unittest", "test_mathops.Arithmetic.test_add"]],
+    "multiply.py": [["python3", "-m", "unittest", "test_mathops.Arithmetic.test_multiply"]],
+    "total.py": [["python3", "-m", "unittest", "test_mathops.Arithmetic.test_total"]]
+  },
+  "checks": [["python3", "-m", "unittest", "discover", "-v"]]
+}

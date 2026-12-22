@@ -1,0 +1,120 @@
+"""Plan in an empty directory. Only local policy supplies executable checks."""
+import asyncio
+import json
+from pathlib import Path
+import signal
+import tempfile
+import uuid
+
+from . import quota
+from .config import Problem, live_executable, resources
+from .process import Capture, execute
+from .spec import require, validate
+from .store import save
+
+
+class Proposal(Capture):
+    def __init__(self):
+        super().__init__(True)
+        self.reply = ""
+
+    def assistant_text(self, msg):
+        super().assistant_text(msg)
+        self.reply += msg[:max(0, 65537 - len(self.reply))]
+
+    def decode(self):
+        require(not self.kinds.get("tool_use"), "Unexpected tool use by planner")
+        require(len(self.reply) <= 65536, "Planner output too large")
+        text = self.reply.strip()
+        if text.startswith(("```json\n", "```\n")) and text.endswith("```"):
+            text = text.split("\n", 1)[1][:-3]
+        try:
+            return json.loads(text)
+        except (ValueError, RecursionError):
+            raise Problem("Planner did not return valid JSON") from None
+
+
+def prompt(brief):
+    require(isinstance(brief, dict) and set(brief) == {"title", "goal", "targets", "checks"},
+            "Brief requires title, goal, targets and checks")
+    targets = brief["targets"]
+    require(isinstance(targets, dict) and 1 <= len(targets) <= 32, "Provide 1 to 32 targets with checks")
+    # Apply ordinary path, prompt and argv validation before any model traffic.
+    validate(dict(title=brief["title"], checks=brief["checks"], tasks=[
+        dict(id=f"target{i}", files=[name], depends_on=[], prompt=brief["goal"], checks=checks)
+        for i, (name, checks) in enumerate(targets.items())]))
+    data = json.dumps(dict(goal=brief["goal"], files=list(targets)), ensure_ascii=False)
+    require(len(data.encode()) < 100000, "Brief too large")
+    return ("Decompose this goal into small independent coding tasks for separate workers. "
+            "Use no tools and do not implement anything. Return only a JSON array, no prose. "
+            'Each object has exactly {"id":"short_name","files":["path"],"depends_on":[],'
+            '"prompt":"standalone instructions for this worker"}. '
+            "Use lowercase ASCII identifiers starting with a letter, at most 40 characters. "
+            "Assign every listed path exactly once. Prefer one task per file. "
+            "Use prerequisite task IDs in depends_on when importing other workers' results. "
+            "No cycles, checks, shell commands or extra fields. Input follows.\n" + data)
+
+
+def assemble(brief, items):
+    require(isinstance(items, list) and 1 <= len(items) <= 32, "Expected a task array")
+    tasks = []
+    remaining = dict(brief["targets"])
+    for item in items:
+        require(isinstance(item, dict) and set(item) == {"id", "prompt", "files", "depends_on"},
+                "Unexpected planner task fields")
+        files = item["files"]
+        require(isinstance(files, list) and 1 <= len(files) <= 32, "Expected task files")
+        checks = []
+        for name in files:
+            require(isinstance(name, str) and name in remaining, "Unknown or repeated planner target")
+            for check in remaining.pop(name):
+                if check not in checks:
+                    checks.append(check)
+        tasks.append(dict(item, checks=checks))
+    require(not remaining, "Planner omitted a required target")
+    spec = dict(title=brief["title"], tasks=tasks, checks=brief["checks"])
+    spec["tasks"] = list(validate(spec).values())
+    return spec
+
+
+async def propose(home, cfg, brief_path, output=None):
+    brief = json.loads(brief_path.expanduser().read_text())
+    message = prompt(brief)
+    if output and (output.exists() or output.is_symlink() or not output.parent.is_dir()):
+        raise Problem("Choose a new output file in an existing directory")
+    if resources(home)["disk"] < 1:
+        raise Problem("Free at least 1 GiB on the state volume")
+    model = cfg["model"]
+    quota.admit(home, model)
+    cmd = [live_executable(cfg, home), "run", "--standalone", "--format", "json",
+           "--model", model, "--agent", "plan", message]
+    folder = home / "plans" / uuid.uuid4().hex
+    folder.mkdir(parents=True, mode=0o700)
+    print("Planning with", model, "·", folder.name, flush=True)
+    capture = Proposal()
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    try:
+        with tempfile.TemporaryDirectory(prefix="aidc-plan-") as tmp:
+            result = await execute(cmd, Path(tmp), cfg["task_seconds"], idle=cfg["idle_seconds"],
+                                   live=True, agent=True, capture=capture)
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+        usage = dict(model=model, usage=vars(capture.usage), events=capture.kinds)
+        save(folder / "usage.json", json.dumps(usage, indent=2).encode())
+        if capture.usage.steps:
+            print("OpenCode", capture.usage.summary())
+    if result.reason:
+        if result.reason == "RATE_LIMIT" and result.retry_at:
+            quota.remember(home, model, result.retry_at)
+        raise Problem("Planner failed — " + result.reason)
+    spec = assemble(brief, capture.decode())
+    data = (json.dumps(spec, indent=2) + "\n").encode()
+    save(folder / "manifest.json", data)
+    print("Review draft", folder / "manifest.json")
+    if output:
+        with output.open("xb") as stream:
+            stream.write(data)
+        print("Saved copy", output)
+    print(len(spec["tasks"]), "tasks · no workers launched. Review prompts, dependencies and checks before registration.")
+    return 0
