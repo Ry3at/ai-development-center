@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev4
+# AI Development Center · 0.3.0.dev5
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -68,6 +68,16 @@ The optional Angular 22 dashboard supports offline export and several local sess
 The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
 
 Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The selected active or waiting job streams events. The UI also polls every two seconds for recovery, usage and host capacity. An interrupted mission can be resumed from its management session. Jobs requiring the systemd user service still use the CLI.
+
+### Monitor several missions
+
+Open **Operations** in the connected dashboard to see the day's model usage, open jobs and task counts by agent. The panel refreshes every two seconds while open. **Inspect** opens the selected job's timeline. To manage both prepared missions in this checkout, run
+
+```bash
+./local dashboard --manage centroid-lab --manage arithmetic-v1
+```
+
+Each `--manage` grants control of that mission and its session drafts. Launching the dashboard makes no model calls. Approve individual plans in **Missions**. Then choose **Select** beside queued missions in the desired order. Check the numbered selections before confirming **Start live batch**. Only those jobs are included. AIDC runs one job at a time with up to two concurrent tasks per job. See the [batch guide](TEAMS.md#schedule-across-missions) for recovery and deferred work.
 
 ### Manage missions in the browser
 
@@ -191,7 +201,8 @@ Submit now and start a finite batch when you want work to run. This example uses
 
 Open the printed `queue.html` locally for waiting jobs, active and interrupted jobs, and the 20 most recent submissions with a final outcome. Follow a completed job's title to its report. Reports show queue wait separately from elapsed time since dispatch. Run `./local queue --report` again to refresh the snapshot.
 
-- Each `work` command takes one snapshot. It runs eligible jobs one at a time in submission order, with up to two concurrent tasks inside each job. Later submissions wait for the next command. There is no resident worker.
+- Each `work` command takes one snapshot. It runs eligible jobs in submission order by default. Later submissions wait for the next command. There is no resident worker.
+- Use `./local work --pick JOB_B --pick JOB_A` to run only those two demos in that order. Substitute actual job IDs. Add `--live` for approved provider jobs. Use `--pick recover:JOB_ID` for a specific abandoned mission with recovery enabled. A duplicate, unknown or ineligible selection rejects the list before dispatch.
 - Use `./local cancel JOB_ID` for a waiting job. This is final and consumes no attempts. Use `./local stop JOB_ID` for an active job. If interrupted, the batch ends and the remaining jobs stay queued. Use `resume` for interrupted jobs.
 - Add `--enqueue` to `smoke --live` or `run REPO MANIFEST --live` to save a provider job. Submission records the validated manifest, clean Git revision, model and attempt limit without contacting OpenCode. Add `--isolate-checks` at submission to require it. Keep the source available at its original revision.
 - Review the queue before running `work --live`. This authorizes all eligible provider jobs in that snapshot, subject to `--limit`. Deferred jobs stay queued and do not count toward the limit. Reasons include a changed checkout, unavailable isolation or an active provider cooldown.
@@ -215,7 +226,13 @@ The default ceilings for the whole unit are 400% CPU (four CPU equivalents), 12 
 
 A managed live worker relies on OpenCode's existing user profile and the environment available to the user manager. The launcher does not add your shell's API key, custom OpenCode configuration or proxy settings to the unit command. Keep credentials in OpenCode. Test the public smoke job in the foreground before using managed live mode.
 
-**Scope of isolation.** Only verification commands run inside Bubblewrap. The OpenCode worker still runs as the local user. Use trusted code. Each isolated check receives the verification tree at `/work`, read-only `/usr`, a fresh temporary directory, a private home and a minimal environment. Host network, home-based toolchains and user-installed dependencies are absent. AIDC tests namespace creation before dispatch. If the probe fails, it stops without rerunning the check directly. The isolation requirement is stored on the job and reapplied on resume.
+**Verification isolation.** Each isolated check receives the verification tree at `/work`, read-only `/usr`, a fresh temporary directory, a private home and a minimal environment. Host network, home-based toolchains and user-installed dependencies are absent. AIDC tests namespace creation before dispatch. If the probe fails, it stops without rerunning the check directly. The isolation requirement is stored on the job and reapplied on resume.
+
+### Isolate OpenCode workers
+
+Run `./local agents --isolated` to check namespace support and all ten OpenCode profiles offline. This check uses an empty home with no provider credentials. To enable isolation for supervised planners, editing agents and reviewers, add `"isolate_workers": true` to the [AIDC profile](#laptop-profile). This setting is optional and independent of `--isolate-checks`. Use both to isolate model processes and verification. Once an isolated job starts, AIDC requires worker isolation on resume even if the profile later changes.
+
+Each invocation uses Bubblewrap with a fresh home and temporary storage. The CLI sees its working directory, generated agent profiles, system programs, DNS and certificate files. Live calls share the host network. When present, OpenCode's standard `$XDG_DATA_HOME/opencode/auth.json` (normally under `~/.local/share`) is mounted read-only for OpenCode. Code running inside the worker can read that file. Use trusted repositories, checks and CLI binaries. Shell API keys, proxy settings, user plugins, custom OpenCode configuration and other login stores are excluded. Authentication methods requiring profile writes may fail. There is no automatic fallback to a host worker. The separate interactive `./local opencode` session uses your ordinary profile.
 
 ## Observe and recover
 
@@ -267,6 +284,12 @@ The capacity row estimates the worker ceiling from the dashboard process and loc
 
 An optional positive integer `job_token_limit` in the AIDC profile pauses further live worker attempts when cumulative reported input plus output reaches the threshold. In-flight work may exceed it. Cache and reasoning fields are displayed separately. This is a soft admission check, with no enforcement for missing metrics or the separate planner call. Review usage and raise or remove the threshold before resuming a paused job. No threshold is configured by default.
 
+### Daily limits across missions
+
+The optional `daily_token_limit` and `daily_cost_limit_usd` fields in the [AIDC profile](#laptop-profile) cover supervised planning, replanning, worker attempts, debugging and review in one state directory. AIDC counts retained records by invocation start date in UTC. The token total includes input and output. Demos, verification commands, interactive OpenCode and work outside this directory are excluded. Inspect totals with `./local usage` or **Operations**.
+
+When a threshold is reached, new live jobs stay queued. An active job may finish local checks and pauses if it needs another model call. Resume interrupted jobs explicitly after the next UTC midnight or after reviewing the limit. Missing or interrupted usage blocks further calls under either threshold. Missing cost blocks calls under a cost threshold. Parallel and in-flight calls can exceed a limit. Removing history changes the totals. Use provider billing controls for a hard spending cap.
+
 ### Laptop profile
 
 `init` prints the state directory. An explicit `--home` takes priority, followed by `$XDG_STATE_HOME/aidc`. Otherwise the CLI uses `~/.local/state/aidc` unless that directory is absent and a local `.aidc/aidc/config.json` already exists. The only AIDC configuration file is `config.json` in that folder. Existing settings survive subsequent starts. To use a different directory, put `--home /absolute/private/path` before every subcommand.
@@ -274,6 +297,9 @@ An optional positive integer `job_token_limit` in the AIDC profile pauses furthe
 | Field | Initial setting | Effect |
 |---|---|---|
 | workers | 1 or 2 | Host capacity is checked again at job launch. Choose 1 to reduce memory, heat or rate pressure. |
+| daily_token_limit | Unset | Positive integer up to 10¹² input and output tokens across supervised calls per UTC day. |
+| daily_cost_limit_usd | Unset | Positive reported cost threshold in USD, up to 1,000,000 per UTC day. |
+| isolate_workers | Off | Require Bubblewrap for supervised OpenCode calls. See [worker isolation](#isolate-opencode-workers). |
 | attempts | 2 | Total invocations per task including the first. Allowed range 1–4. Demo always uses 2, smoke always uses 1. |
 | idle_seconds | 300 | Maximum silence between recognized activity events. |
 | task_seconds | 1800 | Maximum time per agent invocation, including chatty loops. |

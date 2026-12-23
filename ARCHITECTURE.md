@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev4
+## Software architecture · laptop edition 0.3.0.dev5
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -40,13 +40,14 @@ Rebuild all patches from the pinned base ──► integration checks
 | Module | Responsibility | Main invariant |
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
-| `management.py` | Scope browser actions to a launch mission and its session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
+| `management.py` | Scope browser actions to named missions and their session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
 | `diagnostics.py` | Optional runtime checks, error guidance and event summaries | Runtime probes make no model request. Event summaries allow only fixed labels and numeric metrics. |
 | `quota.py` | Store provider retry deadlines and check admission | Respect explicit wait times across CLI sessions under the existing state lock. |
 | `service.py` | Start a transient user unit and verify resource ceilings | A service request cannot silently run unmanaged. |
 | `limits.py` | Combine CPU, RAM and task limits across the cgroup hierarchy | A less restrictive child cannot increase available capacity above its parent. |
-| `isolation.py` | Launch task and integration checks in Bubblewrap | A required isolation probe must pass on both submission and resume. |
+| `isolation.py` | Launch supervised model calls and verification in separate Bubblewrap environments | Each requested probe must pass before dispatch and resume. |
+| `operations.py` | Project open jobs, agent workload and daily usage into the dashboard | Only eligible managed missions have selectable job IDs. |
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
 | `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
@@ -142,9 +143,11 @@ A submitted job can start in `QUEUED` before entering the ordinary `PENDING` sta
 
 `work` takes the same nonblocking Linux file lock as direct execution, resume and reconciliation. It enumerates waiting records once, ordered by submission wall clock in nanoseconds with job ID as a tie breaker. This local ordering assumes a stable system clock. Inventory reads each job in its own transaction. A concurrent submission may miss the scan and wait for the next batch. Each state directory has a separate lock and queue.
 
+Repeated `--pick` arguments select up to 32 distinct jobs in a specified order. A waiting job uses its ID and an abandoned job uses `recover:ID`. The selection must match the initial inventory under the execution lock. The launcher passes it through to the background or systemd child. An invalid selection fails before that child acknowledges startup. A cancelled job cannot be claimed even after successful selection. No other job replaces it.
+
 1. Check dispatch consent, provider availability, isolation requirements and the saved source revision before claiming. Deferred jobs retain their budgets. A batch has no automatic retry timer.
 2. Claim and cancellation both use `BEGIN IMMEDIATE` and check for `QUEUED` again. The winning transaction records either `PENDING` or terminal `CANCELLED`. Cancellation closes the tasks without starting attempts. A managed claim records the service requirement for recovery.
-3. Execute one claimed job through the ordinary supervisor. A fatal attempt halts further dispatch for that provider in this batch. Explicit provider retry deadlines also survive restarts. A requested interruption ends the batch. After a crash, reconciliation only marks previously claimed or active jobs interrupted. Recovery requires explicit resume.
+3. Execute one claimed job through the ordinary supervisor. A fatal attempt halts further dispatch for that provider in this batch. Explicit provider retry deadlines also survive restarts. A requested interruption ends the batch. After a crash, reconciliation only marks previously claimed or active jobs interrupted. After reconciliation, recovery requires explicit resume. Opted-in missions can be reclaimed before reconciliation.
 4. Keep each SQLite record as the source of truth. The optional local HTML index contains titles, identifiers, model routes, states and progress with relative links to individual reports. Regeneration replaces the index atomically. It scans all job databases, so long-term retention matters for large histories.
 
 ## Scheduling and workspace mechanics
@@ -193,6 +196,8 @@ Each scheduling wave recomputes capacity, bounded by the initial worker count. A
 
 OpenCode `step_finish` parts with valid input and output counts contribute numeric metrics. Progress replaces each SQLite snapshot in the same transaction as the event count. Summing the latest snapshots avoids counting periodic updates repeatedly. Planner metrics live in private per-invocation JSON. The CLI groups retained data by configured route and role and reports metered coverage. Provider invoices and remaining credit are outside this model.
 
+Daily admission reads the latest retained invocation snapshots for the UTC day of each start. Legacy planner files use their modification timestamp. New planner invocations save a pending record before launching and replace it on completion. Demos and local gates are excluded. The profile's optional token and reported-cost thresholds apply before planner calls, live dispatch, resume and further scheduling waves. Unknown or unfinished usage blocks new admission under a configured threshold. Unknown cost alone matters only for a cost threshold. Local gates can still finish. The next required model call leaves the job interrupted, and an unclaimed job stays queued. This calculation scans local history and depends on its retention. It cannot reserve the cost of calls already in flight.
+
 ## Local job control
 
 The foreground CLI and detached child share one execution path. The detached launcher starts a fresh session with closed input. It relays preflight diagnostics through a pipe until the child opens a private append-only log and redirects both output streams. A successful launch acknowledges admission. SQLite records completion, with the verified patch and HTML report stored alongside it.
@@ -211,13 +216,19 @@ The unit requests a private umask, no new privileges, a mixed shutdown with a 30
 
 ### Verification isolation
 
-An opt-in probe executes a minimal Python check against an empty disposable directory. A successful probe enables the same Bubblewrap command builder for every task test and combined integration test. The Linux namespace policy uses a writable bind for the disposable worktree, read-only system programs, a fresh home, an empty temporary filesystem and a separate network namespace. The original source, supervisor state and OpenCode profile are outside those mounts. Each verification stage retains its normal timeout and process-group cleanup. Jobs persist their isolation choice. Legacy jobs retain the original behavior. Explicit verification isolation still leaves the coding worker outside the check namespace.
+An opt-in probe executes a minimal Python check against an empty disposable directory. A successful probe enables the same Bubblewrap command builder for every task test and combined integration test. The Linux namespace policy uses a writable bind for the disposable worktree, read-only system programs, a fresh home, an empty temporary filesystem and a separate network namespace. The original source, supervisor state and OpenCode profile are outside those mounts. Each verification stage retains its normal timeout and process-group cleanup. Jobs persist their isolation choice. Legacy jobs retain the original behavior. Worker isolation is independent of verification isolation.
+
+### OpenCode worker isolation
+
+With `isolate_workers` enabled, supervised planner, editing and review processes run in fresh Bubblewrap namespaces. AIDC probes namespace creation before launch and records `WORKER_ISOLATION` in the job event stream before executing tasks. That event preserves the requirement through recovery. The offline profile check disables networking and mounts no credentials.
+
+A live isolated invocation receives its writable working directory, read-only generated profiles when needed, the CLI and system programs. An empty home and temporary storage replace the host profile and cache. The process sees the host network, DNS configuration and certificate files. The standard OpenCode auth file, when present, is mounted read-only and remains readable to code in the namespace. Custom plugins, environment credentials and configuration overrides from the user's profile are excluded. Use trusted code. Stronger restrictions on outbound traffic and credential access remain open work.
 
 ## Trust boundaries
 
 - **Code execution.** A worktree protects the ordinary edit workflow from conflicts. An agent, plugin, project configuration or ordinary host test can still access any file, network endpoint or credential available to its OS user. Only run trusted jobs and repositories. Use a restricted account or disposable VM for initial trials. Avoid production credentials.
 - **Model traffic.** Live prompts, accessible repository content and a bounded excerpt of failed checks can reach the model provider. Check the [free endpoint's data policy](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free). Use public examples only on that endpoint. Choose a provider approved for the data before working with private material.
-- **Secrets.** No key is required in the manifest or AIDC profile. The process runner supplies a small environment including home and PATH. OpenRouter credentials from the environment, selected proxy settings and OpenCode configuration paths are passed only to live agents. OpenCode may use its own stored credentials. Check output receives best-effort redaction. Source, prompts, diffs and test records can still contain sensitive data. Prompt arguments may appear in local process listings.
+- **Secrets.** No key is required in the manifest or AIDC profile. The process runner supplies a small environment including home and PATH. OpenRouter credentials from the environment, selected proxy settings and OpenCode configuration paths are passed only to ordinary host-based live agents. OpenCode may use its own stored credentials. Check output receives best-effort redaction. Source, prompts, diffs and test records can still contain sensitive data. Prompt arguments may appear in local process listings.
 - **Local records.** The CLI sets a restrictive umask. Keep the state location private. Run records and sample repositories accumulate until removed by the operator. Normal temporary worktrees are removed on exit. OpenCode session storage is separate.
 - **Verification.** An exit code validates only the properties covered by that check. Protect trusted test files by omitting them from editable lists. Review all diffs. The supervisor does not merge, push, notify external parties or deploy.
 
@@ -253,10 +264,11 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 | Implemented endpoint | Behavior |
 |---|---|
+| `GET /v1/operations` | Show daily usage by role and model, task counts, open jobs, holds, isolation and authorized selections. |
 | `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
 | `GET /v1/management/{name}` | Inspect an authorized revision, including the full task manifest and the complete verified patch and digest when awaiting acceptance. |
 | `GET /v1/management/{name}/history?base=N` | Read revision states, decision times, linked jobs and structured outcomes. Compare the latest tasks with revision N, defaulting to the previous revision when available. |
-| `POST /v1/management` | Create or revise a draft locally or through OpenCode, approve and queue, reject or accept a result. |
+| `POST /v1/management` | Create or revise a draft locally or through OpenCode, approve and queue, reject or accept a result, or start a selected batch. |
 | `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
 | `GET /v1/missions` | Read current revisions, states, linked jobs, task graphs, model routes, limits and selected lesson counts. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
@@ -274,7 +286,9 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 POST commands reject query parameters. Only the management command accepts a body, bounded to 512 KiB of UTF-8 JSON with duplicate keys rejected. Other commands still take no input. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. They cannot provide checkout paths, editable file lists, check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
-The `--manage` flag is mutually exclusive with live registration control and offline export. It captures the current mission snapshot. The server keeps an in-memory authorization list for that snapshot and snapshots created through the session. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
+The `--manage` flag is mutually exclusive with live registration control and offline export. Each occurrence captures a named mission snapshot. The server keeps an in-memory authorization list for those snapshots and drafts created through the session. Model menus and validation use the originating template's choices. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
+
+The `batch` action takes an ordered `picks` array. The server checks session membership, mission bindings, current policy, service requirements, provider cooldowns and daily admission. The background CLI independently rechecks job selection under lock and verifies each job before claiming it. A successful response acknowledges the supervisor. Selected jobs run sequentially and may be deferred. The Operations panel polls only while visible.
 
 The `revise` action binds the current revision and job ID. An offline update supplies instructions and prerequisites for every editing task. The server preserves IDs and file assignments, validates the graph and rebuilds verification and review. A failed edit rolls back draft supersession. After rejection, failure, cancellation or a missing job, live replanning can regroup the original targets. It adds the previous graph, state, attempt codes and explicitly selected lessons to the original planner input. Worker prompts, check arguments, notes and rejection text stay out of that call. Only the submitting session advances its authorization after commit. Every new revision requires independent approval.
 
@@ -311,7 +325,7 @@ The following items extend the local API and CLI.
 
 1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The live OpenCode smoke and parallel arithmetic jobs passed on the target laptop.
 2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Live CLI events and managed isolated demo checks passed. Evaluate retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
-3. **Parallel development hardening.** The managed demo passed with Bubblewrap verification. Add per-worker toolchain environments and container boundaries for the coding agents. Two real agents ran concurrently on public code. Extend conflict and failure testing.
+3. **Parallel development hardening.** Bubblewrap verification and isolated worker tests passed. Evaluate per-worker toolchains, provider access and constrained outbound networking. Two real agents ran concurrently on public code. Extend conflict and failure testing.
 4. **Local dashboard.** The optional versioned API and Angular client support demo control, event streaming, local draft editing and patch inspection. Registered plans support scoped dispatch. Browser tests exercise loopback access and offline export.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.
 6. **Long-run validation.** Exercise overnight jobs, crash recovery, disk pressure, cost limits and backup restoration. Measure progress, time-to-recovery and intervention frequency before raising concurrency.

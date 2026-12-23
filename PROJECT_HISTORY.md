@@ -102,3 +102,13 @@ The [managed dashboard](TEAMS.md#revise-and-compare-a-mission) can save changes 
 The history panel compares the current plan with any earlier revision and links decisions to job results. After a rejection, failure, cancellation or loss of the linked job, operators can request a new proposal through OpenCode. The planner receives structured outcomes. Private notes and rejection explanations stay local.
 
 The CLI and dashboard share the rules for replacing a draft. A revision saved in one session invalidates older management sessions for that mission. Existing mission records and OpenCode configuration were preserved.
+
+## Cross-mission operations · 0.3.0.dev5
+
+The connected dashboard now has an **Operations** panel for daily model usage, open jobs, recovery eligibility and outstanding work by agent. A session can manage multiple explicitly named missions. The [batch guide](TEAMS.md#schedule-across-missions) explains how to approve each plan, choose the order and inspect progress. Exact job selections survive background and service launch. Unselected jobs keep their place in the ordinary queue.
+
+Optional daily token and reported-cost thresholds cover supervised planning and execution in the same state directory. AIDC defers new calls when the required measurements are missing and can pause an active job before the next model task. Execution remains sequential across jobs under the supervisor lock.
+
+Optional [worker isolation](README.md#isolate-opencode-workers) uses Bubblewrap for planning, editing and review. A real namespace test used a local stand-in, synthetic credential storage and the arithmetic checkout. The installed OpenCode CLI discovered all ten profiles in a separate offline namespace. Existing profile settings and saved missions stayed unchanged.
+
+Open work includes evaluating live provider compatibility inside worker namespaces, controlling outbound traffic, handling long-running workloads and defining how usage accounting should survive history retention.

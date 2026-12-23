@@ -25,7 +25,7 @@ In **Plan editor**, open the exported manifest, adjust worker instructions or de
 
 The previous draft remains in history as `SUPERSEDED`. All targets must still appear once with their original roles and checks. Preserve the final verification and review tasks. If dependencies change which tasks finish each branch, update the prerequisites of `mission-check` to include every branch tip. AIDC rejects changes to the trusted policy. A different objective, checkout revision, role map or set of checks needs a new mission.
 
-**Authorize execution.** The next example assumes revision 2. Substitute the current draft number and the exact printed job ID. Use these commands only for trusted projects you may share with the provider. Workers can read the checkout and receive previous check diagnostics. The reviewer receives the objective and complete prerequisite diff. To isolate check commands, specify `--isolate-checks` during creation. Coding workers still run under your account.
+**Authorize execution.** The next example assumes revision 2. Substitute the current draft number and the exact printed job ID. Use these commands only for trusted projects you may share with the provider. Workers can read the checkout and receive previous check diagnostics. The reviewer receives the objective and complete prerequisite diff. To isolate check commands, specify `--isolate-checks` during creation. [Worker isolation](README.md#isolate-opencode-workers) is a separate profile setting.
 
 ```bash
 ./local mission approve lab 2 --live
@@ -53,7 +53,7 @@ Start with an existing trusted mission. The [quick start](README.md#start-a-miss
 ./local dashboard --manage lab
 ```
 
-The **Missions** panel opens on the selected revision. Only that mission and the new missions created from it in the same server session have management controls. Other missions retain their read-only graphs. Closing the server ends its authorization. A saved draft or running job persists. Start a new session with the desired mission name to return to it.
+The **Missions** panel opens on the first selected mission. Each mission named with `--manage` and the new missions derived from it in this session have management controls. Other missions retain their read-only graphs. Closing the server ends its authorization. A saved draft or running job persists. Start a new session with the desired mission name to return to it.
 
 1. Choose **New mission**. Supply a unique lowercase name, title and objective. The dashboard reuses the template's clean Git commit, target files, check commands, attempt count and check isolation. It leaves out previous lessons and private notes. Use the CLI for a new checkout, target catalog, lesson selection or verification policy.
 2. Choose **Use current tasks** for local drafting. Edit the assigned specialists and worker instructions. Existing dependencies stay in place. Alternatively, **Plan with OpenCode** asks the selected planner to regroup the same targets and choose dependencies. It sends the objective, relative paths and role map and can incur separate charges. Neither option starts workers.
@@ -72,6 +72,20 @@ After rejection, failure, cancellation or loss of the linked job, you can edit l
 Choose **History** to see decision times, unsuccessful attempts and budget stops. Expand an earlier revision and choose **Inspect job** to open its job when available. **Review plan** automatically compares the latest two revisions. Use **Compare with** to select an earlier one. AIDC matches tasks by ID, so a renamed task appears as a removal and an addition. Check the changes before approving a fresh execution budget.
 
 If you revise through the CLI or another dashboard session, restart the dashboard to authorize the new revision. The standalone **Plan editor** and `mission replan --from-editor` remain available for file-based editing.
+
+### Schedule across missions
+
+For two trusted missions, use `./local dashboard --manage FIRST --manage SECOND` with their actual names. Each mission keeps its own model choices and resource limits. Extra routes supplied with `--allow-model` apply to all named templates and must use their configured provider.
+
+1. Review and approve each revision separately. Approving immediately makes that job eligible for a general live batch. Avoid running an unrestricted `work --live` while preparing a selection.
+2. Open **Operations**. The workload table groups outstanding tasks by assigned specialist. Ready tasks have met their prerequisites. They may still need a free worker slot, budget or provider access. Inspect individual jobs to see their graph, attempts and events.
+3. Use **Select** in the order you want jobs to start. Choose **Remove** and select again to move an item to the end. You can select up to 32 jobs. Confirm **Start live batch** after checking the exact mission names, revisions and job IDs. Closing the dashboard leaves a launched batch running.
+4. Inspect the jobs after launch. A job can stay queued if its checkout changed or resources, isolation or model access are unavailable. A failed job can leave later work eligible. A stop request on the active job interrupts the batch. Remaining queued jobs keep their original approval.
+5. After a supervisor crash, use **Select recovery** only for an abandoned job with recovery enabled. The supervisor must be idle and the old worker lock released. The selection preserves the spent attempts. For a deliberate stop, use **Resume live job**. Jobs requiring the user service still use the CLI.
+
+The equivalent ordered CLI batch is `./local work --live --pick JOB_B --pick JOB_A`. For recovery alone, use `./local work --live --pick recover:JOB_ID`. Omitting every `--pick` restores the full queue snapshot in submission order. AIDC makes no scheduled provider calls while the supervisor is idle.
+
+[Daily limits](README.md#daily-limits-across-missions) apply across all managed sessions that use the same state directory. A new approval or a fresh execution budget leaves the day's totals intact.
 
 ## Project memory and mission policies
 

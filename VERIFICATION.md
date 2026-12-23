@@ -232,3 +232,25 @@ All **137 Python tests passed in 199.528 seconds** on the desktop. An earlier sa
 | Saved missions | Separate Chromium sessions blocked non-GET and external requests. The six-task `centroid-lab` draft exposed four editable workers. The three-task `arithmetic-v1` review displayed the verified addition patch. Both remained at revision 1. |
 
 The managed workflow used local OpenCode stand-ins. This build made no new external inference requests. The earlier live arithmetic smoke result is recorded under 0.3.0.dev2.
+
+## Development build 0.3.0.dev5 · December 23, 2026
+
+All **146 Python tests passed in 225.216 seconds** on the desktop with no skips. The Angular build and all three Chromium suites passed. Runtime diagnostics confirmed the configured OpenCode CLI, writable storage, loopback and OpenRouter DNS. Both ordinary and network-isolated agent discovery verified all ten profiles.
+
+| Check | Evidence |
+|---|---|
+| Ordered scheduling | The CLI test selected two jobs in reverse submission order. Stale and duplicate selections failed before launch. The service command preserved both selections. The API rejected mixed-authority batches and allowed a separately authorized recovery while leaving an unapproved recovery untouched. |
+| Daily admission | A local planner and worker each reported 130 tokens and $0.01. At the $0.02 threshold, the local gate passed, the reviewer remained at zero attempts, another job stayed queued and further planning was blocked. Raising the disposable limit let review finish without repeating edits. Tests covered missing cost, interrupted attempts, UTC rollover and invalid settings. |
+| Worker isolation | The installed CLI found ten profiles without network or credentials. A local OpenCode substitute ran planning, editing and review in real Bubblewrap namespaces. It verified a private home, hidden host files and a read-only synthetic auth file. Verification used separate isolated checks. Review remained isolated after interruption and removal of the profile requirement. An unavailable namespace left a waiting job unclaimed. |
+| Chromium | The Operations panel displayed workload and two daily thresholds. Dismissing confirmation left three jobs queued. Confirming two ordered selections left the unrelated mission queued and showed 1,040 reported tokens. Existing offline, connected and revision workflows passed. |
+| Existing state | Read-only Chromium checks opened both saved missions together with external and non-GET requests blocked. Operations displayed four model routes at desktop and 390-pixel widths. The six-task classifier draft and three-task arithmetic result remained at revision 1. |
+
+The full suite ran outside the command sandbox because that sandbox blocks Bubblewrap and LibreOffice. The namespace integration test skips on machines without namespace support. No new external inference was requested. Live provider authentication inside an isolated worker remains unverified. The public arithmetic smoke evidence is recorded under 0.3.0.dev2.
+
+```bash
+./local doctor --runtime
+./local agents --check
+./local agents --isolated
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm run test:management && npm test && npm run test:connected)
+```
