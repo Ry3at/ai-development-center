@@ -41,11 +41,11 @@ def record(path, outcome):
     save(path, (json.dumps(asdict(outcome), indent=2) + "\n").encode())
 
 
-async def verify(checks, path, seconds, folder, sandbox=None):
+async def verify(checks, path, seconds, folder, sandbox=None, pass_fds=()):
     for i, argv in enumerate(checks, 1):
         if sandbox:
             argv = isolation.check_command(sandbox, path, argv)
-        outcome = await execute(argv, path, seconds)
+        outcome = await execute(argv, path, seconds, pass_fds=pass_fds)
         record(folder / f"check-{i}.json", outcome)
         if outcome.reason:
             return ("LAUNCH_ERROR" if outcome.reason == "LAUNCH_ERROR" else "CHECK_FAILED",
@@ -60,6 +60,7 @@ class Supervisor:
         if bool(self.meta.get("isolate_checks")) != bool(sandbox):
             raise Problem("Verification isolation does not match the saved job")
         self.sandbox = sandbox
+        self.worker_fds = ()
         self.cfg = cfg
         self.executable = executable
         if (executable is None) != (self.meta["mode"] == "demo"):
@@ -78,7 +79,7 @@ class Supervisor:
 
     async def invoke(self, key, n, folder, path, cmd, capture=None):
         outcome = await execute(cmd, path, self.cfg["task_seconds"], idle=self.cfg["idle_seconds"],
-                                agent=True, live=self.executable is not None, capture=capture,
+                                agent=True, live=self.executable is not None, capture=capture, pass_fds=self.worker_fds,
                                 progress=lambda count, quiet, usage: self.run.progress(key, n, count, quiet, usage))
         if self.executable and outcome.reason == "RATE_LIMIT" and outcome.retry_at:
             quota.remember(self.run.path.parent.parent, self.meta["model"], outcome.retry_at)
@@ -157,7 +158,8 @@ class Supervisor:
             prerequisite.append(patch)
         self.run.task(key, "VERIFYING")
         with ws.tree(self.repo, self.base, prerequisite) as clean:
-            reason, detail = await verify(task["checks"], clean, self.cfg["check_seconds"], folder, self.sandbox)
+            reason, detail = await verify(task["checks"], clean, self.cfg["check_seconds"], folder,
+                                          self.sandbox, self.worker_fds)
         if reason:
             return reason, detail, None
         return "", "", patch
@@ -237,12 +239,18 @@ class Supervisor:
             await asyncio.gather(*active.values(), return_exceptions=True)
 
     async def execute(self):
+        with self.run.worker_lease() as self.worker_fds:
+            return await self._execute()
+
+    async def _execute(self):
         if self.run.state() in {"QUEUED", "CANCELLED"}:
             raise Problem("Only a claimed queue job may run")
         if self.run.state() in {"PASSED", "FAILED"}:
             raise Problem("Job already finished. Submit a new job for another run")
         if self.run.state() in {"RUNNING", "VERIFYING"}:
             self.run.interrupt()
+        # A crash after a fatal task transition must not reopen admission for unrelated work.
+        self.stop = any(reason in FATAL for reason, in self.run.db.execute("SELECT reason FROM attempts"))
         self.run.job("RUNNING", f"workers {self.workers}, attempts per task {self.limit}")
         try:
             with tempfile.TemporaryDirectory(prefix="scratch-", dir=self.run.path) as tmp:
@@ -260,7 +268,8 @@ class Supervisor:
                 with ws.tree(self.repo, self.base, patches) as combined:
                     result = ws.difference(combined)
                     reason, _ = await verify(self.meta["spec"]["checks"], combined,
-                                              self.cfg["check_seconds"], self.run.path, self.sandbox)
+                                              self.cfg["check_seconds"], self.run.path, self.sandbox,
+                                              self.worker_fds)
                     if reason:
                         self.run.job("FAILED", "Integration check failed")
                         return False

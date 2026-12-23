@@ -105,6 +105,41 @@ class Run:
                 self.event(None, "PENDING", "Claimed by queue worker")
             return True
 
+    @contextmanager
+    def worker_lease(self):
+        """A child retaining this descriptor keeps a replacement supervisor out after a crash."""
+        if not self.meta().get("policy", {}).get("recover_abandoned"):
+            yield ()
+            return
+        fd = os.open(self.path / "workers.lock", os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise Problem("Previous worker still holds the job lock") from exc
+            yield (fd,)
+        finally:
+            # Close without LOCK_UN. A surviving child must retain the inherited lock.
+            os.close(fd)
+
+    def reclaim(self, managed=False):
+        """Called only by a live batch under the supervisor lock after policy verification."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            meta = self.meta()
+            if (not meta.get("mission") or not meta.get("policy", {}).get("recover_abandoned")
+                    or self.state() not in {"PENDING", "RUNNING", "VERIFYING"}):
+                return False
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='control'").fetchone():
+                if self.stop_requested():
+                    raise Problem("Stop requested. Reconcile this job before manual resume")
+                self.db.execute("DELETE FROM control")
+            if managed:
+                meta["require_service"] = True
+                self.db.execute("UPDATE job SET meta=?", (json.dumps(meta),))
+            self.event(None, "RECOVERING", "Reclaimed abandoned mission within its remaining attempt budget")
+            return True
+
     def close(self):
         self.db.close()
 

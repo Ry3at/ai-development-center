@@ -6,7 +6,7 @@ from .spec import require
 
 def validate(policy, default):
     require(isinstance(policy, dict) and policy and
-            policy.keys() <= {"models", "workers", "token_limit", "cost_limit_usd"},
+            policy.keys() <= {"models", "workers", "token_limit", "cost_limit_usd", "recover_abandoned"},
             "Invalid mission policy fields")
     models = policy.get("models", {})
     require(isinstance(models, dict) and models.keys() <= PROFILES.keys(),
@@ -19,6 +19,7 @@ def validate(policy, default):
         require(type(value) is int and 1 <= value <= maximum, f"Invalid mission {key}")
     amount = policy.get("cost_limit_usd", 1)
     require(type(amount) in (float, int) and 0 < amount <= 10**6, "Invalid mission cost_limit_usd")
+    require(type(policy.get("recover_abandoned", False)) is bool, "recover_abandoned must be a boolean")
     return policy
 
 
@@ -36,11 +37,11 @@ def budget_stop(run, policy):
         return ""
     meters = run.metering()
     roles = run.assignments()
-    for task, n in run.db.execute("SELECT task,n FROM attempts WHERE end IS NOT NULL"):
+    for task, n, reason in run.db.execute("SELECT task,n,reason FROM attempts WHERE end IS NOT NULL"):
         if roles.get((task, n)) == "gate":
             continue
         meter = meters.get((task, n))
-        if not meter or not meter.steps or (dollars is not None and meter.cost is None):
+        if reason == "interrupted" or not meter or not meter.steps or (dollars is not None and meter.cost is None):
             return "METER_UNAVAILABLE"
     if tokens is not None and sum(m.input + m.output for m in meters.values()) >= tokens:
         return "TOKEN_LIMIT"

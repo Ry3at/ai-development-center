@@ -175,12 +175,12 @@ async def terminate_group(pid):
         pass
 
 
-async def execute(argv, cwd, timeout, *, idle=None, agent=False, live=False, progress=None, capture=None):
+async def execute(argv, cwd, timeout, *, idle=None, agent=False, live=False, progress=None, capture=None, pass_fds=()):
     start = time.monotonic()
     cap = capture if capture is not None else Capture(agent)
     try:
         proc = await asyncio.create_subprocess_exec(*argv, cwd=cwd, env=environment(live),
-            start_new_session=True, stdin=asyncio.subprocess.DEVNULL,
+            start_new_session=True, pass_fds=pass_fds, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except OSError as e:
         return Outcome(-1, "LAUNCH_ERROR", scrub(str(e)), time.monotonic() - start)

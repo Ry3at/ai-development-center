@@ -186,6 +186,10 @@ def submission(home, args, cfg):
 def prepare(home, args, cfg, run):
     meta = run.meta()
     missions.verify(home, cfg, meta, run.path.name)
+    if run.state() != "QUEUED" and meta.get("policy", {}).get("recover_abandoned"):
+        # Check before changing job control state. The supervisor lock prevents competing starts.
+        with run.worker_lease():
+            pass
     if meta.get("require_service") and not args.service:
         raise Problem("Resume this managed job with --service")
     if "project" in meta:

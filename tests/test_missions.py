@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from aidc import config, missions
@@ -43,6 +44,13 @@ elif agent == 'aidc-review':
     reply = json.dumps(dict(verdict='reject' if (root/'reject').exists() else 'approve',reason='Checked'))
 elif agent in ('aidc-software', 'aidc-debug'):
     assert 'Verified handoff:' in prompt
+    if (root/'hold').exists():
+        import time
+        (root/'running').touch()
+        until = time.monotonic()+15
+        while (root/'hold').exists() and time.monotonic() < until:
+            time.sleep(.025)
+        sys.exit(0)
     fail = (root/'broken').exists() and agent == 'aidc-software'
     if agent == 'aidc-debug':
         assert 'CHECK_FAILED' in prompt and 'Check 1 failed' in prompt
@@ -163,6 +171,74 @@ print(json.dumps(dict(type='step_finish',part=part)))
             job = self.cli("mission", "approve", name, "1", "--live").split()[-1]
             self.assertIn(reason, self.cli("dispatch", job, "--live", expected=1))
             self.assertFalse((self.home.parent / "aidc-review").exists())
+
+    def test_live_batch_recovers_after_supervisor_crash_once_child_exits(self):
+        self.cli(*self.create, *self.offline, *self.policy(recover_abandoned=True))
+        job = self.cli(*self.approve).split()[-1]
+        hold = self.home.parent / "hold"
+        hold.touch()
+        worker = subprocess.Popen([sys.executable, "-m", "aidc", "--home", self.home,
+                                   "dispatch", job, "--live"], stdout=subprocess.DEVNULL)
+        try:
+            until = time.monotonic() + 10
+            while not (self.home.parent / "running").exists():
+                self.assertIsNone(worker.poll())
+                self.assertLess(time.monotonic(), until)
+                time.sleep(.025)
+            worker.kill()
+            worker.wait(timeout=5)
+            self.assertIn("still holds", self.cli("work", "--live", expected=2))
+            self.cli("resume", job, "--live", expected=2)
+        finally:
+            hold.unlink()
+            if worker.poll() is None:
+                worker.kill()
+                worker.wait(timeout=5)
+        self.cli("work")
+        with record(self.home, job) as run:
+            self.assertEqual(run.state(), "RUNNING")
+        self.assertIn("Recover "+job, self.cli("work", "--live", "--limit", "1"))
+        with record(self.home, job) as run:
+            self.assertEqual(run.state(), "PASSED")
+            self.assertEqual(run.rows()["addition"]["tries"], 2)
+            self.assertEqual(run.db.execute("SELECT reason FROM attempts WHERE n=1 AND task='addition'").fetchone()[0],
+                             "interrupted")
+        self.assertIn("0 claimed", self.cli("work", "--live"))
+
+    def test_recovery_respects_stops_and_pinned_policy(self):
+        self.cli(*self.create, *self.offline, *self.policy(recover_abandoned=True))
+        job = self.cli(*self.approve).split()[-1]
+        with record(self.home, job) as run:
+            run.leave_queue()
+            run.control(True)
+            run.job("RUNNING")
+        self.config.write_text(json.dumps(dict(self.cfg, model="local/other")))
+        self.assertIn("pinned", self.cli("work", "--live", expected=2))
+        self.config.write_text(json.dumps(self.cfg))
+        self.cli("stop", job)
+        self.assertIn("Stop requested", self.cli("work", "--live", expected=2))
+        self.cli("reconcile")
+        self.assertIn("0 claimed", self.cli("work", "--live"))
+        self.assertIn("INTERRUPTED", self.cli("mission", "list"))
+        self.assertFalse((self.home.parent / "aidc-software").exists())
+
+    def test_abandoned_mission_requires_recovery_opt_in(self):
+        self.cli(*self.create, *self.offline)
+        job = self.cli(*self.approve).split()[-1]
+        with record(self.home, job) as run:
+            run.leave_queue()
+        self.assertIn("0 claimed", self.cli("work", "--live"))
+        self.assertIn("PENDING", self.cli("mission", "list"))
+
+    def test_recovery_with_unknown_usage_cannot_reset_limits(self):
+        self.cli(*self.create, *self.offline, *self.policy(recover_abandoned=True, token_limit=100000))
+        job = self.cli(*self.approve).split()[-1]
+        with record(self.home, job) as run:
+            run.leave_queue()
+            run.job("RUNNING")
+            run.start("addition", "software")
+        self.assertIn("METER_UNAVAILABLE", self.cli("work", "--live", expected=1))
+        self.assertFalse((self.home.parent / "aidc-software").exists())
 
     def test_role_defaults(self):
         for path, role in [("README.md", "documents"), ("architecture.md", "architect"),

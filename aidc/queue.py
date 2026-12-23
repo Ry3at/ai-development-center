@@ -23,6 +23,7 @@ class Item:
     model: str
     completed: int
     total: int
+    recover: bool = False
 
 
 def inventory(home):
@@ -40,7 +41,9 @@ def inventory(home):
             rows = run.rows()
             items.append(Item(key, meta["queued_ns"], meta["spec"]["title"], meta["mode"],
                               run.state(), meta["model"],
-                              sum(row["state"] == "PASSED" for row in rows.values()), len(rows)))
+                              sum(row["state"] == "PASSED" for row in rows.values()), len(rows),
+                              bool(meta.get("mission") and meta.get("policy", {}).get("recover_abandoned")
+                                   and run.state() in {"PENDING", "RUNNING", "VERIFYING"})))
         finally:
             run.close()
     return sorted(items, key=lambda item: (item.queued_ns, item.key))
@@ -53,6 +56,9 @@ def show(home, export=False):
     for pos, item in enumerate(waiting, 1):
         route = f" · {item.model}" if item.mode != "demo" else ""
         print(f"{pos:>3}  {item.key}  {item.mode}{route}  {item.title}")
+    for item in items:
+        if item.recover:
+            print("Recovery enabled", item.key, item.state, item.title)
     if export:
         print("Snapshot", snapshot(home, items))
 
@@ -107,7 +113,7 @@ a{{color:#106a65}}td{{overflow-wrap:anywhere}}.mono{{white-space:nowrap}}.title{
 
 def drain(home, args, cfg, worker, prepare, execute):
     """Called under the supervisor lock. Later submissions wait for a new batch."""
-    batch = [i for i in inventory(home) if i.state == "QUEUED"]
+    batch = [i for i in inventory(home) if i.state == "QUEUED" or (args.live and i.recover)]
     if worker:
         folder = home / "batches" / uuid.uuid4().hex
         folder.mkdir(parents=True, mode=0o700)
@@ -122,7 +128,7 @@ def drain(home, args, cfg, worker, prepare, execute):
         provider = item.model.partition("/")[0].lower()
         run = Run(home / "jobs" / item.key)
         try:
-            if run.state() != "QUEUED":
+            if run.state() != item.state:
                 continue
             if live and (not args.live or provider in blocked):
                 reason = "requires --live" if not args.live else "provider stopped for this batch"
@@ -133,14 +139,17 @@ def drain(home, args, cfg, worker, prepare, execute):
                 raise Problem("Free at least 1 GiB on the state volume")
             try:
                 exe, sandbox = prepare(home, args, cfg, run)
+                if item.recover:
+                    if not run.reclaim(managed=args.service):
+                        continue
+                elif not run.leave_queue(managed=args.service):
+                    continue
             except Problem as exc:
                 print("Deferred", item.key, exc, flush=True)
                 deferred += 1
                 continue
-            if not run.leave_queue(managed=args.service):
-                continue
             claimed += 1
-            print("Dispatch", item.key, flush=True)
+            print("Recover" if item.recover else "Dispatch", item.key, flush=True)
             if execute(run, home, cfg, exe, sandbox, False):
                 failed += 1
                 reasons = {r[0] for r in run.db.execute("SELECT reason FROM attempts")}
