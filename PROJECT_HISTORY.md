@@ -86,3 +86,11 @@ Missions can now reuse operator-selected lessons from the same Git checkout and 
 A trusted policy can select OpenCode models by specialist under the configured provider, limit worker concurrency, and stop further model dispatch at reported usage thresholds. The mission graph shows routing and limits. The job usage view and reports identify each attempt's model. Abandoned jobs can opt into recovery during the next live work batch. A crash test exercised an actual surviving child process and a replacement supervisor.
 
 The existing missions and global OpenCode configuration were left unchanged. Outstanding work includes long-running workload tests, worker isolation, storage retention and live evaluation of distinct specialist models.
+
+## Scoped dashboard management · 0.3.0.dev3
+
+The dashboard can now manage the CLI-selected mission and new missions derived within the session. The [management guide](TEAMS.md#manage-a-mission-in-the-dashboard) covers offline and OpenCode planning, specialist assignments, model selection, budget controls and human decisions.
+
+The server keeps the original checkout, targets, checks and attempt count. New drafts require approval before entering the live queue. Operators can start, stop, resume or cancel eligible jobs and inspect a verified patch before acceptance. The ordinary dashboard retains read-only provider access. Existing missions and global OpenCode configuration were preserved.
+
+Local integration tests covered browser workflows and a real background supervisor using a disposable OpenCode stand-in. The new management path still needs longer live workload evaluation. The CLI remains responsible for creating the initial trusted mission, changing the project scope and delivering accepted files.

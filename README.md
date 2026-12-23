@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev2
+# AI Development Center · 0.3.0.dev3
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -56,16 +56,26 @@ Run `./local opencode` for an interactive OpenCode workspace with `/aidc-plan` a
 
 ## Open the dashboard
 
-The optional Angular 22 dashboard has two modes. This checkout has been built locally. The commands below run from the project root.
+The optional Angular 22 dashboard supports offline export and several local session types. This checkout has been built locally. The commands below run from the project root.
 
 | Command | What opens |
 |---|---|
 | `./local dashboard --export` | Prints the path to a standalone HTML file. Open it in your browser. The newest 30 offline demos include searchable runs, timelines, event logs and verified patch previews. |
 | `./local dashboard` | Prints a private URL. Open the complete URL in your browser while the process runs. This mode lists all local jobs and allows offline demo controls. |
+| `./local dashboard --manage lab` | Opens mission management for the saved **lab** mission and new missions derived during this session. |
+| `./local dashboard --live-project NAME` | Allows live job controls for one registered project. |
 
 The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
 
-Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The selected active or waiting job streams events. The UI also polls every two seconds for recovery, usage and host capacity. A stopped job still needs explicit CLI recovery.
+Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The selected active or waiting job streams events. The UI also polls every two seconds for recovery, usage and host capacity. An interrupted mission can be resumed from its management session. Jobs requiring the systemd user service still use the CLI.
+
+### Manage missions in the browser
+
+After the offline quick start, run `./local dashboard --manage lab`. For the prepared example in this checkout, use `./local dashboard --manage centroid-lab`. Open the private URL and choose **New mission**. Edit the objective, assign agents, set resource limits and save an offline draft. **Plan with OpenCode** is a separate live option. It sends the objective, relative target names and roles to the planner after confirmation.
+
+Choose **Review plan** to inspect file ownership, instructions and commands. **Approve and queue** makes a job eligible for a live batch. **Start live job** dispatches that specific job. After verification, use **Manage** and **Review result** to inspect and accept the patch. Acceptance leaves your source checkout untouched. See the [management guide](TEAMS.md#manage-a-mission-in-the-dashboard) for model selection, permissions and recovery.
+
+Keep the management URL private. Its bearer token authorizes provider calls and decisions for the selected scope and permits reading the corresponding task prompts and check arguments. Use this mode only with trusted missions and provider-approved content.
 
 For a new checkout on Linux x86-64, build the optional components once. The tested toolchain was Python 3.14 and Node 26. The CLI continues to work independently.
 

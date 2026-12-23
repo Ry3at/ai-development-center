@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev2
+## Software architecture · laptop edition 0.3.0.dev3
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -40,6 +40,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | Module | Responsibility | Main invariant |
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
+| `management.py` | Scope browser actions to a launch mission and its session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
 | `diagnostics.py` | Optional runtime checks, error guidance and event summaries | Runtime probes make no model request. Event summaries allow only fixed labels and numeric metrics. |
 | `quota.py` | Store provider retry deadlines and check admission | Respect explicit wait times across CLI sessions under the existing state lock. |
@@ -252,11 +253,15 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 | Implemented endpoint | Behavior |
 |---|---|
+| `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
+| `GET /v1/management/{name}` | Inspect an authorized revision, including the full task manifest and the complete verified patch and digest when awaiting acceptance. |
+| `POST /v1/management` | Create an offline or planner-generated draft, approve and queue, reject or accept a result. |
 | `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
 | `GET /v1/missions` | Read current revisions, states, linked jobs, task graphs, model routes, limits and selected lesson counts. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
 | `POST /v1/projects/{registration}/jobs` | Queue the registration enabled at launch. Requires an Idempotency-Key header. |
-| `POST /v1/jobs/{id}/start` | Claim a waiting job for the enabled registration by exact ID. |
+| `POST /v1/jobs/{id}/start` | Claim a waiting job for the authorized registration or mission by exact ID. |
+| `POST /v1/jobs/{id}/resume` | Resume an interrupted authorized mission job under its original budget. |
 | `GET /v1/jobs` | Return newest-first summaries of direct and queued jobs. |
 | `GET /v1/jobs/{id}?after=N` | Return task states, dependencies, attempt metadata and up to 500 ordered events after sequence N. |
 | `GET /v1/resources` | Current host capacity, configured and effective worker limits, optional token threshold. |
@@ -264,11 +269,15 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | `GET /v1/jobs/{id}/patch` | Return a bounded text preview for a passed job. Reject symlinks and missing results. |
 | `POST /v1/jobs` | Enqueue the bundled demo with an Idempotency-Key header. The process remembers the last 1,024 distinct submission keys until restart. |
 | `POST /v1/work` | Launch one background queue batch with a one-job limit and live dispatch disabled. |
-| `POST /v1/jobs/{id}/cancel` or `/stop` | Cancel or stop a demo or a job under the authorized registration. |
+| `POST /v1/jobs/{id}/cancel` or `/stop` | Cancel or stop a demo or a job in the authorized project or mission scope. |
 
-All POST commands reject request bodies and query parameters. The API accepts no shell commands, filesystem paths, credentials for providers or user-selected model routes. The CLI owns provider execution. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
+POST commands reject query parameters. Only the management command accepts a body, bounded to 512 KiB of UTF-8 JSON with duplicate keys rejected. Other commands still take no input. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. They cannot provide checkout paths, editable file lists, check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
-The Angular client opens a bearer-authenticated fetch stream for the selected waiting or active job. Each frame triggers an incremental detail refresh by sequence number. The server releases SQLite transactions before streaming and closes after replaying terminal events. Two-second polling refreshes resources and summaries and recovers after a disconnect. It drops stale detail responses when selection changes. The event view uses recorded supervisor transitions. Raw agent streams, prompts, checks and environment variables stay out of the projection. Patch contents can still reveal source code. Offline export inlines the compiled application, styles and escaped demo-only data with network access disabled. The browser receives a read-only snapshot of at most 30 demos.
+The `--manage` flag is mutually exclusive with live registration control and offline export. It captures the current mission snapshot. The server keeps an in-memory authorization list for that snapshot and snapshots created through the session. A revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. Live planning sends no worker prompts, commands, notes or inherited lessons.
+
+Management writes use the same supervisor lock and decision logic as CLI operations. Unique mission names prevent successful duplicate creation. State and revision checks prevent repeated approval or a second dispatch. Approval queues a job without starting it. The existing background launcher rechecks its binding and policy before execution. Acceptance requires the passed job ID and the digest from the result view. AIDC verifies the saved patch again. A truncated or modified patch cannot be accepted in the interface. These controls belong to the session bearer token. Browser confirmation dialogs remind the operator about data sharing and cost.
+
+The Angular client opens a bearer-authenticated fetch stream for the selected waiting or active job. Each frame triggers an incremental detail refresh by sequence number. The server releases SQLite transactions before streaming and closes after replaying terminal events. Two-second polling refreshes resources and summaries and recovers after a disconnect. It drops stale detail responses when selection changes. The event view uses recorded supervisor transitions. Raw agent streams, prompts, checks and environment variables stay out of the event projection. Authorized mission inspection separately includes prompts and command arguments. Patch contents can still reveal source code. Offline export inlines the compiled application, styles and escaped demo-only data with network access disabled. The browser receives a read-only snapshot of at most 30 demos.
 
 ## Planned service extensions
 

@@ -45,6 +45,26 @@ Approval queues a job eligible for any subsequent `work --live` batch. Targeted 
 
 For a draft or a result awaiting acceptance, use `./local mission reject lab 2 "Reason for review"` to decline it. After rejection, failure, cancellation or loss of the linked job, request a new draft using `./local mission replan lab 2 --live` or import a replacement with `--from-opencode FILE` or `--from-editor FILE`. Live replanning adds the previous graph, stage status and attempt reason codes to the original planner input. Notes and rejection text stay local. Use the editor to translate your feedback into specific instructions. Each revision needs fresh approval. Resume an interrupted job with `./local resume JOB_ID --live` to keep its spent attempts.
 
+## Manage a mission in the dashboard
+
+Start with an existing trusted mission. The [quick start](README.md#start-a-mission) creates **lab** offline. Use the complete private URL printed by the launcher.
+
+```bash
+./local dashboard --manage lab
+```
+
+The **Missions** panel opens on the selected revision. Only that mission and the new missions created from it in the same server session have management controls. Other missions retain their read-only graphs. Closing the server ends its authorization. A saved draft or running job persists. Start a new session with the desired mission name to return to it.
+
+1. Choose **New mission**. Supply a unique lowercase name, title and objective. The dashboard reuses the template's clean Git commit, target files, check commands, attempt count and check isolation. It leaves out previous lessons and private notes. Use the CLI for a new checkout, target catalog, lesson selection or verification policy.
+2. Choose **Use current tasks** for local drafting. Edit the assigned specialists and worker instructions. Existing dependencies stay in place. Alternatively, **Plan with OpenCode** asks the selected planner to regroup the same targets and choose dependencies. It sends the objective, relative paths and role map and can incur separate charges. Neither option starts workers.
+3. Set concurrency, token and reported cost thresholds. A child can tighten existing limits. The interface defaults to one worker when the parent has no worker limit. Recovery can be enabled only if the parent permits it. The model menus offer the configured default and the launch mission's selected routes. Add approved options by repeating `--allow-model PROVIDER/MODEL` at launch. Each model must use the configured provider. Verify access, price and data handling before use.
+4. Save the draft, then select **Review plan**. Verify the commit, attempt count, model routes, editable files, dependencies, prompts and exact command arguments. A review of a mission with selected lessons shows their IDs. Read the text with `./local mission show NAME` before approval. To decline a plan, enter a local reason and select **Reject revision**.
+5. Check the acknowledgement and confirm **Approve and queue**. A later `work --live` batch may claim this job. To dispatch it directly, select **Start live job** in its job summary. Workers can read the checkout and receive diagnostic output. The reviewer receives the objective and diff. Only authorize content the configured models may process.
+6. Monitor **Timeline**, **Events**, **Usage** and **Patch**. A waiting job can be cancelled. Request a cooperative stop for an active job and use **Resume live job** for an interrupted one. Attempts already made count toward the original limit. A job that requires the systemd user service needs `./local resume JOB_ID --live --service`.
+7. Choose **Manage** for the selected job, then **Review result**. Inspect the complete verified diff and either accept that result or reject the revision with a reason. Deliver accepted files from the terminal with `./local deliver JOB_ID NEW_FOLDER`. No browser action applies, commits or publishes a patch.
+
+The dashboard creates a new mission when you change assignments or budgets. Use the existing plan editor and CLI replan workflow for a new revision under the same name. An external revision change invalidates management for the previous snapshot. Restart the dashboard to authorize the new one.
+
 ## Project memory and mission policies
 
 A mission note stays with its mission. A **lesson** is guidance that you choose to make reusable across missions. Use concise, non-sensitive text and keep secrets out of the command line. The following example continues the offline **lab** walkthrough.
@@ -63,7 +83,7 @@ Recall lists local revisions, outcomes, failed attempts and lessons for the same
 ./local mission show lab-next
 ```
 
-This saves an offline draft. Select up to eight distinct lessons within 8 KiB by repeating `--context`. AIDC copies the selected text into the mission snapshot. Live planning, replanning and editing for that mission can send this text to the provider. The reviewer receives the objective and diff. Selected lesson text can also appear indirectly in generated results. The dashboard shows only the count of selected lessons alongside the policy.
+This saves an offline draft. Select up to eight distinct lessons within 8 KiB by repeating `--context`. AIDC copies the selected text into the mission snapshot. Live planning, replanning and editing for that mission can send this text to the provider. The reviewer receives the objective and diff. Selected lesson text can also appear indirectly in generated results. The mission list shows the number of selected lessons. The authorized review view also lists their IDs.
 
 The [sample policy](examples/team/policy.json) keeps the default model. To choose different models, add an optional `models` object keyed by specialist name. For example, `"models": {"review": "openrouter/nvidia/nemotron-3.5-super-vl:free"}` routes reviews through that specific model when the configured provider is OpenRouter. Confirm availability and permitted data use for each selected model. AIDC checks the identifier and provider locally. It does not test availability until a live call.
 

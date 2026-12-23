@@ -199,3 +199,23 @@ All **128 Python tests passed in 87.914 seconds** with dashboard dependencies. R
 | Live OpenCode smoke | `./local smoke --live` job `20261223-110704-8c514daf` passed on its first attempt in 9.84 seconds of worker and verification time. OpenCode reported 14,322 input and 285 output tokens across three steps, with zero reported cost. The single-file patch implemented `return a + b`. A separate clean clone passed patch application, the named test and 10,201 integer pairs. |
 
 The only live inference for this milestone used the public arithmetic smoke example and existing provider configuration. Distinct model routes and crash recovery were exercised with local stand-ins. Reported costs are advisory. Tests do not establish hard billing limits, recovery of remote requests after a disconnect or behavior across an actual reboot.
+
+## Development build 0.3.0.dev3 · December 23, 2026
+
+All **134 Python tests passed in 94.573 seconds**. The Angular build and three Chromium suites passed. Runtime diagnostics and discovery of all ten OpenCode profiles also passed.
+
+| Check | Evidence |
+|---|---|
+| Management permissions | HTTP tests rejected other missions, cross-origin requests, duplicate fields, oversized commands, altered checkout state, stale snapshots, unapproved models, increased budgets and attempts to supply executable checks or source paths. An ordinary dashboard session had no mission controls. |
+| Browser workflow | Chromium created an offline draft, reassigned a worker, chose a reviewer model and set limits. Dismissing approval left the queue empty. Confirming approval queued one job. The browser started the job, inspected usage and the complete diff, and accepted the result. A second draft used the planner adapter and was rejected. The form and patch review fit a 390-pixel viewport. |
+| Execution and recovery | An actual background supervisor ran a temporary OpenCode stand-in in a disposable arithmetic checkout. One API test stopped a running worker, denied stop and resume from a different session and completed the same job on its second attempt. Acceptance checks rejected another job ID, a stale digest and an altered patch. |
+| Existing state | Local inspection of `centroid-lab` returned a six-task draft. The three-task `arithmetic-v1` mission still had a verified patch awaiting acceptance. Both retained the pinned checkout and worker settings. |
+
+This milestone used local stand-ins for planner, worker and reviewer calls. No new external inference was requested. The management tests establish local control flow and authorization behavior. They do not measure model quality or provider availability.
+
+```bash
+./local doctor --runtime
+./local agents --check
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm test && npm run test:connected && npm run test:management)
+```
