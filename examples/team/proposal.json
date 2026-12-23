@@ -1,0 +1,39 @@
+[
+  {
+    "id": "data",
+    "files": [
+      "train.csv"
+    ],
+    "depends_on": [],
+    "prompt": "Create a UTF-8 CSV with header value,label and these four rows in order. 0,low then 2,low then 8,high then 10,high. No other rows."
+  },
+  {
+    "id": "model",
+    "files": [
+      "classifier.py"
+    ],
+    "depends_on": [],
+    "prompt": "Implement predict(rows, x) for a list of (numeric value, string label) training pairs. Compute the mean for each label and return the label whose mean is nearest to x. Resolve ties by lexical label order. Raise ValueError on empty input. Python standard library only."
+  },
+  {
+    "id": "metrics",
+    "files": [
+      "metrics.json"
+    ],
+    "depends_on": [
+      "data",
+      "model"
+    ],
+    "prompt": "Using the verified training data and predict function, evaluate holdout pairs (1,low), (3,low), (7,high), (9,high). Write a JSON object with integer fields correct and count only. Derive counts from the predictions."
+  },
+  {
+    "id": "card",
+    "files": [
+      "model-card.md"
+    ],
+    "depends_on": [
+      "metrics"
+    ],
+    "prompt": "Write a short Markdown model card with a level one heading. Explain the nearest centroid classifier, synthetic training and holdout sets, verified correct/count as a fraction such as 4/4 and a Limitations section. Do not extrapolate to real data."
+  }
+]

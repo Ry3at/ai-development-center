@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from aidc import files, compose, config, planner, projects, workspace
+from aidc import files, compose, config, missions, planner, projects, workspace
 from aidc.demo import EXAMPLES
 from aidc.engine import Supervisor
 from aidc.spec import validate
@@ -84,11 +84,14 @@ class Team(unittest.TestCase):
         brief["roles"]["train.csv"] = "review"
         self.assertRaises(config.Problem, planner.prompt, brief)
 
-    def execute(self, verdict="approve"):
+    def fixture(self, verdict="approve"):
         exe = self.root / "fake"
         exe.write_text("""#!/usr/bin/env python3
 import sys, json
 from pathlib import Path
+if '--help' in sys.argv:
+    print('--model --standalone --format --agent')
+    sys.exit(0)
 role = sys.argv[-2]
 profile = Path.cwd().parent / '.opencode' / 'agents' / (role+'.md')
 assert profile.is_file()
@@ -119,12 +122,36 @@ else:
 print(json.dumps(dict(type='step_finish')))
 """ % verdict)
         exe.chmod(0o700)
+        return exe
+
+    def execute(self, verdict="approve"):
+        exe = self.fixture(verdict)
         meta = dict(mode="run", source=str(self.repo), base=workspace.revision(self.repo),
                     spec=self.spec, model="test/local", attempts=2)
         run = Run.create(self.home, meta, quiet=True)
         self.addCleanup(run.close)
         asyncio.run(Supervisor(run, self.cfg, str(exe)).execute())
         return run
+
+    def test_experiment_mission(self):
+        from aidc.__main__ import main
+        self.cfg.update(opencode=str(self.fixture()), model="test/local")
+        (self.home / "config.json").write_text(json.dumps(self.cfg))
+        def cli(*args):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--home", str(self.home), *map(str, args)]), 0)
+
+        cli("mission", "create", "lab", self.repo, TEAM / "brief.json", "--from-opencode", TEAM / "proposal.json")
+        cli("mission", "approve", "lab", "1", "--live")
+        job = missions.catalog(self.home)[0]["job"]
+        cli("dispatch", job, "--live")
+        self.assertEqual(missions.catalog(self.home)[0]["state"], "AWAITING_ACCEPTANCE")
+        folder = self.home / "jobs" / job
+        handoff = json.loads((folder / "card/1/handoff.json").read_text())
+        self.assertEqual([i["role"] for i in handoff["verified_inputs"]], ["data", "ai", "software"])
+        cli("mission", "accept", "lab", job)
+        cli("deliver", job, self.root / "output")
+        self.assertIn("4/4", (self.root / "output/model-card.md").read_text())
 
     def test_multi_stream_handoff(self):
         run = self.execute()

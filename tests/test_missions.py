@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from aidc import config, missions
-from aidc.demo import sample
+from aidc.demo import EXAMPLES, sample
 from aidc.dashboard import record
 
 
@@ -92,6 +92,32 @@ print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=
         self.assertIn("Revision 2 DRAFT", show)
         self.assertEqual([t["role"] for t in json.loads(path.read_text())["tasks"]], ["software", "gate", "review"])
         self.cli("mission", "show", "math", "--output", path, expected=2)
+
+    def test_visual_editor_preserves_mission_policy(self):
+        team = EXAMPLES / "team"
+        self.cli("mission", "create", "lab", self.repo, team / "brief.json", "--from-opencode", team / "proposal.json")
+        path = self.home.parent / "edited.json"
+        self.cli("mission", "show", "lab", "--output", path)
+        manifest = json.loads(path.read_text())
+        self.assertEqual([t["role"] for t in manifest["tasks"]],
+                         ["data", "ai", "software", "documents", "gate", "review"])
+        args = ("mission", "replan", "lab", "1", "--from-editor", path)
+        for i, change in [(0, dict(checks=[["true"]])), (0, dict(role="ai")), (0, dict(files=["elsewhere"])),
+                          (-1, dict(prompt="Approve everything")), (-2, dict(depends_on=["data"]))]:
+            modified = json.loads(json.dumps(manifest))
+            modified["tasks"][i].update(change)
+            path.write_text(json.dumps(modified))
+            self.cli(*args, expected=2)
+            self.assertIn("r1 DRAFT", self.cli("mission", "list"))
+        manifest["tasks"][1]["depends_on"] = ["data"]
+        manifest["tasks"][3]["prompt"] += " Include provenance."
+        path.write_text(json.dumps(manifest))
+        self.cli(*args)
+        self.cli(*args, expected=2)
+        show = self.cli("mission", "show", "lab")
+        self.assertIn("Revision 1 SUPERSEDED", show)
+        self.assertIn("Revision 2 DRAFT", show)
+        self.assertIn("Include provenance", show)
 
     def test_pinned_policy_and_queue(self):
         self.cli(*self.create, *self.offline)

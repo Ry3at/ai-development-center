@@ -32,6 +32,8 @@ def arguments(sub):
             method = op.add_mutually_exclusive_group(required=True)
             method.add_argument("--live", action="store_true", help="authorize one planner invocation")
             method.add_argument("--from-opencode", type=Path, help="import a proposal offline")
+            if action == "replan":
+                method.add_argument("--from-editor", type=Path, help="validate an edited mission manifest offline")
         if action == "show":
             op.add_argument("--revision", type=int)
             op.add_argument("--output", type=Path, help="write the exact manifest to a new file")
@@ -180,14 +182,7 @@ def replan_context(db, row, current):
             "Verification and review are added locally.\n" + json.dumps(history, ensure_ascii=False))
 
 
-def draft(home, db, cfg, args, brief, n, context=""):
-    planner.prompt(brief)
-    if args.live:
-        spec, folder = asyncio.run(planner.generate(home, cfg, brief, context))
-        origin = folder.name
-    else:
-        spec = planner.imported(brief, args.from_opencode)
-        origin = "import"
+def add_review(brief, spec):
     tasks = spec["tasks"]
     require(len(tasks) <= 30, "Leave two task slots for mission verification and review")
     tasks.append(dict(id="mission-check", role="gate", files=[], depends_on=leaves(tasks),
@@ -195,6 +190,36 @@ def draft(home, db, cfg, args, brief, n, context=""):
     tasks.append(dict(id="mission-review", role="review", files=[], depends_on=["mission-check"],
                       prompt=brief["goal"], checks=brief["checks"]))
     validate(spec)
+
+
+def edited(brief, path):
+    with path.expanduser().open(encoding="utf-8") as file:
+        data = file.read(4194305)
+    require(len(data) <= 4194304, "Edited plan too large")
+    edited_plan = json.loads(data, object_pairs_hook=planner.unique_fields)
+    graph = validate(edited_plan)
+    items = [{k: t[k] for k in ("id", "prompt", "files", "depends_on")} for t in graph.values() if t["files"]]
+    spec = planner.assemble(brief, items)
+    add_review(brief, spec)
+    require(edited_plan["title"] == spec["title"] and edited_plan["checks"] == spec["checks"]
+            and graph == validate(spec),
+            "Preserve the mission title, targets, checks, assigned roles and final verification stages")
+    return spec
+
+
+def draft(home, db, cfg, args, brief, n, context=""):
+    planner.prompt(brief)
+    if args.live:
+        spec, folder = asyncio.run(planner.generate(home, cfg, brief, context))
+        origin = folder.name
+    elif args.from_opencode:
+        spec = planner.imported(brief, args.from_opencode)
+        origin = "import"
+    else:
+        spec = edited(brief, args.from_editor)
+        origin = "editor"
+    if origin != "editor":
+        add_review(brief, spec)
     db.execute("INSERT INTO plans(name,n,spec,origin) VALUES(?,?,?,?)", (args.name, n, json.dumps(spec), origin))
     remember(db, args.name, n, "DRAFT", origin)
     print("Draft", args.name, "revision", n, "· inspect with ./local mission show", args.name)
@@ -301,7 +326,12 @@ def cli(home, cfg, args):
             db.execute("UPDATE plans SET decision='ACCEPTED' WHERE name=? AND n=?", (args.name, n))
             remember(db, args.name, n, "ACCEPTED", args.job)
         elif action == "replan":
-            require(current in {"FAILED", "CANCELLED", "REJECTED", "MISSING"}, "Finish or reject the current revision first")
+            if current == "DRAFT" and args.from_editor:
+                db.execute("UPDATE plans SET decision='SUPERSEDED' WHERE name=? AND n=?", (args.name, n))
+                remember(db, args.name, n, "SUPERSEDED")
+            else:
+                require(current in {"FAILED", "CANCELLED", "REJECTED", "MISSING"},
+                        "Finish or reject the current revision first")
             check_policy(snapshot(db, row), cfg)
             brief = json.loads(db.execute("SELECT brief FROM missions WHERE name=?", (args.name,)).fetchone()[0])
             draft(home, db, cfg, args, brief, n+1, replan_context(db, row, current))
