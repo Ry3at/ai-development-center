@@ -62,3 +62,11 @@ The original 83 tests passed before development. The public OpenCode smoke run, 
 The planner turns an explicit goal and allowed targets into a draft using local checks. The browser edits local manifests and the CLI retains registration authority. Authenticated event streaming supplements polling. OpenCode step usage is recorded per worker attempt and planner invocation. Resource admission responds to changing host capacity, disk pressure and an optional per-job input and output token threshold. The default profile and OpenCode settings remain unchanged.
 
 Next work includes durable review history, isolation for coding workers, retention, recovery after host sleep and provider quota testing over longer runs. See [verification](VERIFICATION.md) for observed limits.
+
+## OpenCode specialist workflows · 0.2.0.dev8
+
+The [team guide](TEAMS.md) covers the new coordination layer. AIDC composes independently reviewed streams into a single graph for a single clean repository. Explicit task roles select OpenCode primary profiles, while local gates verify each stream before dependent work begins. Optional independent review can veto publication. Existing manifests retain their original worker. The visual editor, usage summary, run status, and new HTML reports identify assignments.
+
+The interactive launcher includes planning and review commands. Interactive plans can return to AIDC through local validation. AIDC can also create a clean workspace from selected files, deliver verified output files, and render simple documents locally. Global OpenCode agents, commands and credentials remain outside the project.
+
+The public software, documentation and review workflow passed live after a Markdown formatting check was added. The synthetic AI example exercised the full scheduler with local stand-ins. It remains a small reproducibility example. Coding-worker OS isolation, extended load testing and retained-state cleanup remain open.

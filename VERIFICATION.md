@@ -148,3 +148,27 @@ Only public arithmetic data was used for these provider exercises. All calls use
 | Managed offline demo `20261222-201004-b03f64aa` | In separate verification state, the host systemd user manager launched a transient unit. The supervisor confirmed cgroup ceilings and required Bubblewrap verification. The job passed in five attempts including both expected retries. |
 
 Both three-task patches changed only the three helper modules. Each passed Git's applicability check against `4bcd501412d2`, all three named arithmetic tests after replay in a disposable clone and 9,261 independent total-function comparisons. Neither changed its original checkout. OpenCode reported zero cost for all metered steps. This does not establish account billing, rate limit behavior under sustained load or a hard token cap. The planner and coding workers retain the OS user's normal access. Bubblewrap covered the verification commands in the managed demo.
+
+## Development build 0.2.0.dev8 · December 23, 2026
+
+All **110 Python tests passed in 60.876 seconds** with dashboard dependencies, LibreOffice Writer and Poppler installed. The strict Angular build and offline and connected Chromium tests passed. Browser coverage includes role-aware manifest import, switching review to a local gate, reassigning a document task and exporting the expected role IDs.
+
+| Check | Observation |
+|---|---|
+| OpenCode profiles | The bundled CLI confirmed ten primary profiles and their deny rules in a disposable home. The interactive launcher opened OpenCode 2.6.4 in a fresh Git workspace. Typing the command prefix displayed both AIDC slash commands. This terminal check submitted no prompt. |
+| Native planning | The tool-disabled planner returned three public arithmetic tasks in one metered step. Both independent workers precede the dependent total task. Offline reimport reproduced the role assignments and checks without another model call. |
+| First specialist workflow | A terminated command session left an unfinished attempt. The lock was free and explicit resume of job `20261222-202220-b6c87806` preserved the spent attempt. The run passed its initial checks. Inspection found a missing closing Markdown fence that the reviewer had accepted. The example now checks fence balance and the literal import. |
+| Strengthened live run | Job `20261222-202441-78290dce` passed on the first attempt for software, documents and review. Elapsed attempt times were 10.20, 15.18 and 18.97 seconds. OpenCode reported 31,343 input tokens, 850 output tokens and zero cost across eight metered steps. Changes were confined to `add.py` and `USAGE.md`. A separate replay passed the named unit test, the stricter document check and 10,201 integer addition cases. |
+| Document delivery | The verified guide rendered locally to DOCX and PDF. Both came back through intake with the expected import, example and result. The PDF was inspected visually. A second delivery from another clean checkout at the pinned revision reproduced the original two files byte for byte. |
+| Synthetic AI example | Local stand-ins ran the data, AI, software, document and review profiles with two real local gates. Python checks verified CSV data, predictions, holdout counts and the model card. Failure tests established that a broken gate blocks the next stream and a rejection prevents publication. No live model was used for this example. |
+
+The live tests used only public arithmetic inputs through the existing OpenCode connection. The real planner, software, document and review profiles were exercised with the provider. The remaining profiles were checked for discovery and configuration. No repository was published or global OpenCode profile edited. The tests do not establish safe execution of untrusted plugins, perfect model review, document layout preservation or long-running throughput.
+
+Reproduce the local checks from the checkout root.
+
+```bash
+./local doctor --runtime
+./local agents --check
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm test && npm run test:connected)
+```

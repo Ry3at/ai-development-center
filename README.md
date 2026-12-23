@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev7
+# AI Development Center · 0.2.0.dev8
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -20,6 +20,20 @@ You need Python 3.11 or newer with SQLite and a modern Git (2.31 or newer recomm
 The start.sh script creates a private profile if absent, runs a local demonstration and checks the OpenCode command via its help output. It does not install software, change your OpenCode configuration, access a model or require a key. Run `python3 -m aidc demo` alone to skip the OpenCode probe.
 
 **Expected outcome.** The addition worker prints a fake tool call. The multiplication worker writes an incorrect function and claims success. Both are retried automatically. The dependent task starts after both fixes pass their tests. You should see `JOB PASSED`, three tasks and five attempts. A single worker is normal on a smaller laptop. [This example report](examples/sample-report.html) shows an offline run under a simulated two-slot resource policy. Open the HTML file locally to see its timeline.
+
+## Coordinate OpenCode specialists
+
+The [team guide](TEAMS.md) walks through an AI experiment, its documentation, local checks and independent review. The examples below check the installed agent profiles and prepare a draft without calling a model.
+
+```bash
+./local agents --check
+./local compose examples/team/workflow.json --output .aidc/team-draft.json
+./local dashboard
+```
+
+Open **Plan editor → Open manifest** and select the draft. Assign roles and review the checks before registering the project. Each workstream has a local integration gate. Downstream work receives only verified prerequisites. The optional final reviewer can veto publication.
+
+Run `./local opencode` for an interactive OpenCode workspace with `/aidc-plan` and `/aidc-review`. Check the interactive model and permissions before submitting anything. The launcher leaves registered repositories and global configuration untouched. Use `./local plan BRIEF --from-opencode REPLY --output MANIFEST` to validate an interactive JSON proposal offline. See [TEAMS.md](TEAMS.md) for role definitions, file intake, verified delivery, and local DOCX and PDF conversion.
 
 ## Open the dashboard
 
@@ -71,9 +85,9 @@ The planner is optional. Start with the [public brief](examples/brief.json) afte
 ./local dashboard
 ```
 
-A brief supplies a title, a goal, a map of 1–32 target filenames to trusted check commands, and final integration checks. AIDC prompts OpenCode with the goal and target names in an empty temporary directory. Review both for sensitive material first. OpenCode uses the existing profile, plugins and permissions. This directory provides no OS sandbox. The command uses the configured model and makes one planner invocation, which can involve multiple provider requests.
+A brief supplies a title, a goal, a map of 1–32 target filenames to trusted check commands, and final integration checks. AIDC prompts OpenCode with the goal, target names and optional per-target roles in an empty temporary directory. Review both for sensitive material first. OpenCode uses the existing profile, plugins and permissions. This directory provides no OS sandbox. The command uses the configured model and makes one planner invocation, which can involve multiple provider requests.
 
-The planner chooses task boundaries, prompts and dependencies. AIDC requires coverage of every target exactly once, rejects unknown paths, extra fields and cycles, and attaches the supplied checks locally. A rejected proposal never starts a coding worker. Successful drafts are stored in the state directory under `plans/ID/manifest.json`. The optional output path must be new. Planner telemetry is stored beside the draft in `usage.json`.
+The planner chooses task boundaries, prompts and dependencies. Briefs may pin each target to an editing role using a `roles` map. AIDC requires coverage of every target exactly once, rejects unknown paths, extra fields and cycles, and attaches the supplied checks locally. A rejected proposal never starts a coding worker. Successful drafts are stored in the state directory under `plans/ID/manifest.json`. The optional output path must be new. Planner telemetry is stored beside the draft in `usage.json`.
 
 Choose **Plan editor → Open manifest** in the connected dashboard. Open the saved file or [examples/job.json](examples/job.json). To build from scratch, fill in the initial task and use **Add task**. Select graph nodes to edit their prompts, targets, checks and prerequisite buttons. Renaming a task updates its links. Disabled prerequisite buttons prevent cycles. Changes stay in the tab. Download before reloading. The editor accepts local files up to 4 MiB and never submits them to the API.
 
@@ -101,7 +115,7 @@ python3 -m aidc run ~/projects/my-app ~/jobs/my-job.json --live
 ```
 
 - A manifest contains `title`, `tasks` and a final `checks` array. Every task has `id`, `depends_on`, `prompt`, `files` and `checks`. All fields are required. The scheduler sorts dependencies.
-- Use lowercase IDs starting with a letter, up to 40 characters. Digits, hyphens and underscores are allowed after the first letter. Each task must produce a nonempty change within its exact list of repository-relative files. Give each file one owner. Paths are literal, without glob expansion.
+- Use lowercase IDs starting with a letter, up to 40 characters. Digits, hyphens and underscores are allowed after the first letter. Each editing task must produce a nonempty change within its exact list of repository-relative files. Optional review and gate tasks have prerequisites and no editable files. Give each file one owner. Paths are literal, without glob expansion.
 - A task sees its verified ancestors and the base commit. Make shared contracts prerequisites of their consumers. Write tests in advance and keep them outside the editable file lists.
 - Each check is an array of executable and arguments, such as `["python3","-m","unittest","discover","-v"]`. Checks run in sequence from the fresh project root. Provide real checks that fail on missing functionality. Python's unittest discovery can report success when zero tests are found. Prefer named tests for task checks.
 - No dependencies are installed. For a trusted Python project, activate its prebuilt virtual environment first or name its absolute Python executable in the checks. Ignored files, local virtual environments, node_modules, LFS data and submodule checkouts are absent from this snapshot. Use small projects without these dependencies for the first trial.

@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev7
+## Software architecture · laptop edition 0.2.0.dev8
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -49,6 +49,9 @@ Rebuild all patches from the pinned base ──► integration checks
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
 | `store.py` | Per-job SQLite transactions, state lock and atomic file replacement | Starting an attempt consumes its budget before the worker starts. |
+| `agents.py` | Native OpenCode profiles, interactive launcher and command export | No profile changes in the registered source or global settings. |
+| `compose.py` | Combine workflow dependencies and approved manifests | Workstreams share a base and downstream roots wait for all required integration gates. |
+| `files.py` | Selected-file intake, verified delivery and text conversion | Local operations use new output paths and never dispatch a model. |
 | `planner.py` | Produce an optional draft from a goal and target catalog | No model-supplied check commands or automatic worker launch. |
 | `usage.py` | Validate numeric step metrics and summarize retained records | Missing invocation telemetry remains distinguishable from measured zero. |
 | `engine.py` | Task scheduling, retry policy and verification | Only a verified task can release a dependency. |
@@ -61,19 +64,29 @@ Rebuild all patches from the pinned base ──► integration checks
 
 ### Planning and review
 
-`plan BRIEF --live` takes the execution lock, checks admission and starts OpenCode's plan agent with a fresh temporary working directory. Its input contains only planning instructions, a user-supplied goal and an allowlist of target names. The local brief maps those targets to executable checks. The supervisor accepts at most 65,536 characters of assistant output, rejects reported tool use and validates a JSON task array. These checks occur after execution. They do not restrict access by OpenCode itself. One proposal may group files, subject to normal task and check limits. AIDC requires complete disjoint ownership and assigns checks from the brief before applying ordinary graph validation.
+`plan BRIEF --live` takes the execution lock, checks admission and starts OpenCode's plan agent with a fresh temporary working directory. Its input contains planning instructions, a user-supplied goal, an allowlist of target names and optional role assignments. A role map selects the tool-disabled aidc-planner profile. Files assigned different roles cannot be grouped together. The local brief maps those targets to executable checks. The supervisor accepts at most 65,536 characters of assistant output, rejects reported tool use and validates a JSON task array. These checks occur after execution. They do not restrict access by OpenCode itself. One proposal may group files, subject to normal task and check limits. AIDC requires complete disjoint ownership and assigns checks from the brief before applying ordinary graph validation.
 
 The proposal is a private manifest, independent of the project registry. The Angular editor loads a local JSON file into tab memory and exports a new file via a browser download. Its graph and validation run locally. Neither the planner nor the browser can change an approved registration. The user reviews prompts, files and command arrays, then explicitly registers or submits a manifest. This review boundary separates plan generation from the existing deterministic worker scheduler.
+
+### Coordination across workstreams
+
+The [team workflow](TEAMS.md) compiles to an ordinary job before approval. AIDC prefixes task IDs with the stream ID. Each root inherits the upstream integration gate IDs. Each gate depends on every leaf of its stream, preserving the original per-stream checks. A final review, if requested, depends on the remaining leaves. The same validator checks the complete graph for cycles, unknown dependencies, target conflicts and size. This keeps one SQLite history, one scheduler and one integration patch per project revision.
+
+For a supervised specialist job, AIDC generates selected OpenCode primary profiles under the disposable scratch parent, outside the Git worktrees. It invokes a fresh process for each assignment. Roles are pinned in the manifest. The installed AIDC code supplies profile definitions and the configured model remains authoritative. Editing specialists have additional deny rules for shell, web search, fetch, question, external directories and subagents. The reviewer works in an empty directory with all tools denied. The prompt contains the prerequisite patches, up to 64 KiB of UTF-8 text. An unsupported diff or rejection stops that review. Malformed replies may retry within budget. A valid approval still needs the task checks to pass. Local gates run only checks. Both kinds store the task outcome without a patch, and downstream trees include only their editing ancestors.
+
+Interactive sessions run in fresh retained Git roots under private state. AIDC supplies OpenCode agent files and two slash commands. The user controls provider calls in those sessions. Imported planner output passes the same schema and target checks as supervised planner output. An interactive review cannot set a job state.
+
+Intake snapshots only selected text files or extracted document text. Delivery reconstructs a passed job in a separate clean tree at the recorded SHA and compares its combined patch with the published result. Only changed regular files inside the declared targets are copied. The renderer escapes text into a constrained HTML document for headless LibreOffice conversion. Office and PDF utilities run as the local user and should receive trusted inputs only.
 
 ### Job manifest
 
 The caller supplies a JSON object with `title`, `tasks` and `checks`. Each task has a stable `id`, a standalone `prompt`, a `depends_on` array, an exact `files` list and one or more `checks`. The top-level checks assess the integrated result. The manifest is trusted executable input. AIDC invokes checks directly with argument vectors. A program named in a check can do anything permitted to that user.
 
-Jobs contain 1–32 tasks, each with 1–64 paths and 1–12 checks. IDs are unique. Each target has a single owner, even across dependent tasks. A file cannot also be another target's parent directory. This sidesteps automated conflict resolution. Split features along file boundaries or assign all edits of a shared file to one task. Read-only research and no-change successes need a future result contract.
+Jobs contain 1–32 tasks with an optional role and 1–12 checks per task. Editing tasks own 1–64 paths. Gate and review tasks have an empty file list and at least one prerequisite. IDs are unique. Each target has a single owner, even across dependent tasks. A file cannot also be another target's parent directory. This sidesteps automated conflict resolution. Split features along file boundaries or assign all edits of a shared file to one task. Unrestricted no-change successes remain unsupported.
 
 ### Worker contract
 
-Each live invocation is equivalent to the following command, with the model and prompt passed as separate arguments.
+A default editing invocation uses the following command. An explicit editing role selects its corresponding aidc-prefixed primary agent in place of build.
 
 ```bash
 opencode run --standalone --format json --model "$MODEL" --agent build "$PROMPT"
@@ -106,7 +119,7 @@ One SQLite database lives under `jobs/<job-id>/run.db`. Job IDs have a UTC times
 | events | increasing sequence | Timestamp, optional task ID, state and brief reason |
 | control | optional single row | Cooperative stop request for the active supervisor |
 
-State transitions and the accompanying event use the same SQLite transaction. A successful task stores its patch in that transaction. The filesystem stores check summaries and candidate diffs for inspection. Downstream workers consume the verified database copy. A combined patch is written by temporary file and rename after integration checks. A crash between publication and the last database update may leave an artifact with a nonterminal job state. Treat only a `PASSED` job as publishable.
+State transitions and the accompanying event use the same SQLite transaction. A successful editing task stores its patch in that transaction. The filesystem stores check summaries and candidate diffs for inspection. Downstream workers consume the verified database copy. A combined patch is written by temporary file and rename after integration checks. A crash between publication and the last database update may leave an artifact with a nonterminal job state. Treat only a `PASSED` job as publishable.
 
 ```text
 Job      PENDING → RUNNING → VERIFYING → PASSED
@@ -221,6 +234,7 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 | Implemented endpoint | Behavior |
 |---|---|
+| `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
 | `POST /v1/projects/{registration}/jobs` | Queue the registration enabled at launch. Requires an Idempotency-Key header. |
 | `POST /v1/jobs/{id}/start` | Claim a waiting job for the enabled registration by exact ID. |
@@ -264,7 +278,7 @@ The following items extend the local API and CLI.
 
 1. **Local execution, delivered in this package.** Verify offline failure recovery, a two-slot dependency graph and patch replay. The live OpenCode smoke and parallel arithmetic jobs passed on the target laptop.
 2. **Reliability on the actual laptop.** The bundled CLI passes the help probe. Detached jobs and manual crash reconciliation work offline. Live CLI events and managed isolated demo checks passed. Evaluate retention and proactive quota management. Explicit retry deadlines are already enforced. Test suspend, abrupt termination and loss of connectivity.
-3. **Parallel development hardening.** Verify Bubblewrap on a namespace-capable host. Add per-worker toolchain environments and container boundaries for the coding agents. Two real agents ran concurrently on public code. Extend conflict and failure testing.
+3. **Parallel development hardening.** The managed demo passed with Bubblewrap verification. Add per-worker toolchain environments and container boundaries for the coding agents. Two real agents ran concurrently on public code. Extend conflict and failure testing.
 4. **Local dashboard.** The optional versioned API and Angular client support demo control, event streaming, local draft editing and patch inspection. Registered plans support scoped dispatch. Browser tests exercise loopback access and offline export.
 5. **GitLab and notifications.** Create draft merge requests after explicit approval and relay CI outcomes. Verify duplicate delivery protection and least-privilege tokens.
 6. **Long-run validation.** Exercise overnight jobs, crash recovery, disk pressure, cost limits and backup restoration. Measure progress, time-to-recovery and intervention frequency before raising concurrency.
