@@ -60,6 +60,7 @@ class Supervisor:
         if bool(self.meta.get("isolate_checks")) != bool(sandbox):
             raise Problem("Verification isolation does not match the saved job")
         self.sandbox = sandbox
+        self.isolated = bool(executable and (cfg.get("isolate_workers") or run.isolated_workers()))
         self.worker_fds = ()
         self.cfg = cfg
         self.executable = executable
@@ -78,8 +79,12 @@ class Supervisor:
         return [self.run.patch(k) for k in keys if self.tasks[k].get("role") not in {"gate", "review"}]
 
     async def invoke(self, key, n, folder, path, cmd, capture=None):
+        if self.isolated:
+            profiles = self.repo.parent / ".opencode/agents"
+            cmd = isolation.worker_command(path, cmd, profiles=profiles if profiles.is_dir() else None)
         outcome = await execute(cmd, path, self.cfg["task_seconds"], idle=self.cfg["idle_seconds"],
-                                agent=True, live=self.executable is not None, capture=capture, pass_fds=self.worker_fds,
+                                agent=True, live=bool(self.executable and not self.isolated), capture=capture,
+                                pass_fds=self.worker_fds,
                                 progress=lambda count, quiet, usage: self.run.progress(key, n, count, quiet, usage))
         if self.executable and outcome.reason == "RATE_LIMIT" and outcome.retry_at:
             quota.remember(self.run.path.parent.parent, self.meta["model"], outcome.retry_at)
@@ -257,6 +262,8 @@ class Supervisor:
             self.run.interrupt()
         # A crash after a fatal task transition must not reopen admission for unrelated work.
         self.stop = any(reason in FATAL for reason, in self.run.db.execute("SELECT reason FROM attempts"))
+        if self.isolated:
+            self.run.pin_worker_isolation()
         self.run.job("RUNNING", f"workers {self.workers}, attempts per task {self.limit}")
         try:
             with tempfile.TemporaryDirectory(prefix="scratch-", dir=self.run.path) as tmp:

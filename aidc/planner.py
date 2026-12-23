@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import agents, quota, usage as meters
+from . import agents, isolation, quota, usage as meters
 from .config import Problem, live_executable, resources
 from .process import Capture, execute
 from .spec import require, validate
@@ -130,6 +130,9 @@ async def generate(home, cfg, brief, context=""):
     model = cfg["model"]
     meters.admit(home, cfg)
     quota.admit(home, model)
+    isolated = cfg.get("isolate_workers", False)
+    if isolated:
+        isolation.probe_worker(home)
     profile = "aidc-planner" if "roles" in brief else "plan"
     cmd = [live_executable(cfg, home), "run", "--standalone", "--format", "json",
            "--model", model, "--agent", profile, message]
@@ -153,8 +156,11 @@ async def generate(home, cfg, brief, context=""):
                 agents.install(work, ["planner"])
                 work = work / "workspace"
                 work.mkdir()
+            if isolated:
+                profiles = Path(tmp) / ".opencode/agents" if "roles" in brief else None
+                cmd = isolation.worker_command(work, cmd, profiles=profiles)
             result = await execute(cmd, work, cfg["task_seconds"], idle=cfg["idle_seconds"],
-                                   live=True, agent=True, capture=capture)
+                                   live=not isolated, agent=True, capture=capture)
     finally:
         if standalone:
             loop.remove_signal_handler(signal.SIGTERM)

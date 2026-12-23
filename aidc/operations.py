@@ -63,8 +63,11 @@ def snapshot(home, manager=None):
             jobs.append(dict(id=key, title=meta["spec"]["title"], state=state,
                              mission=meta.get("mission"), revision=meta.get("mission_revision"),
                              recovery=recovery, pick=pick, hold=hold, isolated=bool(meta.get("isolate_checks")),
+                             isolated_worker=bool(meta["mode"] != "demo" and
+                                                  (run.isolated_workers() or cfg.get("isolate_workers"))),
                              order=meta.get("queued_ns", 0)))
     jobs.sort(key=lambda j: (j["order"], j["id"]))
     for job in jobs:
         del job["order"]
-    return dict(today=today, jobs=jobs, roles=sorted(roles.values(), key=lambda r: r["role"]))
+    return dict(today=today, jobs=jobs, isolated_workers=cfg.get("isolate_workers", False),
+                roles=sorted(roles.values(), key=lambda r: r["role"]))

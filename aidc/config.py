@@ -72,8 +72,11 @@ def load_config(home, create=False):
             f.write("\n")
         print("Created", file)
     cfg = json.loads(file.read_text()) if file.exists() else default
-    if not isinstance(cfg, dict) or set(cfg) - {"service_limits", "job_token_limit", "daily_token_limit", "daily_cost_limit_usd"} != set(default):
+    optional = {"service_limits", "job_token_limit", "daily_token_limit", "daily_cost_limit_usd", "isolate_workers"}
+    if not isinstance(cfg, dict) or set(cfg) - optional != set(default):
         raise Problem(f"Expected these fields in {file} — {', '.join(default)}")
+    if type(cfg.get("isolate_workers", False)) is not bool:
+        raise Problem("isolate_workers must be a boolean")
     for key in ("job_token_limit", "daily_token_limit"):
         limit = cfg.get(key, 1)
         if type(limit) is not int or not 1 <= limit <= 10**12:

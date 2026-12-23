@@ -2,7 +2,7 @@ import {Component, computed, input, output, signal, OnInit, OnDestroy} from '@an
 
 interface QueueJob {
   id:string; title:string; state:string; mission:string|null; revision:number|null;
-  recovery:boolean; pick:string|null; hold:string; isolated:boolean;
+  recovery:boolean; pick:string|null; hold:string; isolated:boolean; isolated_worker:boolean;
 }
 interface Overview {
   today:{
@@ -12,7 +12,7 @@ interface Overview {
   };
   roles:{role:string;active:number;ready:number;waiting:number;paused:number}[];
   jobs:QueueJob[];
-  isolated_workers?:boolean;
+  isolated_workers:boolean;
 }
 
 @Component({selector:'operations-panel',templateUrl:'./operations.html'})

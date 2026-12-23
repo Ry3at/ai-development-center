@@ -57,6 +57,7 @@ def arguments(argv):
     sub.add_parser("opencode", help="open the interactive OpenCode CLI in a fresh AIDC planning workspace")
     agents = sub.add_parser("agents", help="inspect and verify AIDC OpenCode profiles")
     agents.add_argument("--check", action="store_true", help="check agent discovery without inference")
+    agents.add_argument("--isolated", action="store_true", help="check profiles in an offline Bubblewrap worker")
     agents.add_argument("--export", type=Path, help="create a fresh folder containing .opencode/agents")
     plan = sub.add_parser("plan", help="decompose a goal into a review-only task manifest")
     plan.add_argument("brief", type=Path)
@@ -208,6 +209,8 @@ def prepare(home, args, cfg, run):
             raise Problem("Add --live to run a provider job")
         usage.admit(home, cfg)
         quota.admit(home, meta["model"])
+        if cfg.get("isolate_workers") or run.isolated_workers():
+            isolation.probe_worker(home)
         exe = live_executable(cfg, home)
     sandbox = isolation.probe(home) if meta.get("isolate_checks") else None
     if "project" not in meta and revision(Path(meta["source"])) != meta["base"]:
@@ -362,6 +365,8 @@ def main(argv=None, *, worker=False):
         if args.action in {"run", "smoke"}:
             usage.admit(home, cfg)
             quota.admit(home, cfg["model"])
+            if cfg.get("isolate_workers"):
+                isolation.probe_worker(home)
         sandbox = isolation.probe(home) if args.isolate_checks else None
         meta = submission(home, args, cfg) if args.action == "run" else None
         if args.action in {"run", "smoke"}:

@@ -90,7 +90,11 @@ def cli(home, cfg, args):
         install(root, PROFILES)
         commands(root)
         print("OpenCode profiles and commands", root / ".opencode")
-    if args.check:
+    if args.check or args.isolated:
+        from . import isolation
+        isolated = args.isolated or cfg.get("isolate_workers")
+        if isolated:
+            isolation.probe_worker(home)
         exe = live_executable(cfg, home)
         with tempfile.TemporaryDirectory(dir=home) as tmp:
             root = Path(tmp)
@@ -99,7 +103,10 @@ def cli(home, cfg, args):
             child.mkdir()
             env = dict(PATH=os.environ["PATH"], HOME=tmp, NO_COLOR="1", OPENCODE_DISABLE_AUTOUPDATE="true")
             try:
-                result = subprocess.run([exe, "debug", "agents", "--standalone"], cwd=child, env=env,
+                cmd = [exe, "debug", "agents", "--standalone"]
+                if isolated:
+                    cmd = isolation.worker_command(child, cmd, profiles=root / ".opencode/agents", offline=True)
+                result = subprocess.run(cmd, cwd=child, env=env,
                                         stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
                 found = {row["id"]: row for row in json.loads(result.stdout)}
                 for role in PROFILES:
@@ -112,5 +119,6 @@ def cli(home, cfg, args):
                         raise Problem("Unexpected OpenCode agent profile for " + role)
             except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
                 raise Problem("OpenCode could not confirm the AIDC profiles") from exc
-        print(len(PROFILES), "OpenCode profiles verified in a disposable home. No inference requested.")
+        where = "offline Bubblewrap" if isolated else "a disposable home"
+        print(len(PROFILES), "OpenCode profiles verified in " + where + ". No inference requested.")
     return 0

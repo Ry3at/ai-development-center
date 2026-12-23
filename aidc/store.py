@@ -184,6 +184,15 @@ class Run:
             self.event(key, "RUNNING", f"attempt {n}" + (" · " + role if role else ""))
         return n
 
+    def isolated_workers(self):
+        return bool(self.db.execute("SELECT 1 FROM events WHERE task IS NULL AND state='WORKER_ISOLATION' "
+                                    "LIMIT 1").fetchone())
+
+    def pin_worker_isolation(self):
+        if not self.isolated_workers():
+            with self.db:
+                self.event(None, "WORKER_ISOLATION", "Bubblewrap required for this job and all resumes")
+
     def assignments(self):
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assignments'").fetchone():
             return {}
