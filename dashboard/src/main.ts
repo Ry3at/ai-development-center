@@ -1,3 +1,4 @@
+import {MissionManager, Policy, Scope, Change} from './management';
 import {PlanEditor} from './editor';
 import {Component, signal, computed, OnDestroy} from '@angular/core';
 import {TaskGraph, Task} from './graph';
@@ -13,9 +14,6 @@ interface Usage {
 }
 interface Resources {
   configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
-}
-interface Policy {
-  models?:Record<string,string>; workers?:number; token_limit?:number; cost_limit_usd?:number; recover_abandoned?:boolean;
 }
 interface Attempt { model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
@@ -34,7 +32,7 @@ interface Mission {
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
-@Component({imports:[TaskGraph,PlanEditor],selector:'aidc-app', templateUrl:'./main.html'})
+@Component({imports:[TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
 class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
@@ -42,6 +40,8 @@ class Panel implements OnDestroy {
   resources = signal<Resources|null>(null);
   streaming = signal(false);
   private stream?:AbortController;
+  scope = signal<Scope|null>(null);
+  manageApi = (path:string,body?:object)=>this.api(path,!!body,'',body);
   missions = signal<Mission[]>([]);
   showMissions = signal(false);
   missionName = signal('');
@@ -53,7 +53,9 @@ class Panel implements OnDestroy {
   roles = signal<Record<string,string>>({});
   planId = signal('');
   plan = computed(()=>this.plans().find(p=>p.id===this.planId())||this.plans().find(p=>p.enabled)||this.plans()[0]);
-  canControl = computed(()=>this.plans().some(p=>p.enabled && p.id===this.detail()?.registration));
+  managedJob = computed(()=>this.missions().find(m=>m.job===this.detail()?.id &&
+    this.scope()?.members[m.name]===m.revision));
+  canControl = computed(()=>!!this.managedJob()||this.plans().some(p=>p.enabled && p.id===this.detail()?.registration));
   selected = signal('');
   detail = signal<Detail|null>(null);
   query = signal('');
@@ -93,6 +95,10 @@ class Panel implements OnDestroy {
       history.replaceState(null,'',location.pathname);
       if(!this.token){this.error.set('Open the private URL printed by ./local dashboard.');return;}
       void this.api<Record<string,string>>('agents').then(r=>this.roles.set(r)).catch(e=>this.error.set(String(e)));
+      void this.api<Scope|null>('management').then(scope=>{
+        this.scope.set(scope);
+        if(scope){this.missionName.set(scope.root);this.showMissions.set(true);}
+      }).catch(e=>this.error.set(String(e)));
       void this.refresh();
       this.timer=window.setInterval(()=>void this.refresh(),2000);
     }
@@ -122,10 +128,12 @@ class Panel implements OnDestroy {
       if(this.stream===stream){this.stream=undefined;this.streaming.set(false);}
     }
   }
-  async api<T>(path:string, post=false, key=''):Promise<T> {
+  async api<T>(path:string, post=false, key='', body?:object):Promise<T> {
     const headers:Record<string,string>={Authorization:'Bearer '+this.token};
     if(key) headers['Idempotency-Key']=key;
-    const r=await fetch('/v1/'+path,{method:post?'POST':'GET',headers,cache:'no-store',signal:AbortSignal.timeout(35000)});
+    if(body)headers['Content-Type']='application/json';
+    const r=await fetch('/v1/'+path,{method:post?'POST':'GET',headers,cache:'no-store',
+      body:body?JSON.stringify(body):undefined,signal:body?undefined:AbortSignal.timeout(35000)});
     if(!r.ok) {
       if(r.status===401) throw Error('Open the private URL from the current dashboard session.');
       throw Error((await r.json().catch(()=>({}))).detail || 'Request failed ('+r.status+')');
@@ -170,6 +178,20 @@ class Panel implements OnDestroy {
       if(this.tab()==='Patch' && !this.patch()) await this.open('Patch');
     } catch(e){this.error.set(String(e));}
   }
+  async managed(change:Change){
+    this.error.set('');
+    try{
+      this.scope.set(await this.api<Scope>('management'));
+      this.missionName.set(change.name);
+      await this.refresh();
+      if(change.action==='approve'&&change.job)this.openMissionJob(change.job);
+    }catch(e){this.error.set(String(e));}
+  }
+  showManaged(name:string){
+    this.missionName.set(name);
+    this.showMissions.set(true);
+    window.scrollTo({top:0});
+  }
   openMissionJob(id:string){
     this.showMissions.set(false);
     this.filter.set('All');
@@ -195,8 +217,10 @@ class Panel implements OnDestroy {
     if(queuePlan) {
       const plan=this.plan();
       if(!plan?.enabled || !confirm('Queue '+plan.name+' at '+plan.base.slice(0,12)+' for '+plan.model+'? A live batch can dispatch this job.')) return;
-    } else if(path.endsWith('/start')) {
-      if(!d || !this.canControl() || !confirm('Start live job '+d.id+' at '+d.base.slice(0,12)+'? '+d.model+' may receive project content and incur charges. Up to '+d.budget+' attempts per task.'))return;
+    } else if(path.endsWith('/start')||path.endsWith('/resume')) {
+      if(!d || !this.canControl() || !confirm((path.endsWith('/resume')?'Resume':'Start')+' live job '+d.id+' at '+d.base.slice(0,12)+
+          '? '+[...new Set([d.model,...Object.values(d.policy?.models||{})])].join(', ')+
+          ' may receive project content and incur charges. Up to '+d.budget+' attempts per task.'))return;
     } else if(path.includes('/') && !confirm('Confirm '+path.split('/').pop()+' for '+this.selected()+'?'))return;
     this.busy.set(true); this.error.set('');
     try {

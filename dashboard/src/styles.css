@@ -161,3 +161,25 @@ progress{display:block;width:100%;accent-color:var(--green);margin:8px 0 18px}
 .policy .facts>span{min-width:0}
 .policy progress{margin-bottom:4px}
 .policy p{margin-top:8px}
+.management{border-top:1px solid var(--edge);margin-top:16px;padding-top:16px}
+.management .between,.management .actions{flex-wrap:wrap}
+.scope{color:var(--green);font-size:13px}
+.management h2,.management h3,.management .facts,.management .alert,.management p{margin-top:12px}
+.management h3{margin-top:20px}
+.management .compose{border:0;min-width:0;padding:0;margin:0}
+.manager-grid,.assignment,.model-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+.assignment-list,.review-stage{border-bottom:1px solid var(--edge)}
+.assignment,.review-stage{padding:10px 0 15px}
+.assignment{border-top:1px solid var(--edge)}
+.management .editor select{display:block;width:100%;max-width:none;padding:9px;margin-top:5px;font-weight:400}
+.management .tick,.management .editor .tick{display:flex;align-items:center;gap:8px;margin:18px 0;color:#253f53;font-size:13px}
+.management .editor .tick input,.management .tick input{width:16px;height:16px;flex-shrink:0;margin:0;accent-color:var(--green)}
+.management form .actions{margin-top:22px;color:var(--muted);font-size:13px}
+.review .instruction,.review .argv{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#172939;unicode-bidi:plaintext}
+.review .argv{background:#f3f8fa;margin-top:6px;padding:8px;border-radius:6px}
+.review .result{padding:16px;color:#dcf7ed;background:#112637;max-height:420px;white-space:pre;overflow:auto;border-radius:8px;margin-top:10px}
+.review .actions input{min-width:0;flex:1 1 200px;max-width:100%}
+@media(max-width:760px){
+  .manager-grid,.assignment,.model-grid{grid-template-columns:minmax(0,1fr);gap:8px}
+  .management .actions button{font-size:13px;padding:9px}
+}

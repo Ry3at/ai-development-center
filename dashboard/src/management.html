@@ -1,0 +1,140 @@
+<div class="management">
+  <div class="between">
+    <strong class="scope">Management enabled</strong>
+    <div class="actions">
+      @if(!review()){
+        <button [disabled]="busy()" (click)="inspect(true)">＋ New mission</button>
+        <button class="primary" [disabled]="busy()" (click)="inspect(false)">
+          {{state()==='AWAITING_ACCEPTANCE'?'Review result':'Review plan'}}
+        </button>
+      } @else {<button [disabled]="busy()" (click)="close()">Close {{draft()?'draft':'review'}}</button>}
+    </div>
+  </div>
+  @if(message()){<p role="alert" class="alert">{{message()}}</p>}
+  @if(busy()){<p role="status">{{draft()?.live?'Planning with OpenCode…':'Updating mission…'}}</p>}
+  @if(review();as r){
+    <div class="facts">
+      <span>Base <code>{{r.base.slice(0,12)}}</code></span><span>{{r.attempts}} attempts per task</span>
+      <span>{{r.isolated?'Isolated checks':'Host checks'}}</span>
+    </div>
+    @if(draft();as d){
+      <form class="editor" (submit)="create($event,r,d)">
+        <h2>New mission</h2>
+        <p>Uses the checkout, editable files and trusted checks from {{r.name}}. Previous lessons stay with that mission.</p>
+        <fieldset class="compose" [disabled]="busy()">
+          <div class="manager-grid">
+            <div>
+              <label>Mission name<input required maxlength="40" pattern="[a-z][a-z0-9_\-]{0,39}" placeholder="experiment-two"
+                [value]="d.name" (input)="d.name=$any($event.target).value"></label>
+              <label>Title<input required maxlength="150" [value]="d.title" (input)="d.title=$any($event.target).value"></label>
+              <label>Objective<textarea rows="5" required maxlength="16000" [value]="d.goal" (input)="d.goal=$any($event.target).value"></textarea></label>
+              <label>Planning method
+                <select aria-label="Planning method" [value]="d.live?'live':'offline'" (change)="d.live=$any($event.target).value==='live'">
+                  <option value="offline">Use current tasks · offline</option>
+                  <option value="live">Plan with OpenCode · live</option>
+                </select>
+              </label>
+              <p>{{d.live?'The planner receives your objective, file names and assigned roles. Review the resulting plan before approval.':'Dependencies stay fixed. Update the worker prompts below to match your objective.'}}</p>
+            </div>
+            <div class="task-form">
+              <h3>Execution limits</h3>
+              <label>Concurrent workers
+                <select aria-label="Concurrent workers" [value]="d.workers" (change)="d.workers=+$any($event.target).value">
+                  <option value="1">1 worker</option>
+                  @if(r.policy.workers!==1){<option value="2" [selected]="d.workers===2">2 workers</option>}
+                </select>
+              </label>
+              <label>Token threshold<input type="number" min="1" [max]="r.policy.token_limit||1000000000000"
+                [required]="!!r.policy.token_limit" placeholder="No mission threshold" [value]="d.tokens" (input)="d.tokens=$any($event.target).value"></label>
+              <label>Cost threshold (USD)<input type="number" min="0" step="any" [max]="r.policy.cost_limit_usd||1000000"
+                [required]="!!r.policy.cost_limit_usd" placeholder="No mission threshold" [value]="d.cost" (input)="d.cost=$any($event.target).value"></label>
+              <p>Thresholds stop new calls. Running calls can exceed them. Planner usage is separate.</p>
+              @if(r.policy.recover_abandoned){
+                <label class="tick"><input type="checkbox" [checked]="d.recovery" (change)="d.recovery=$any($event.target).checked">Recover abandoned jobs in live batches</label>
+              }
+            </div>
+          </div>
+          <h3>Agent assignments</h3>
+          <div class="assignment-list">
+            @for(t of r.spec.tasks;track t.id){
+              @if(t.files.length){
+                <div class="assignment">
+                  <div>
+                    <strong>{{t.id}}</strong> · <code>{{t.files.join(', ')}}</code>
+                    <label>Agent for {{t.id}}
+                      <select [attr.aria-label]="'Agent for '+t.id" (change)="d.assignments[t.id]=$any($event.target).value">
+                        @for(role of keys(scope().workers);track role){
+                          <option [value]="role" [selected]="role===d.assignments[t.id]">{{role}}</option>
+                        }
+                      </select>
+                    </label>
+                    <p>{{scope().workers[d.assignments[t.id]]}}</p>
+                  </div>
+                  @if(!d.live){
+                    <label>Instructions for {{t.id}}<textarea required rows="4" maxlength="16000"
+                      [value]="d.prompts[t.id]" (input)="d.prompts[t.id]=$any($event.target).value"></textarea></label>
+                  }
+                </div>
+              }
+            }
+          </div>
+          <h3>Model routing</h3>
+          <p>Available models are set at launch. Use <code>--allow-model PROVIDER/MODEL</code> to add a choice.</p>
+          <div class="model-grid">
+            @for(role of routes(d);track role){
+              <label>Model for {{role}}
+                <select [attr.aria-label]="'Model for '+role" (change)="d.models[role]=$any($event.target).value">
+                  <option value="" [selected]="!d.models[role]">Default · {{r.model}}</option>
+                  @for(m of scope().models;track m){
+                    @if(m!==r.model){<option [value]="m" [selected]="m===d.models[role]">{{m}}</option>}
+                  }
+                </select>
+              </label>
+            }
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary">{{d.live?'Generate live draft':'Save offline draft'}}</button>
+            <span>Approval and execution are separate steps.</span>
+          </div>
+        </fieldset>
+      </form>
+    } @else {
+      <div class="review">
+        <h2>Review {{r.name}} · revision {{r.revision}}</h2>
+        @if(r.lesson_ids.length){<p>Selected project lessons {{r.lesson_ids.join(', ')}} will reach workers. Inspect their text locally before approval.</p>}
+        @for(t of r.spec.tasks;track t.id){
+          <div class="review-stage">
+            <div class="facts"><strong>{{t.id}}</strong><span class="role">{{t.role}}</span>
+              @if(t.role!=='gate'){<code>{{r.policy.models?.[t.role]||r.model}}</code>}
+            </div>
+            @if(t.files.length){<p>Editable files · {{t.files.join(', ')}}</p>}
+            <p>Requires {{t.depends_on.join(', ')||'no other tasks'}}</p>
+            <p class="instruction">{{t.prompt}}</p>
+            @for(check of t.checks;track $index){<code class="argv">{{json(check)}}</code>}
+          </div>
+        }
+        <h3>Final integration checks</h3>
+        @for(check of r.spec.checks;track $index){<code class="argv">{{json(check)}}</code>}
+        <p>Failed software and AI checks may retry with the debugger using {{r.policy.models?.['debug']||r.model}}.</p>
+        @if(r.patch){
+          <h3>Verified patch · {{r.job}}</h3>
+          <pre class="result">{{r.patch}}</pre>
+        }
+        @if(r.state==='DRAFT'||r.state==='AWAITING_ACCEPTANCE'){
+          <label class="tick"><input type="checkbox" [checked]="checked" (change)="checked=$any($event.target).checked">
+            {{r.state==='DRAFT'?'I reviewed the plan, models and commands and authorize sharing this project.':'I reviewed the verified patch for this job.'}}
+          </label>
+          <div class="actions">
+            @if(r.state==='DRAFT'){
+              <button class="primary" [disabled]="!checked||busy()" (click)="decide(r,'approve')">Approve and queue</button>
+            } @else {
+              <button class="primary" [disabled]="!checked||busy()||!r.digest" (click)="decide(r,'accept')">Accept result</button>
+            }
+            <input aria-label="Rejection reason" maxlength="2000" placeholder="Local rejection reason" [value]="reason" (input)="reason=$any($event.target).value">
+            <button [disabled]="!reason.trim()||busy()" (click)="decide(r,'reject')">Reject revision</button>
+          </div>
+        }
+      </div>
+    }
+  }
+</div>

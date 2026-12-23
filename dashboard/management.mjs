@@ -1,0 +1,128 @@
+// Test the privileged browser session in a disposable checkout with a local OpenCode stand-in.
+import {chromium} from 'playwright-core';
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+
+const listener=createServer().listen(0,'127.0.0.1');
+await once(listener,'listening');
+const port=listener.address().port;
+listener.close();
+await once(listener,'close');
+const home=mkdtempSync(join(tmpdir(),'aidc-managed-'));
+const state=join(home,'state'), source=join(home,'sample');
+const prefix=['-m','aidc','--home',state];
+const cli=(...args)=>execFileSync('.venv/bin/python',[...prefix,...args],{cwd:'..',encoding:'utf8'});
+let server,exited,browser,page;
+try{
+  cli('intake',source,...['add','multiply','total','test_mathops'].map(k=>'examples/arithmetic/'+k+'.py'));
+  cli('init');
+  const config=join(state,'config.json'), exe=join(home,'worker');
+  writeFileSync(exe,readFileSync('../tests/fixtures/management_worker.py'),{mode:0o700});
+  writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:exe,model:'test/local'}));
+  const raw=join(home,'proposal.json'), brief=join(home,'brief.json');
+  const {checks,...task}=JSON.parse(readFileSync('../examples/job.json')).tasks[0];
+  writeFileSync(raw,JSON.stringify([task]));
+  writeFileSync(brief,JSON.stringify({title:'Simple addition',goal:task.prompt,targets:{'add.py':checks},checks}));
+  for(const name of ['math','unrelated'])cli('mission','create',name,source,brief,'--from-opencode',raw);
+  server=spawn('.venv/bin/python',[...prefix,'dashboard','--manage','math','--allow-model','test/reader','--port',String(port)],
+    {cwd:'..',stdio:['ignore','pipe','inherit']});
+  exited=once(server,'exit');
+  const url=await Promise.race([once(server.stdout,'data').then(([data])=>data.toString().trim().split(' ').at(-1)),
+    exited.then(()=>{throw Error('Dashboard failed to start')})]);
+  browser=await chromium.launch({executablePath:process.env.CHROME_BIN || undefined,chromiumSandbox:true});
+  page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(12000);
+  await page.goto(url);
+  const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+  const field=name=>page.getByLabel(name,{exact:true});
+  const selection=field('Mission');
+  const manager=page.locator('mission-manager');
+  const status=state=>page.locator('.missions').getByText(state,{exact:true}).waitFor();
+  const confirm=()=>page.once('dialog',dialog=>dialog.accept());
+  const mobile=async()=>{
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({width:1280,height:910});
+  };
+  await manager.getByText('Management enabled').waitFor();
+  assert.equal(await selection.inputValue(),'math');
+  await selection.selectOption('unrelated');
+  await page.getByText('Read only.',{exact:false}).waitFor();
+  assert.equal(await manager.count(),0);
+  await selection.selectOption('math');
+  await button(/New mission/).click();
+  await field('Mission name').fill('sum');
+  await field('Title').fill('Integer sums');
+  await field('Objective').fill('Implement integer addition');
+  await field('Agent for addition').selectOption('debug');
+  await field('Instructions for addition').fill('Return the sum of two Python integers.');
+  await field('Model for review').selectOption('test/reader');
+  await field('Token threshold').fill('1500');
+  await field('Cost threshold (USD)').fill('0.2');
+  await mobile();
+  await button('Save offline draft').click();
+  await page.getByRole('heading',{name:'Integer sums'}).waitFor();
+  assert(!existsSync(join(home,'planner-input')));
+  assert.equal(await selection.inputValue(),'sum');
+  await button('Review plan').click();
+  await manager.getByText('Return the sum of two Python integers.').waitFor();
+  await manager.locator('.argv').first().waitFor();
+  const approve=button('Approve and queue');
+  assert(await approve.isDisabled());
+  await manager.getByRole('checkbox').check();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await approve.click();
+  await status('DRAFT');
+  assert.equal(await page.locator('.row').count(),0);
+  confirm();
+  await approve.click();
+  await page.locator('.summary [data-state=QUEUED]').waitFor();
+  confirm();
+  await button('Start live job').click();
+  await page.locator('.summary [data-state=PASSED]').waitFor();
+  await button('Usage').click();
+  await page.locator('.task').filter({hasText:'test/reader'}).waitFor();
+  await button('Manage sum').click();
+  await button('Review result').click();
+  await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();
+  await mobile();
+  await manager.getByRole('checkbox').check();
+  confirm();
+  await button('Accept result').click();
+  await status('ACCEPTED');
+  assert(!readFileSync(join(source,'add.py'),'utf8').includes('return a+b'));
+  await selection.selectOption('math');
+  await button(/New mission/).click();
+  await field('Mission name').fill('planned');
+  await field('Title').fill('Planner draft');
+  await field('Planning method').selectOption('live');
+  confirm();
+  await button('Generate live draft').click();
+  await page.getByRole('heading',{name:'Planner draft'}).waitFor();
+  assert(existsSync(join(home,'planner-input')));
+  await button('Review plan').click();
+  await field('Rejection reason').fill('Revise the plan');
+  confirm();
+  await button('Reject revision').click();
+  await status('REJECTED');
+  assert.deepEqual(errors,[]);
+  console.log('Scoped management, offline and model planning, budget, approval, execution, acceptance and rejection passed');
+} catch(error){
+  if(page){
+    console.error('UI alerts',await page.getByRole('alert').allTextContents());
+    console.error('Manager', (await page.locator('mission-manager').allTextContents()).join(' ').slice(0,1000));
+  }
+  throw error;
+} finally {
+  await browser?.close();
+  server?.kill();
+  if(exited)await exited;
+  rmSync(home,{recursive:true,force:true});
+}

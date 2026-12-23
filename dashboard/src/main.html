@@ -51,9 +51,17 @@
             </div>
           }
         </div>
+        @if(scope();as access){
+          @if(access.members[m.name]===m.revision){
+            <mission-manager [scope]="access" [name]="m.name" [revision]="m.revision" [state]="m.state"
+              [request]="manageApi" (changed)="managed($event)"/>
+          }
+        }
         <task-graph [tasks]="m.tasks"/>
-        <p>Review the full plan and decision history in your terminal.</p>
-        <code>./local mission show {{m.name}} --revision {{m.revision}}</code>
+        @if(scope()?.members?.[m.name]!==m.revision){
+          <p>Read only. To manage this mission, start a separate local session.</p>
+          <code>./local dashboard --manage {{m.name}}</code>
+        }
       } @else {
         <p>Create a mission in your terminal to track its plan, checks and review here.</p>
         <code>./local mission create --help</code>
@@ -122,6 +130,12 @@
             <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
           </div>
           @if(streaming()){<p class="stream"><i></i> Streaming job events</p>}
+          @if(managedJob();as m){
+            <button class="start" (click)="showManaged(m.name)">Manage {{m.name}}</button>
+            @if(d.state==='INTERRUPTED'){
+              <button class="primary start" [disabled]="busy()" (click)="command('jobs/'+d.id+'/resume')">Resume live job</button>
+            }
+          }
           @if(!offline && canControl() && d.state==='QUEUED'){
             <button class="primary start" [disabled]="busy()" (click)="command('jobs/'+d.id+'/start')">Start live job</button>
           }
@@ -210,5 +224,5 @@
       } @else {<p class="empty">{{visible().length?'Loading run…':'Select a different filter or queue a demo.'}}</p>}
     </article>
   </div>
-  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Selected jobs stream events. Polling refreshes every two seconds. Live controls require a project selected at launch.'}}</footer>
+  <footer>{{offline?'Snapshot of the latest offline demos. Run ./local dashboard --export to refresh.':'Selected jobs stream events. Polling refreshes every two seconds. Live controls are scoped to the project or mission selected at launch.'}}</footer>
 </main>
