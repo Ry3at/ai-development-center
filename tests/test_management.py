@@ -43,6 +43,12 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         for name in ("math", "other"):
             self.cli("create", name, self.repo, brief, "--policy", policy, "--from-opencode", self.raw)
         self.cli("note", "math", "PRIVATE")
+        # Keep ASGI thread completions responsive on hosts that restrict socketpair wakeups.
+        async def tick():
+            while True:
+                await asyncio.sleep(.01)
+        ticker = asyncio.create_task(tick())
+        self.addCleanup(ticker.cancel)
         self.client = self.session("math")
         self.draft = dict(action="create", mission="math", revision=1, mode="offline", name="child",
                           title="New math", goal="Support negative inputs", prompts={"addition":"Add two integers"},
@@ -186,6 +192,75 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await control.post(route+"/resume")).status_code, 202)
         self.assertEqual(await wait_for("PASSED"), 2)
         self.assertEqual((await control.post(route+"/resume")).status_code, 409)
+
+    async def test_history_and_revision_scope(self):
+        path = "/v1/management/math/history"
+        self.assertEqual((await self.session().get(path)).status_code, 403)
+        self.assertEqual((await self.client.get("/v1/management/other/history")).status_code, 403)
+        old = self.session("math")
+        edit = dict(prompt="Support large integers", depends_on=[])
+        change = dict(self.approve, action="revise", mode="offline", updates=dict(addition=edit))
+        for bad in [dict(edit, files=["outside"]), dict(edit, role="debug"), dict(edit, checks=[["true"]]),
+                    dict(edit, depends_on=["mission-review"]), dict(edit, depends_on=["addition"])]:
+            await self.post(dict(change, updates=dict(addition=bad)), 409)
+        self.assertEqual((await self.client.get(path)).json()["revisions"][0]["state"], "DRAFT")
+        await self.post(change)
+        await self.post(change, 409)
+        self.assertEqual((await old.get(path)).status_code, 409)
+        self.assertEqual((await old.post("/v1/management", json=dict(self.approve, revision=2))).status_code, 409)
+        history = (await self.client.get(path)).json()
+        self.assertEqual([r["state"] for r in history["revisions"]], ["DRAFT", "SUPERSEDED"])
+        self.assertEqual(history["changes"][0]["field"], "prompt")
+        self.assertEqual(history["changes"][0]["after"], edit["prompt"])
+        self.assertEqual(history["base"], 1)
+        self.assertNotIn("PRIVATE", json.dumps(history))
+        await self.post(dict(self.approve, revision=2, action="reject", reason="PRIVATE"))
+        await self.post(dict(change, revision=2, mode="live", updates={}))
+        request = (self.home.parent / "planner-input").read_text()
+        self.assertIn("REJECTED", request)
+        self.assertNotIn("PRIVATE", request)
+        latest = (await self.client.get(path)).json()
+        self.assertEqual(latest["revision"], 3)
+        self.assertEqual(latest["base"], 2)
+        self.assertEqual(latest["changes"][0]["before"], edit["prompt"])
+        self.assertNotIn("PRIVATE", json.dumps(latest))
+        self.assertEqual((await self.client.get(path+"?base=1")).json()["changes"], [])
+        self.assertEqual((await self.client.get(path+"?base=3")).status_code, 409)
+        self.assertEqual((await self.client.get(path+"?base=0")).status_code, 409)
+        self.assertEqual((await self.client.get("/v1/management/math")).json()["policy"]["token_limit"], 5000)
+
+    async def test_replan_requires_terminal_or_rejected_revision(self):
+        change = dict(self.approve, action="revise", mode="live", updates={})
+        await self.post(change, 409)
+        job = (await self.post(self.approve))["job"]
+        await self.post(dict(change, job=job), 409)
+        self.assertFalse((self.home.parent / "planner-input").exists())
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/cancel")).status_code, 202)
+        await self.post(change, 409)
+        await self.post(dict(change, job=job))
+        history = (await self.client.get("/v1/management/math/history")).json()
+        self.assertEqual(history["revisions"][1]["job"], job)
+        self.assertEqual(history["revisions"][1]["state"], "CANCELLED")
+        self.assertIsNone(history["revisions"][0]["job"])
+        self.assertEqual(history["revisions"][0]["state"], "DRAFT")
+
+    async def test_dependency_changes_rebuild_local_gate(self):
+        from aidc.demo import EXAMPLES
+        data = json.loads((EXAMPLES / "job.json").read_text())
+        self.raw.write_text(json.dumps([{k:v for k,v in t.items() if k != "checks"} for t in data["tasks"]]))
+        self.cli("create", "full", self.repo, EXAMPLES / "brief.json", "--from-opencode", self.raw)
+        control = self.session("full")
+        edits = {t["id"]:dict(prompt=t["prompt"], depends_on=t["depends_on"]) for t in data["tasks"]}
+        change = dict(action="revise", mission="full", revision=1, job=None, mode="offline", updates=edits)
+        edits["addition"]["depends_on"] = ["total"]
+        self.assertEqual((await control.post("/v1/management", json=change)).status_code, 409)
+        edits["addition"]["depends_on"] = []
+        edits["total"]["depends_on"] = ["addition"]
+        self.assertEqual((await control.post("/v1/management", json=change)).status_code, 200)
+        result = (await control.get("/v1/management/full/history")).json()
+        self.assertEqual({c["task"] for c in result["changes"]}, {"total", "mission-check"})
+        plan = (await control.get("/v1/management/full")).json()
+        self.assertEqual(set(plan["spec"]["tasks"][-2]["depends_on"]), {"multiplication", "total"})
 
     async def test_cancel_and_control_authorization(self):
         job = (await self.post(self.approve))["job"]

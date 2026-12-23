@@ -10,6 +10,7 @@ import threading
 import time
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import agents, missions, planner, projects
@@ -76,6 +77,12 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             raise HTTPException(403, "Mission is read-only")
         return manager.inspect(name)
 
+    @app.get("/v1/management/{name}/history")
+    def revision_history(name: str, base: int | None = None):
+        if not manager or name not in manager.members:
+            raise HTTPException(403, "Mission is read-only")
+        return manager.history(name, base)
+
     @app.post("/v1/management")
     async def manage_mission(request: Request):
         if not manager:
@@ -92,7 +99,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             raise HTTPException(400, "Invalid JSON command") from None
         if not isinstance(body.get("mission"), str) or body["mission"] not in manager.members:
             raise HTTPException(403, "Mission is read-only")
-        return await asyncio.to_thread(manager.submit, body)
+        return await run_in_threadpool(manager.submit, body)
 
     @app.get("/v1/agents")
     def agent_roles():
@@ -133,7 +140,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
         if not re.fullmatch(r"[0-9]{1,19}", last) or int(last) >= 2**63:
             raise HTTPException(400, "Invalid event cursor")
         start = int(last)
-        initial = await asyncio.to_thread(read_events, key, start)
+        initial = await run_in_threadpool(read_events, key, start)
 
         async def frames():
             state, rows = initial
@@ -150,7 +157,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
                         yield ": keepalive\n\n"
                         heartbeat = time.monotonic()
                     await asyncio.sleep(.35)
-                state, rows = await asyncio.to_thread(read_events, key, cursor)
+                state, rows = await run_in_threadpool(read_events, key, cursor)
         return StreamingResponse(frames(), media_type="text/event-stream",
                                  headers={"X-Accel-Buffering": "no"})
 

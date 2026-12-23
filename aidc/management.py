@@ -1,5 +1,4 @@
 """Session-scoped mission controls. Only the CLI supplies a checkout, targets and checks."""
-import asyncio
 import hashlib
 import json
 
@@ -8,6 +7,22 @@ from .config import Problem, load_config
 from .dashboard import PATCH_LIMIT, record
 from .spec import require
 from .store import exclusive
+
+
+def differences(previous, current):
+    """Match stable task IDs. A rename is a removal and an addition."""
+    changes = []
+    before = {task["id"]: task for task in previous["tasks"]}
+    after = {task["id"]: task for task in current["tasks"]}
+    for key in dict.fromkeys([*before, *after]):
+        if key not in before or key not in after:
+            changes.append(dict(task=key, field="task", before=before.get(key), after=after.get(key)))
+            continue
+        for field in ("prompt", "role", "files", "depends_on", "checks"):
+            left, right = before[key].get(field), after[key].get(field)
+            if left != right:
+                changes.append(dict(task=key, field=field, before=left, after=right))
+    return changes
 
 
 class Management:
@@ -54,6 +69,53 @@ class Management:
                     result.update(patch=data.decode("utf-8"), digest=digest)
             return result
 
+    def history(self, name, base=None):
+        with missions.database(self.home) as db:
+            db.execute("BEGIN")
+            row = self.current(db, name)
+            if base is None and row["n"] > 1:
+                base = row["n"] - 1
+            changes = []
+            if base is not None:
+                require(1 <= base < row["n"], "Select a previous revision of this mission")
+                old = missions.latest(db, name, base)
+                changes = differences(json.loads(old["spec"]), json.loads(row["spec"]))
+            revisions = []
+            for plan in db.execute("SELECT * FROM plans WHERE name=? ORDER BY n DESC", (name,)):
+                events = [dict(entry) for entry in db.execute(
+                    "SELECT ts,action FROM memory WHERE name=? AND n=? AND action IN "
+                    "('DRAFT','APPROVED','RESULT','ACCEPTED','REJECT','SUPERSEDED') ORDER BY seq",
+                    (name, plan["n"]))]
+                result = missions.outcome(db, plan)
+                revisions.append(dict(revision=plan["n"], state=missions.state(self.home, plan), job=plan["job"],
+                                      events=events, attempts=result.get("attempts", []),
+                                      budget_stop=result.get("budget_stop")))
+            return dict(revision=row["n"], base=base, revisions=revisions, changes=changes)
+
+    def revise(self, db, cfg, row, body):
+        require(set(body) == {"action", "mission", "revision", "job", "mode", "updates"}
+                and row["job"] == body["job"], "Invalid revision fields or stale job")
+        name, mode, updates = row["name"], body["mode"], body["updates"]
+        require(mode in ("offline", "live") and isinstance(updates, dict), "Invalid revision mode")
+        brief, context = missions.prepare_revision(self.home, db, cfg, row, editing=mode=="offline")
+        parent = self.members[name]
+        if mode == "live":
+            require(not updates, "Live replanning takes no browser task edits")
+            spec, origin = missions.generated(self.home, cfg, parent, brief, context)
+        else:
+            workers = [t for t in parent["spec"]["tasks"] if t["files"]]
+            require(set(updates) == {t["id"] for t in workers}, "Supply every editing task")
+            items = []
+            for task in workers:
+                edit = updates[task["id"]]
+                require(isinstance(edit, dict) and set(edit) == {"prompt", "depends_on"},
+                        "Only worker instructions and prerequisites can be edited")
+                items.append(dict(edit, id=task["id"], files=task["files"]))
+            spec = planner.assemble(brief, items)
+            origin = "dashboard"
+        missions.add_review(brief, spec)
+        missions.save_draft(db, name, row["n"]+1, spec, origin)
+
     def controls(self, run):
         name = run.meta().get("mission")
         if not name or name not in self.members:
@@ -69,8 +131,12 @@ class Management:
         with exclusive(self.home), missions.database(self.home, write=True) as db:
             row = self.current(db, name)
             require(type(body.get("revision")) is int and body["revision"] == row["n"], "Stale mission revision")
-            if action == "create":
-                created = self.create(db, cfg, self.members[name], body)
+            if action in ("create", "revise"):
+                if action == "create":
+                    created = self.create(db, cfg, self.members[name], body)
+                else:
+                    self.revise(db, cfg, row, body)
+                    created = name
                 snapshot = missions.snapshot(db, missions.latest(db, created))
                 db.commit()
                 self.members = {**self.members, created: snapshot}
@@ -122,9 +188,7 @@ class Management:
             origin = "dashboard"
         elif body["mode"] == "live":
             require(prompts == {}, "Live planning takes the goal and assigned targets only")
-            planner_cfg = dict(cfg, model=routing.model_for(policy, "planner"))
-            spec, folder = asyncio.run(planner.generate(self.home, planner_cfg, brief))
-            origin = folder.name
+            spec, origin = missions.generated(self.home, cfg, policy, brief)
         else:
             raise Problem("Choose offline or live planning")
         missions.add_review(brief, spec)
