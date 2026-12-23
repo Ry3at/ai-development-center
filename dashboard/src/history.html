@@ -1,0 +1,50 @@
+<section class="history" aria-label="Revision history">
+  <div class="between">
+    <h3>Revision history</h3>
+    @if(history();as h){
+      @if(h.base){
+        <label>Compare revision {{h.revision}} with
+          <select aria-label="Compare with" [disabled]="loading()" (change)="load($any($event.target).value)">
+            @for(r of h.revisions.slice(1);track r.revision){
+              <option [value]="r.revision" [selected]="r.revision===h.base">Revision {{r.revision}}</option>
+            }
+          </select>
+        </label>
+      }
+    }
+  </div>
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  @if(loading()){<p role="status">Reading revision history…</p>}
+  @if(history();as h){
+    @if(h.base){
+      @for(c of h.changes;track c.task+'-'+c.field){
+        <div class="difference">
+          <strong>{{c.task}}</strong> · {{label(c.field)}}
+          <div class="diff-grid">
+            <div><small>Revision {{h.base}}</small><div>{{display(c.before)}}</div></div>
+            <div><small>Revision {{h.revision}}</small><div>{{display(c.after)}}</div></div>
+          </div>
+        </div>
+      } @empty {<p>Both revisions have the same tasks and instructions.</p>}
+    }
+    <div class="revision-list">
+      @for(r of h.revisions;track r.revision){
+        <details [open]="r.revision===h.revision">
+          <summary>Revision {{r.revision}} · {{r.state.replaceAll('_',' ')}}</summary>
+          @for(e of r.events;track $index){
+            <div class="decision"><span>{{e.action}}</span><time>{{time(e.ts)}}</time></div>
+          }
+          @if(r.budget_stop){<p class="hint">{{r.budget_stop}}</p>}
+          @for(a of r.attempts;track a.task+'-'+a.n){
+            @if(a.reason!=='verified'){
+              <div class="decision"><span>{{a.task}} ×{{a.n}} · {{a.role}}</span><code>{{a.reason}}</code></div>
+            }
+          }
+          @if(r.job&&r.state!=='MISSING'){
+            <button (click)="openJob.emit(r.job)">Inspect job {{r.job}}</button>
+          }
+        </details>
+      }
+    </div>
+  }
+</section>

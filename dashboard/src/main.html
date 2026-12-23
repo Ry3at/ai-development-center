@@ -54,7 +54,7 @@
         @if(scope();as access){
           @if(access.members[m.name]===m.revision){
             <mission-manager [scope]="access" [name]="m.name" [revision]="m.revision" [state]="m.state"
-              [request]="manageApi" (changed)="managed($event)"/>
+              [request]="manageApi" (changed)="managed($event)" (openJob)="openMissionJob($event)"/>
           }
         }
         <task-graph [tasks]="m.tasks"/>

@@ -112,7 +112,32 @@ try{
   confirm();
   await button('Reject revision').click();
   await status('REJECTED');
+  await button('Revise plan').click();
+  confirm();
+  await button('Replan with OpenCode').click();
+  await page.getByText('Revision 2',{exact:true}).waitFor();
+  await status('DRAFT');
+  assert(readFileSync(join(home,'planner-input'),'utf8').includes('REJECTED'));
+  assert(!readFileSync(join(home,'planner-input'),'utf8').includes('Revise the plan'));
+  await button('Revise plan').click();
+  await field('Revised instructions for addition').fill('Return the sum without mutating either argument.');
+  await button('Save revision 3').click();
+  await page.getByText('Revision 3',{exact:true}).waitFor();
+  await button('History').click();
+  const history=manager.locator('mission-history');
+  await history.locator('.difference').getByText('Return the sum without mutating either argument.').waitFor();
+  assert.equal(await field('Compare with').inputValue(),'2');
+  await field('Compare with').selectOption('1');
+  await history.locator('.diff-grid').getByText('Revision 1',{exact:true}).waitFor();
+  assert.equal(await history.locator('summary').count(),3);
+  assert(!((await history.innerText()).includes('Revise the plan')));
+  await mobile();
+  await button('History').click();
+  await button('Review plan').click();
+  await history.locator('.difference').waitFor();
+  assert(await button('Approve and queue').isDisabled());
   assert.deepEqual(errors,[]);
+  console.log('Replanning, local revision editing and historical comparison passed');
   console.log('Scoped management, offline and model planning, budget, approval, execution, acceptance and rejection passed');
 } catch(error){
   if(page){

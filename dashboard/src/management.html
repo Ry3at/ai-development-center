@@ -3,21 +3,64 @@
     <strong class="scope">Management enabled</strong>
     <div class="actions">
       @if(!review()){
-        <button [disabled]="busy()" (click)="inspect(true)">＋ New mission</button>
-        <button class="primary" [disabled]="busy()" (click)="inspect(false)">
+        <button [disabled]="busy()" [attr.aria-expanded]="showHistory()" (click)="showHistory.set(!showHistory())">History</button>
+        @if(state()==='DRAFT'||mayReplan()){
+          <button [disabled]="busy()" (click)="inspect('revise')">Revise plan</button>
+        }
+        <button [disabled]="busy()" (click)="inspect('create')">＋ New mission</button>
+        <button class="primary" [disabled]="busy()" (click)="inspect('review')">
           {{state()==='AWAITING_ACCEPTANCE'?'Review result':'Review plan'}}
         </button>
-      } @else {<button [disabled]="busy()" (click)="close()">Close {{draft()?'draft':'review'}}</button>}
+      } @else {<button [disabled]="busy()" (click)="close()">Close {{draft()||edits()?'draft':'review'}}</button>}
     </div>
   </div>
   @if(message()){<p role="alert" class="alert">{{message()}}</p>}
   @if(busy()){<p role="status">{{draft()?.live?'Planning with OpenCode…':'Updating mission…'}}</p>}
+  @if(showHistory()){
+    <mission-history [request]="request()" [name]="name()" [revision]="revision()" [state]="state()" (openJob)="openJob.emit($event)"/>
+  }
   @if(review();as r){
     <div class="facts">
       <span>Base <code>{{r.base.slice(0,12)}}</code></span><span>{{r.attempts}} attempts per task</span>
       <span>{{r.isolated?'Isolated checks':'Host checks'}}</span>
     </div>
-    @if(draft();as d){
+    @if(edits();as changes){
+      <div class="editor">
+        <h2>Revise {{r.name}} · revision {{r.revision}}</h2>
+        <p>Update worker instructions or prerequisites. Targets, agents, budgets and checks stay fixed. A new draft needs its own approval.</p>
+        <fieldset class="compose" [disabled]="busy()">
+          @for(t of r.spec.tasks;track t.id){
+            @if(t.files.length){
+              <div class="assignment">
+                <div class="task-form">
+                  <strong>{{t.id}}</strong> · <span class="role">{{t.role}}</span>
+                  <p>{{t.files.join(', ')}}</p>
+                  <fieldset>
+                    <legend>Prerequisites for {{t.id}}</legend>
+                    @for(other of keys(changes);track other){
+                      @if(other!==t.id){
+                        <button [attr.aria-pressed]="changes[t.id].depends_on.includes(other)" [disabled]="cyclic(t.id,other)"
+                          (click)="toggle(t.id,other)">{{other}}</button>
+                      }
+                    }
+                    @if(keys(changes).length===1){<p>No other workers.</p>}
+                  </fieldset>
+                </div>
+                <label>Revised instructions for {{t.id}}<textarea maxlength="16000" rows="5"
+                  [value]="changes[t.id].prompt" (input)="changes[t.id].prompt=$any($event.target).value"></textarea></label>
+              </div>
+            }
+          }
+          <div class="actions">
+            <button class="primary" (click)="revise(r,false)">Save revision {{r.revision+1}}</button>
+            @if(mayReplan()){
+              <button (click)="revise(r,true)">Replan with OpenCode</button>
+              <small>Live replanning uses the original objective and prior outcomes. It discards these edits.</small>
+            }
+          </div>
+        </fieldset>
+      </div>
+    } @else if(draft();as d){
       <form class="editor" (submit)="create($event,r,d)">
         <h2>New mission</h2>
         <p>Uses the checkout, editable files and trusted checks from {{r.name}}. Previous lessons stay with that mission.</p>

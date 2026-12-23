@@ -1,5 +1,7 @@
 import {Component, input, output, signal, OnChanges, SimpleChanges} from '@angular/core';
 
+import {MissionHistory} from './history';
+
 export interface Policy {
   models?:Record<string,string>; workers?:number; token_limit?:number; cost_limit_usd?:number; recover_abandoned?:boolean;
 }
@@ -21,7 +23,7 @@ interface Draft {
 }
 export interface Change { name:string; job?:string|null; action:string }
 
-@Component({selector:'mission-manager',templateUrl:'./management.html'})
+@Component({imports:[MissionHistory],selector:'mission-manager',templateUrl:'./management.html'})
 export class MissionManager implements OnChanges {
   scope=input.required<Scope>();
   name=input.required<string>();
@@ -29,6 +31,9 @@ export class MissionManager implements OnChanges {
   state=input.required<string>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
   changed=output<Change>();
+  openJob=output<string>();
+  showHistory=signal(false);
+  edits=signal<Record<string,{prompt:string;depends_on:string[]}>|null>(null);
   busy=signal(false);
   message=signal('');
   review=signal<Review|null>(null);
@@ -45,8 +50,9 @@ export class MissionManager implements OnChanges {
     ++this.sequence;
     this.review.set(null);this.draft.set(null);this.message.set('');
     this.checked=false;this.reason='';
+    this.edits.set(null);this.showHistory.set(false);
   }
-  async inspect(create:boolean){
+  async inspect(mode:'create'|'review'|'revise'){
     if(this.busy())return;
     this.close();
     const seq=this.sequence;
@@ -56,7 +62,12 @@ export class MissionManager implements OnChanges {
       if(seq!==this.sequence)return;
       if(data.state!==this.state()||data.revision!==this.revision())throw Error('Mission changed. Refresh the review.');
       this.review.set(data);
-      if(create){
+      if(mode==='revise'){
+        this.edits.set(Object.fromEntries(data.spec.tasks.filter(t=>t.files.length).map(t=>
+          [t.id,{prompt:t.prompt,depends_on:[...t.depends_on]}])));
+      }else if(mode==='review'){
+        this.showHistory.set(data.revision>1);
+      }else{
         const assignments:Record<string,string>={}, prompts:Record<string,string>={};
         for(const t of data.spec.tasks.filter(t=>t.files.length)){
           assignments[t.id]=t.role;prompts[t.id]=t.prompt;
@@ -68,6 +79,27 @@ export class MissionManager implements OnChanges {
       }
     }catch(e){if(seq===this.sequence)this.message.set(String(e));}
     finally{this.busy.set(false);}
+  }
+  mayReplan(){return ['REJECTED','FAILED','CANCELLED','MISSING'].includes(this.state());}
+  cyclic(id:string,parent:string){
+    const edits=this.edits()!;
+    const seen=new Set<string>(), stack=[parent];
+    while(stack.length){
+      const key=stack.pop()!;
+      if(key===id)return true;
+      if(!seen.has(key)){seen.add(key);stack.push(...edits[key].depends_on);}
+    }
+    return false;
+  }
+  toggle(id:string,parent:string){
+    const edit=this.edits()![id];
+    if(edit.depends_on.includes(parent))edit.depends_on=edit.depends_on.filter(p=>p!==parent);
+    else if(!this.cyclic(id,parent))edit.depends_on=[...edit.depends_on,parent];
+  }
+  revise(r:Review,live:boolean){
+    if(live&&!confirm('Send the original goal, targets, roles, selected lessons, previous graph and attempt outcomes to '+
+      (r.policy.models?.['planner']||r.model)+'? Local edits are excluded. Planning may incur charges.'))return;
+    void this.send(r,'revise',{job:r.job,mode:live?'live':'offline',updates:live?{}:this.edits()});
   }
   routes(d:Draft){
     const roles=new Set([...Object.values(d.assignments),'review']);
