@@ -72,12 +72,15 @@ def load_config(home, create=False):
             f.write("\n")
         print("Created", file)
     cfg = json.loads(file.read_text()) if file.exists() else default
-    if not isinstance(cfg, dict) or set(cfg) - {"service_limits", "job_token_limit"} != set(default):
+    if not isinstance(cfg, dict) or set(cfg) - {"service_limits", "job_token_limit", "daily_token_limit", "daily_cost_limit_usd"} != set(default):
         raise Problem(f"Expected these fields in {file} — {', '.join(default)}")
-    if "job_token_limit" in cfg:
-        limit = cfg["job_token_limit"]
+    for key in ("job_token_limit", "daily_token_limit"):
+        limit = cfg.get(key, 1)
         if type(limit) is not int or not 1 <= limit <= 10**12:
-            raise Problem("job_token_limit must be an integer from 1 to 1000000000000")
+            raise Problem(f"{key} must be an integer from 1 to 1000000000000")
+    cost = cfg.get("daily_cost_limit_usd", 1)
+    if type(cost) not in (int, float) or not 0 < cost <= 10**6:
+        raise Problem("daily_cost_limit_usd must be positive and at most 1000000")
     if "service_limits" in cfg:
         service_limits(cfg)
     if not valid_model(cfg["model"]):

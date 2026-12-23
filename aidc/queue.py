@@ -11,6 +11,7 @@ from . import background, report
 from .config import Problem, resources
 from .engine import FATAL
 from .store import Run
+from .usage import DailyStop
 
 
 @dataclass(frozen=True)
@@ -150,7 +151,13 @@ def drain(home, args, cfg, worker, prepare, execute):
                 continue
             claimed += 1
             print("Recover" if item.recover else "Dispatch", item.key, flush=True)
-            if execute(run, home, cfg, exe, sandbox, False):
+            try:
+                status = execute(run, home, cfg, exe, sandbox, False)
+            except DailyStop as exc:
+                print("Paused", item.key, exc, flush=True)
+                deferred += 1
+                continue
+            if status:
                 failed += 1
                 reasons = {r[0] for r in run.db.execute("SELECT reason FROM attempts")}
                 if live and reasons & FATAL:

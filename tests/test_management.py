@@ -1,6 +1,8 @@
 """Management is limited to the launch snapshot and drafts created through that session."""
 import asyncio
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -269,3 +271,36 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post(route+"/resume")).status_code, 409)
         self.assertEqual((await self.client.post(route+"/cancel")).status_code, 202)
         self.assertEqual((await self.client.post(route+"/start")).status_code, 409)
+
+    async def test_daily_budget_combines_planning_and_jobs(self):
+        from aidc.usage import daily
+        path = self.home / "config.json"
+        cfg = dict(config.load_config(self.home), daily_cost_limit_usd=.02)
+        path.write_text(json.dumps(cfg))
+        await self.post(dict(self.draft, mode="live", prompts={}))
+        job = (await self.post(self.approve))["job"]
+        other = (await self.post(dict(self.approve, mission="child")))["job"]
+        batch = subprocess.run([sys.executable, "-m", "aidc", "--home", str(self.home), "work", "--live"],
+                               capture_output=True, timeout=30)
+        self.assertEqual(batch.returncode, 2, batch.stderr)
+        with record(self.home, job) as run:
+            self.assertEqual(run.state(), "INTERRUPTED")
+            self.assertEqual(run.rows()["mission-check"]["state"], "PASSED")
+            self.assertEqual(run.rows()["mission-review"]["tries"], 0)
+        with record(self.home, other) as run:
+            self.assertEqual(run.state(), "QUEUED")
+        self.assertIn("Daily reported cost", daily(self.home, cfg)["stop"])
+        self.assertEqual(daily(self.home, cfg)["tokens"], 260)
+        await self.post(dict(self.draft, name="late", mode="live", prompts={}), 409)
+        self.assertEqual(len(list((self.home / "plans").iterdir())), 1)
+        path.write_text(json.dumps(dict(cfg, daily_cost_limit_usd=.04)))
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/resume")).status_code, 202)
+        for _ in range(160):
+            await asyncio.sleep(.05)
+            with record(self.home, job) as run:
+                if run.state() == "PASSED":
+                    break
+        self.assertEqual(daily(self.home, cfg)["tokens"], 390)
+        with record(self.home, job) as run:
+            self.assertEqual(run.state(), "PASSED")
+            self.assertEqual(run.rows()["addition"]["tries"], 1)

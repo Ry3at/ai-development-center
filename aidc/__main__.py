@@ -16,7 +16,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, isolation, missions, projects, queue, quota, report, service
+from . import background, isolation, missions, projects, queue, quota, report, service, usage
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -203,6 +203,7 @@ def prepare(home, args, cfg, run):
     if meta["mode"] != "demo":
         if not args.live:
             raise Problem("Add --live to run a provider job")
+        usage.admit(home, cfg)
         quota.admit(home, meta["model"])
         exe = live_executable(cfg, home)
     sandbox = isolation.probe(home) if meta.get("isolate_checks") else None
@@ -356,6 +357,7 @@ def main(argv=None, *, worker=False):
                 return execute(run, home, cfg, exe, sandbox, worker)
         exe = None
         if args.action in {"run", "smoke"}:
+            usage.admit(home, cfg)
             quota.admit(home, cfg["model"])
         sandbox = isolation.probe(home) if args.isolate_checks else None
         meta = submission(home, args, cfg) if args.action == "run" else None

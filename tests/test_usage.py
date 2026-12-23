@@ -70,3 +70,41 @@ class Metering(unittest.TestCase):
             self.assertIn("worker · 1/2", output.getvalue())
             self.assertIn("12 input", output.getvalue())
             self.assertIn("cost unavailable", output.getvalue())
+
+    def test_daily_meters_utc_boundary_unknown_cost_and_recovery(self):
+        from aidc.usage import daily, admit, DailyStop
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            _, spec = sample(home, True)
+            run = Run.create(home, dict(spec=spec, mode="run", model="test/model"), quiet=True)
+            self.addCleanup(run.close)
+            run.start("addition", "debug")
+            run.progress("addition", 1, 1, 0, Usage(1, 12, 4))
+            self.assertRaises(DailyStop, admit, home, dict(daily_token_limit=100))
+            run.task("addition", "PASSED", "verified")
+            admit(home, dict(daily_token_limit=17))
+            self.assertRaises(DailyStop, admit, home, dict(daily_cost_limit_usd=1))
+            self.assertRaises(DailyStop, admit, home, dict(daily_token_limit=16))
+            run.start("addition", "gate")
+            run.task("addition", "PASSED", "verified")
+            today = daily(home, {})
+            self.assertEqual(today["agents"], [dict(role="debug", model="test/model", calls=1, tokens=16)])
+            self.assertEqual(today["unknown_cost"], 1)
+            run.start("addition", "debug")
+            run.progress("addition", 3, 1, 0, Usage(1, 1, 1, cost=.02))
+            run.interrupt()
+            self.assertRaises(DailyStop, admit, home, dict(daily_token_limit=100))
+            self.assertEqual(daily(home, {}, time.time()+86400)["tokens"], 0)
+
+    def test_daily_limits_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cfg = config.load_config(home)
+            for key, bad in [("daily_token_limit", [False, 1.1, 0, 10**13]),
+                             ("daily_cost_limit_usd", [True, float("nan"), 0, -1, "1"])]:
+                for value in bad:
+                    (home/"config.json").write_text(json.dumps(dict(cfg, **{key:value})))
+                    with self.assertRaises(config.Problem):
+                        config.load_config(home)

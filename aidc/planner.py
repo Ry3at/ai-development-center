@@ -5,9 +5,10 @@ from pathlib import Path
 import signal
 import tempfile
 import threading
+import time
 import uuid
 
-from . import agents, quota
+from . import agents, quota, usage as meters
 from .config import Problem, live_executable, resources
 from .process import Capture, execute
 from .spec import require, validate
@@ -127,6 +128,7 @@ async def generate(home, cfg, brief, context=""):
     if resources(home)["disk"] < 1:
         raise Problem("Free at least 1 GiB on the state volume")
     model = cfg["model"]
+    meters.admit(home, cfg)
     quota.admit(home, model)
     profile = "aidc-planner" if "roles" in brief else "plan"
     cmd = [live_executable(cfg, home), "run", "--standalone", "--format", "json",
@@ -135,6 +137,10 @@ async def generate(home, cfg, brief, context=""):
     folder.mkdir(parents=True, mode=0o700)
     print("Planning with", model, "·", folder.name, flush=True)
     capture = Proposal()
+    started = time.time()
+    result = None
+    usage = dict(model=model, started=started, complete=False, usage=vars(capture.usage), events=capture.kinds)
+    save(folder / "usage.json", json.dumps(usage).encode())
     loop = asyncio.get_running_loop()
     # Dashboard planning runs in a worker thread. The web server owns its process signals.
     standalone = threading.current_thread() is threading.main_thread()
@@ -152,7 +158,7 @@ async def generate(home, cfg, brief, context=""):
     finally:
         if standalone:
             loop.remove_signal_handler(signal.SIGTERM)
-        usage = dict(model=model, usage=vars(capture.usage), events=capture.kinds)
+        usage["complete"] = result is not None
         save(folder / "usage.json", json.dumps(usage, indent=2).encode())
         if capture.usage.steps:
             print("OpenCode", capture.usage.summary())

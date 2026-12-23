@@ -8,7 +8,7 @@ import tempfile
 
 from .config import Problem, capacity, resources
 from .process import execute, scrub
-from . import agents
+from . import agents, usage as meters
 from .planner import Proposal
 from .spec import ancestors, validate
 from .store import save
@@ -197,6 +197,7 @@ class Supervisor:
                 host = resources(self.run.path)
                 slots = min(self.workers, capacity(host))
                 budget = routing.budget_stop(self.run, self.policy)
+                daily = meters.admission(self.run.path.parent.parent, self.cfg) if self.executable else ""
                 capped = False
                 if self.executable and (limit := self.cfg.get("job_token_limit")):
                     usage = self.run.total_usage()
@@ -216,6 +217,11 @@ class Supervisor:
                         self.budget_failure = budget
                         self.run.task(key, "FAILED", budget)
                         self.stop = True
+                    elif daily and task.get("role") != "gate":
+                        if active or not all(s == "PASSED" for s in deps):
+                            continue
+                        self.run.job("RUNNING", daily)
+                        raise meters.DailyStop(daily + ". Check usage before resume")
                     elif not slots or (capped and task.get("role") != "gate"):
                         if active or not all(s == "PASSED" for s in deps):
                             continue
