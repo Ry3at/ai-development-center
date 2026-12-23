@@ -56,6 +56,7 @@ def color(reason):
 def render(run):
     meta = run.meta()
     tasks = run.rows()
+    assigned = run.assignments()
     roles = {t["id"]: t.get("role", "build") for t in meta["spec"]["tasks"]}
     events = list(run.db.execute("SELECT * FROM events ORDER BY seq"))
     attempts = list(run.db.execute("SELECT * FROM attempts ORDER BY start"))
@@ -94,7 +95,7 @@ def render(run):
     for row in attempts:
         reason = row["reason"] or "Interrupted"
         html.append(f"""<tr><td class="mono">{escape(row['task'])}</td><td>{row['n']}</td>
-<td>{escape(roles[row['task']])}</td><td>{row['event_count']}</td>
+<td>{escape(assigned.get((row['task'], row['n']), roles[row['task']]))}</td><td>{row['event_count']}</td>
 <td class="small {color(reason)}">{escape(reason.replace('_',' ').capitalize())}</td></tr>""")
     hints = []
     if status == "FAILED":

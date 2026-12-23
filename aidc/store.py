@@ -34,6 +34,10 @@ def save(path, data):
     os.replace(tmp, path)
 
 
+def new_job_id():
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
+
+
 class Run:
     def __init__(self, path, *, create=False, quiet=False):
         self.path = path
@@ -55,8 +59,8 @@ class Run:
             """)
 
     @classmethod
-    def create(cls, home, meta, quiet=False, *, queued=False):
-        job_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
+    def create(cls, home, meta, quiet=False, *, queued=False, job_id=None):
+        job_id = job_id or new_job_id()
         path = home / "jobs" / job_id
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         state = "QUEUED" if queued else "PENDING"
@@ -132,13 +136,26 @@ class Run:
             self.db.execute("UPDATE job SET state=?", (state,))
             self.event(None, state, note)
 
-    def start(self, key):
+    def start(self, key, role=None):
         with self.db:
             n = self.rows()[key]["tries"] + 1
             self.db.execute("UPDATE tasks SET state='RUNNING',tries=? WHERE id=?", (n, key))
             self.db.execute("INSERT INTO attempts(task,n,start) VALUES(?,?,?)", (key, n, time.time()))
-            self.event(key, "RUNNING", f"attempt {n}")
+            if role:
+                self.db.execute("CREATE TABLE IF NOT EXISTS assignments (task TEXT, n INTEGER, role TEXT, "
+                                "PRIMARY KEY(task,n))")
+                self.db.execute("INSERT INTO assignments VALUES(?,?,?)", (key, n, role))
+            self.event(key, "RUNNING", f"attempt {n}" + (" · " + role if role else ""))
         return n
+
+    def assignments(self):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assignments'").fetchone():
+            return {}
+        return {(key, n): role for key, n, role in self.db.execute("SELECT task,n,role FROM assignments")}
+
+    def failed_check(self, key):
+        return bool(self.db.execute("SELECT 1 FROM attempts WHERE task=? AND reason='CHECK_FAILED'",
+                                    (key,)).fetchone())
 
     def metering(self):
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'").fetchone():

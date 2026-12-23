@@ -105,11 +105,7 @@ def handoff(args):
         print(request)
         return 0
     require(args.output, "Choose a new --output manifest for the imported proposal")
-    with args.from_opencode.expanduser().open(encoding="utf-8") as file:
-        capture = Proposal()
-        capture.assistant_text(file.read(65537))
-    require(not capture.raw, "Refusing simulated tool calls in a proposal")
-    spec = assemble(brief, capture.decode())
+    spec = imported(brief, args.from_opencode)
     with args.output.expanduser().open("x", encoding="utf-8") as file:
         json.dump(spec, file, indent=2)
         file.write("\n")
@@ -117,11 +113,16 @@ def handoff(args):
     return 0
 
 
-async def propose(home, cfg, brief_path, output=None):
-    brief = json.loads(brief_path.expanduser().read_text())
-    message = prompt(brief)
-    if output and (output.exists() or output.is_symlink() or not output.parent.is_dir()):
-        raise Problem("Choose a new output file in an existing directory")
+def imported(brief, path):
+    with path.expanduser().open(encoding="utf-8") as file:
+        capture = Proposal()
+        capture.assistant_text(file.read(65537))
+    require(not capture.raw, "Refusing simulated tool calls in a proposal")
+    return assemble(brief, capture.decode())
+
+
+async def generate(home, cfg, brief, context=""):
+    message = prompt(brief) + context
     if resources(home)["disk"] < 1:
         raise Problem("Free at least 1 GiB on the state volume")
     model = cfg["model"]
@@ -154,7 +155,14 @@ async def propose(home, cfg, brief_path, output=None):
         if result.reason == "RATE_LIMIT" and result.retry_at:
             quota.remember(home, model, result.retry_at)
         raise Problem("Planner failed — " + result.reason)
-    spec = assemble(brief, capture.decode())
+    return assemble(brief, capture.decode()), folder
+
+
+async def propose(home, cfg, brief_path, output=None):
+    brief = json.loads(brief_path.expanduser().read_text())
+    if output and (output.exists() or output.is_symlink() or not output.parent.is_dir()):
+        raise Problem("Choose a new output file in an existing directory")
+    spec, folder = await generate(home, cfg, brief)
     data = (json.dumps(spec, indent=2) + "\n").encode()
     save(folder / "manifest.json", data)
     print("Review draft", folder / "manifest.json")

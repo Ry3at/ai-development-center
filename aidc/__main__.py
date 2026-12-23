@@ -16,7 +16,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, isolation, projects, queue, quota, report, service
+from . import background, isolation, missions, projects, queue, quota, report, service
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -87,6 +87,7 @@ def arguments(argv):
     access.add_argument("--live-project", metavar="NAME", help="allow live controls for one registered plan")
     access.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
     panel.add_argument("--port", type=int, default=8765)
+    missions.arguments(sub)
     project = sub.add_parser("project", help="manage reviewed Git checkouts and task plans")
     ops = project.add_subparsers(dest="operation", required=True)
     ops.add_parser("list")
@@ -182,7 +183,9 @@ def submission(home, args, cfg):
                 attempts={"smoke": 1, "demo": 2}.get(args.action, cfg["attempts"]))
 
 
-def prepare(home, args, cfg, meta):
+def prepare(home, args, cfg, run):
+    meta = run.meta()
+    missions.verify(home, cfg, meta, run.path.name)
     if meta.get("require_service") and not args.service:
         raise Problem("Resume this managed job with --service")
     if "project" in meta:
@@ -212,6 +215,8 @@ def execute(run, home, cfg, exe, sandbox, worker):
         ok = asyncio.run(launch(run, cfg, exe, sandbox))
     finally:
         run.control(False)
+    if "mission" in meta:
+        missions.finished(home, run)
     run.status()
     if exe and (cooldown := quota.active(home, meta["model"])):
         print(cooldown)
@@ -242,6 +247,7 @@ def main(argv=None, *, worker=False):
     if args.action == "deliver":
         from .files import deliver
         with closing(open_run(home, args.job)) as run:
+            missions.verify(home, None, run.meta(), run.path.name, delivery=True)
             return deliver(run, args.destination, args.source)
     if args.action == "queue":
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -294,6 +300,8 @@ def main(argv=None, *, worker=False):
             return planner.handoff(args)
         with exclusive(home):
             return asyncio.run(planner.propose(home, cfg, args.brief, args.output))
+    if args.action == "mission":
+        return missions.cli(home, cfg, args)
     if args.action == "project":
         return projects.cli(home, cfg, args)
     if args.action in {"init", "doctor"}:
@@ -323,7 +331,7 @@ def main(argv=None, *, worker=False):
             with closing(open_run(home, args.job)) as run:
                 if run.state() != "QUEUED":
                     raise Problem("Only a waiting job can be dispatched")
-                exe, sandbox = prepare(home, args, cfg, run.meta())
+                exe, sandbox = prepare(home, args, cfg, run)
                 if not run.leave_queue(managed=args.service):
                     raise Problem("Job left the queue before dispatch")
                 return execute(run, home, cfg, exe, sandbox, worker)
@@ -333,7 +341,7 @@ def main(argv=None, *, worker=False):
                     raise Problem("Use work to dispatch a queued job")
                 if run.state() in {"PASSED", "FAILED", "CANCELLED"}:
                     raise Problem("Job already finished. Submit a new job instead")
-                exe, sandbox = prepare(home, args, cfg, run.meta())
+                exe, sandbox = prepare(home, args, cfg, run)
                 return execute(run, home, cfg, exe, sandbox, worker)
         exe = None
         if args.action in {"run", "smoke"}:

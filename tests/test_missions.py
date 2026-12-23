@@ -1,0 +1,160 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from aidc import config, missions
+from aidc.demo import sample
+from aidc.dashboard import record
+
+
+class Missions(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.home = root / "state"
+        self.repo, spec = sample(root, True)
+        self.brief = root / "brief"
+        self.brief.write_text(json.dumps(dict(title="Arithmetic", goal="Implement add",
+                                              targets={"add.py": spec["checks"]}, checks=spec["checks"])))
+        self.raw = root / "proposal"
+        self.raw.write_text(json.dumps([{k: v for k, v in spec["tasks"][0].items() if k != "checks"}]))
+        exe = root / "worker"
+        exe.write_text(r"""#!/usr/bin/env python3
+from pathlib import Path
+import sys,json
+if '--help' in sys.argv:
+    print('--model --standalone --format --agent')
+    sys.exit(0)
+root = Path(__file__).parent
+agent, prompt = sys.argv[-2:]
+assert 'LOCAL ONLY' not in prompt
+if agent == 'aidc-planner':
+    assert 'unittest' not in prompt and not list(Path.cwd().iterdir())
+    (root/'request').write_text(prompt)
+    reply = (root/'proposal').read_text()
+elif agent == 'aidc-review':
+    assert 'diff --git' in prompt and not list(Path.cwd().iterdir())
+    reply = json.dumps(dict(verdict='reject' if (root/'reject').exists() else 'approve',reason='Checked'))
+elif agent in ('aidc-software', 'aidc-debug'):
+    assert 'Verified handoff:' in prompt
+    fail = (root/'broken').exists() and agent == 'aidc-software'
+    if agent == 'aidc-debug':
+        assert 'CHECK_FAILED' in prompt and 'Check 1 failed' in prompt
+    Path('add.py').write_text('def add(a,b): return ' + ('0' if fail else 'a+b'))
+    reply = 'Done'
+else:
+    raise AssertionError(agent)
+print(json.dumps(dict(type='text',part=dict(text=reply))))
+print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=50)))))
+""")
+        exe.chmod(0o700)
+        self.cfg = dict(config.load_config(self.home), opencode=str(exe), model="local/test", attempts=2)
+        self.config = self.home / "config.json"
+        self.config.write_text(json.dumps(self.cfg))
+        self.create = ("mission", "create", "math", self.repo, self.brief)
+        self.offline = ("--from-opencode", self.raw)
+        self.approve = ("mission", "approve", "math", "1", "--live")
+
+    def cli(self, *args, expected=0):
+        proc = subprocess.run([sys.executable, "-m", "aidc", "--home", self.home, *args],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, expected, proc.stdout + proc.stderr)
+        return proc.stdout
+
+    def test_role_defaults(self):
+        for path, role in [("README.md", "documents"), ("architecture.md", "architect"),
+                           ("train_model.py", "ai"), ("src/main.py", "software"),
+                           ("tests/model.py", "qa"), ("data.csv", "data"), ("ci.yml", "operations")]:
+            self.assertEqual(missions.specialist(path), role)
+
+    def test_persistent_revision_and_privacy(self):
+        self.assertEqual(self.cli("mission", "list"), "")
+        self.cli(*self.create, *self.offline)
+        self.cli(*self.create, *self.offline, expected=2)
+        self.cli("mission", "note", "math", "LOCAL ONLY")
+        self.cli("mission", "replan", "math", "1", *self.offline, expected=2)
+        self.cli("mission", "reject", "math", "1", "LOCAL ONLY")
+        self.brief.write_text("{}")
+        self.cli("mission", "replan", "math", "1", "--live")
+        request = (self.home.parent / "request").read_text()
+        self.assertIn("REJECTED", request)
+        self.assertNotIn("LOCAL ONLY", request)
+        self.assertNotIn("LOCAL ONLY", str(missions.catalog(self.home)))
+        self.cli(*self.approve, expected=2)
+        path = self.home / "export.json"
+        show = self.cli("mission", "show", "math", "--revision", "1", "--output", path)
+        self.assertIn("LOCAL ONLY", show)
+        self.assertIn("Revision 1 REJECTED", show)
+        self.assertIn("Revision 2 DRAFT", show)
+        self.assertEqual([t["role"] for t in json.loads(path.read_text())["tasks"]], ["software", "gate", "review"])
+        self.cli("mission", "show", "math", "--output", path, expected=2)
+
+    def test_pinned_policy_and_queue(self):
+        self.cli(*self.create, *self.offline)
+        self.cli(*self.approve[:-1], expected=2)
+        self.config.write_text(json.dumps(dict(self.cfg, attempts=4)))
+        self.cli(*self.approve, expected=2)
+        self.config.write_text(json.dumps(self.cfg))
+        job = self.cli(*self.approve).split()[-1]
+        self.cli(*self.approve, expected=2)
+        self.cli("mission", "accept", "math", job, expected=2)
+        (self.repo / "dirty").touch()
+        self.cli("dispatch", job, "--live", expected=2)
+        (self.repo / "dirty").unlink()
+        with record(self.home, job) as run:
+            meta = run.meta()
+            meta["spec"]["tasks"][0]["prompt"] = "different"
+            run.db.execute("UPDATE job SET meta=?", (json.dumps(meta),))
+            run.db.commit()
+        self.cli("dispatch", job, "--live", expected=2)
+        with record(self.home, job) as run:
+            del meta["mission"]
+            run.db.execute("UPDATE job SET meta=?", (json.dumps(meta),))
+            run.db.commit()
+        self.cli("dispatch", job, "--live", expected=2)
+        self.cli("cancel", job)
+        self.cli("mission", "replan", "math", "1", *self.offline)
+        self.assertIn("r2 DRAFT", self.cli("mission", "list"))
+
+    def test_debug_handoff_review_and_acceptance(self):
+        (self.home.parent / "broken").touch()
+        self.cli(*self.create, "--live")
+        job = self.cli(*self.approve).split()[-1]
+        self.cli("dispatch", job, "--live")
+        folder = self.home / "jobs" / job
+        handoff = json.loads((folder / "mission-review/1/handoff.json").read_text())
+        self.assertEqual([i["role"] for i in handoff["verified_inputs"]], ["debug", "gate"])
+        self.assertIn("local/test debug · 1/1", self.cli("usage"))
+        self.assertIn("AWAITING_ACCEPTANCE", self.cli("mission", "list"))
+        self.cli("mission", "accept", "math", "other", expected=2)
+        destination = self.home.parent / "delivered"
+        self.cli("deliver", job, destination, expected=2)
+        patch = folder / "result.patch"
+        original = patch.read_bytes()
+        patch.write_bytes(b"changed")
+        self.cli("mission", "accept", "math", job, expected=2)
+        patch.write_bytes(original)
+        self.cli("mission", "accept", "math", job)
+        self.assertIn("ACCEPTED", self.cli("mission", "list"))
+        self.cli("deliver", job, destination)
+        self.assertIn("return a+b", (destination / "add.py").read_text())
+        self.cli("mission", "replan", "math", "1", *self.offline, expected=2)
+        self.assertNotIn("return a+b", (self.repo / "add.py").read_text())
+
+    def test_review_veto_and_replan(self):
+        (self.home.parent / "reject").touch()
+        self.cli(*self.create, *self.offline)
+        job = self.cli(*self.approve).split()[-1]
+        self.cli("work", "--live", expected=1)
+        self.assertFalse((self.home / "jobs" / job / "result.patch").exists())
+        self.assertIn("r1 FAILED", self.cli("mission", "list"))
+        self.cli("mission", "accept", "math", job, expected=2)
+        self.cli("mission", "replan", "math", "1", "--live")
+        request = (self.home.parent / "request").read_text()
+        self.assertIn("REVIEW_REJECTED", request)
+        self.assertNotIn("Checked", request)
+        self.assertIn("r2 DRAFT", self.cli("mission", "list"))

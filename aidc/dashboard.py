@@ -64,7 +64,9 @@ def details(run, after=0):
     attempts = [dict(row) for row in run.db.execute(
         "SELECT task,n,start,end,reason,event_count FROM attempts ORDER BY start")]
     metering = run.metering()
+    assignments = run.assignments()
     for item in attempts:
+        item["role"] = assignments.get((item["task"], item["n"]))
         usage = metering.get((item["task"], item["n"]))
         item["usage"] = vars(usage) if usage else None
         item["hint"] = HINTS.get(item["reason"], "")

@@ -132,7 +132,7 @@ def drain(home, args, cfg, worker, prepare, execute):
             if resources(home)["disk"] < 1:
                 raise Problem("Free at least 1 GiB on the state volume")
             try:
-                exe, sandbox = prepare(home, args, cfg, run.meta())
+                exe, sandbox = prepare(home, args, cfg, run)
             except Problem as exc:
                 print("Deferred", item.key, exc, flush=True)
                 deferred += 1

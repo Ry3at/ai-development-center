@@ -80,10 +80,11 @@ def show(home):
             meta = run.meta()
             if meta["mode"] == "demo":
                 continue
+            assigned = run.assignments()
             roles = {t["id"]: t.get("role", "build") for t in meta["spec"]["tasks"]}
             meters = run.metering()
             for task, n in run.db.execute("SELECT task,n FROM attempts"):
-                role = roles[task]
+                role = assigned.get((task, n), roles[task])
                 if role != "gate":
                     include(meta["model"], "worker" if role == "build" else role, meters.get((task, n), Usage()))
     for path in (home / "plans").glob("*/usage.json"):
