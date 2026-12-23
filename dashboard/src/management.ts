@@ -6,7 +6,7 @@ export interface Policy {
   models?:Record<string,string>; workers?:number; token_limit?:number; cost_limit_usd?:number; recover_abandoned?:boolean;
 }
 export interface Scope {
-  root:string; members:Record<string,number>; models:string[]; workers:Record<string,string>;
+  root:string; model_options:Record<string,string[]>; members:Record<string,number>; models:string[]; workers:Record<string,string>;
 }
 interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];

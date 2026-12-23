@@ -85,7 +85,8 @@ def arguments(argv):
     panel = sub.add_parser("dashboard", help="start the local UI or export a demo snapshot")
     access = panel.add_mutually_exclusive_group()
     access.add_argument("--live-project", metavar="NAME", help="allow live controls for one registered plan")
-    access.add_argument("--manage", metavar="MISSION", help="manage one mission and drafts derived in this session")
+    access.add_argument("--manage", metavar="MISSION", action="append",
+                        help="manage this mission and derived drafts (repeatable)")
     panel.add_argument("--allow-model", action="append", default=[], metavar="PROVIDER/MODEL",
                        help="also allow this model for new drafts with --manage (repeatable)")
     access.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
@@ -113,6 +114,8 @@ def arguments(argv):
     work = sub.add_parser("work", help="process one snapshot of eligible queued jobs")
     work.add_argument("--live", action="store_true", help="also allow queued provider jobs")
     work.add_argument("--limit", type=int, help="maximum number of jobs to claim")
+    work.add_argument("--pick", action="append", metavar="JOB", default=[],
+                      help="run only selected jobs in this order (repeatable, prefix recovery IDs with recover:)")
     for p in (demo, run, smoke, resume, work, dispatch):
         modes = p.add_mutually_exclusive_group()
         if p in (demo, run, smoke):

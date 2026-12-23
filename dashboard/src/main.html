@@ -6,6 +6,7 @@
   <div class="heading"><div><h1>Run monitor</h1>
     <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
     @if (!offline) {<div class="actions">
+      <button [attr.aria-expanded]="showOperations()" (click)="showOperations.set(!showOperations())">Operations</button>
       <button [disabled]="!roles()['build']" [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">Plan editor</button>
       <button [attr.aria-expanded]="showMissions()" (click)="showMissions.set(!showMissions())">Missions ({{missions().length}})</button>
       <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
@@ -14,6 +15,9 @@
     </div>} @else {<span class="readonly">Read only · {{data().jobs.length}} demos</span>}
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
+  @if(!offline && token && showOperations()){
+    <operations-panel [request]="manageApi" [managed]="!!scope()" (openJob)="openMissionJob($event)"/>
+  }
   @if(!offline && token){<plan-editor [roles]="roles()" [hidden]="!editing()"/>}
   @if(!offline && showMissions()){
     <section class="projects missions">

@@ -112,9 +112,20 @@ a{{color:#106a65}}td{{overflow-wrap:anywhere}}.mono{{white-space:nowrap}}.title{
     return target
 
 
+def selection(home, picks, live):
+    """Select exact jobs before acknowledging a background batch. Never widen a stale selection."""
+    batch = [i for i in inventory(home) if i.state == "QUEUED" or (live and i.recover)]
+    if not picks:
+        return batch
+    index = {("recover:" if i.recover else "") + i.key: i for i in batch}
+    if len(picks) > 32 or len(set(picks)) != len(picks) or any(key not in index for key in picks):
+        raise Problem("Select up to 32 distinct waiting jobs or eligible recovery jobs")
+    return [index[key] for key in picks]
+
+
 def drain(home, args, cfg, worker, prepare, execute):
     """Called under the supervisor lock. Later submissions wait for a new batch."""
-    batch = [i for i in inventory(home) if i.state == "QUEUED" or (args.live and i.recover)]
+    batch = selection(home, args.pick, args.live)
     if worker:
         folder = home / "batches" / uuid.uuid4().hex
         folder.mkdir(parents=True, mode=0o700)

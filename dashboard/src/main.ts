@@ -1,3 +1,4 @@
+import {OperationsPanel} from './operations';
 import {MissionManager, Policy, Scope, Change} from './management';
 import {PlanEditor} from './editor';
 import {Component, signal, computed, OnDestroy} from '@angular/core';
@@ -32,7 +33,7 @@ interface Mission {
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
-@Component({imports:[TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
+@Component({imports:[OperationsPanel,TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
 class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
@@ -43,6 +44,7 @@ class Panel implements OnDestroy {
   scope = signal<Scope|null>(null);
   manageApi = (path:string,body?:object)=>this.api(path,!!body,'',body);
   missions = signal<Mission[]>([]);
+  showOperations = signal(false);
   showMissions = signal(false);
   missionName = signal('');
   mission = computed(()=>this.missions().find(m=>m.name===this.missionName())||this.missions()[0]);
@@ -193,6 +195,7 @@ class Panel implements OnDestroy {
     window.scrollTo({top:0});
   }
   openMissionJob(id:string){
+    this.showOperations.set(false);
     this.showMissions.set(false);
     this.filter.set('All');
     this.query.set('');

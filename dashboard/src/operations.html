@@ -1,0 +1,85 @@
+<section class="projects ops" aria-label="Operations">
+  <div class="between"><h2>Operations</h2>
+    @if(info();as data){<small>{{data.today.day}} UTC · Resets at midnight</small>}
+  </div>
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  @if(info();as data){
+    @let today = data.today;
+    <div class="ops-grid">
+      <div>
+        <h3>Daily model usage</h3>
+        <div class="ops-totals">
+          <div><small>Input + output tokens</small>
+            <strong>{{today.tokens.toLocaleString()}}</strong>
+            @if(today.token_limit){
+              <progress aria-label="Daily tokens" [max]="today.token_limit" [value]="today.tokens"></progress>
+              <small>Limit {{today.token_limit.toLocaleString()}}</small>
+            } @else {<small>No daily limit</small>}
+          </div>
+          <div><small>Reported cost</small>
+            <strong>${{today.reported_cost.toFixed(6)}}</strong>
+            @if(today.cost_limit){
+              <progress aria-label="Daily cost" [max]="today.cost_limit" [value]="today.reported_cost"></progress>
+              <small>Limit ${{today.cost_limit}}</small>
+            } @else {<small>No daily limit</small>}
+          </div>
+        </div>
+        @if(today.stop){<div class="alert">{{today.stop}} · New model calls paused</div>}
+        @if(today.incomplete||today.unknown_cost){
+          <p>Unfinished or unmetered calls · {{today.incomplete}}. Missing costs · {{today.unknown_cost}}.</p>
+        }
+        @for(a of today.agents;track a.role+' '+a.model){
+          <div class="meter-line">
+            <div class="between"><b>{{a.role}}</b><span>{{a.tokens.toLocaleString()}} tokens · {{a.calls}} calls</span></div>
+            <small>{{a.model}}</small>
+            <div class="meter"><i [style.width.%]="100*a.tokens/(today.tokens||1)"></i></div>
+          </div>
+        } @empty {<p>No model calls recorded today.</p>}
+      </div>
+      <div>
+        <h3>Agent workload</h3>
+        @if(data.roles.length){
+          <table>
+            <thead><tr><th>Agent</th><th>Active</th><th>Ready</th><th>Waiting</th><th>Paused</th></tr></thead>
+            <tbody>
+              @for(r of data.roles;track r.role){
+                <tr><th>{{r.role}}</th><td [class.working]="r.active">{{r.active}}</td>
+                  <td>{{r.ready}}</td><td>{{r.waiting}}</td><td>{{r.paused}}</td></tr>
+              }
+            </tbody>
+          </table>
+          <p>Ready tasks have passed prerequisites. Active includes verification and jobs awaiting crash recovery.</p>
+        } @else {<p>No outstanding tasks.</p>}
+        <p>Worker isolation · {{data.isolated_workers?'Bubblewrap':'Host account'}}</p>
+      </div>
+    </div>
+    <div class="between"><h3>Open jobs · {{data.jobs.length}}</h3>
+      @if(managed()){
+        <button class="primary" (click)="start()" [disabled]="busy()||!!error()||!picks().length">Start live batch ({{picks().length}})</button>
+      }
+    </div>
+    @if(managed()){
+      <p>Select approved missions in run order. Jobs run one at a time. Recovery requires an idle supervisor and released worker lock.</p>
+    }
+    @if(notice()){<p class="ops-notice" role="status">{{notice()}}</p>}
+    @for(j of data.jobs;track j.id){
+      <div class="between ops-job">
+        <div>
+          <strong>{{j.mission?j.mission+' r'+j.revision:j.title}}</strong> · {{j.state}}
+          <p>{{j.id}} · {{j.isolated?'Isolated checks':'Host checks'}}{{j.recovery?' · Recovery enabled':''}}</p>
+          @if(j.hold){<small>{{j.hold}}</small>}
+        </div>
+        <div class="actions">
+          @if(j.pick;as pick){
+            @let pos = picks().indexOf(pick);
+            <button [disabled]="busy()||(pos===-1&&picks().length>=32)" [attr.aria-pressed]="pos!==-1"
+              [attr.aria-label]="'Select '+j.mission" (click)="toggle(pick)">
+              {{pos===-1?(pick.startsWith('recover:')?'Select recovery':'Select'):'#'+(pos+1)+' · Remove'}}
+            </button>
+          }
+          <button (click)="openJob.emit(j.id)">Inspect</button>
+        </div>
+      </div>
+    } @empty {<p>No jobs waiting, running or interrupted.</p>}
+  } @else if(!error()){<p>Reading queue and usage…</p>}
+</section>

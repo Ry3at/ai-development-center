@@ -182,3 +182,18 @@ print(json.dumps({'type':'step_start'}),flush=True)
         self.assertTrue(job.leave_queue(managed=True))
         self.cli("reconcile")
         self.assertIn("with --service", self.cli("resume", job.path.name, expected=2))
+
+    def test_selected_queue_order_and_stale_ids(self):
+        a, b, c = self.submit(), self.submit(), self.submit()
+        picks = ["--pick", c.path.name, "--pick", b.path.name]
+        self.cli("work", *picks, "--pick", "invalid", expected=2)
+        self.cli("work", *picks, "--pick", c.path.name, expected=2)
+        self.assertEqual([x.state() for x in (a, b, c)], ["QUEUED"]*3)
+        with patch.object(service, "check_manager"):
+            argv, _ = service.command(arguments(["work", *picks, "--service"]), self.home)
+        self.assertEqual(argv[-5:], [*picks, "--service"])
+        output = self.cli("work", *picks)
+        self.assertLess(output.index(c.path.name), output.index(b.path.name))
+        self.assertEqual([x.state() for x in (a, b, c)], ["QUEUED", "PASSED", "PASSED"])
+        self.cli("work", "--pick", a.path.name, *picks, expected=2)
+        self.assertEqual(a.state(), "QUEUED")

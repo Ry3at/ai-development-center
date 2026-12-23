@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from . import agents, missions, planner, routing
+from . import agents, missions, planner, queue, quota, routing, usage
 from .config import Problem, load_config
 from .dashboard import PATCH_LIMIT, record
 from .spec import require
@@ -28,18 +28,41 @@ def differences(previous, current):
 class Management:
     def __init__(self, home, name, extra_models=()):
         self.home = home
-        self.root = name
+        names = [name] if isinstance(name, str) else name
+        self.root = names[0]
+        self.options = {}
+        self.members = {}
         with missions.database(home) as db:
-            template = missions.snapshot(db, missions.latest(db, name))
-        self.members = {name: template}
-        choices = [template["model"], *template.get("policy", {}).get("models", {}).values(), *extra_models]
-        for model in choices:
-            routing.validate({"models": {"review": model}}, template["model"])
-        self.models = list(dict.fromkeys(choices))
+            for key in names:
+                template = missions.snapshot(db, missions.latest(db, key))
+                self.members[key] = template
+                choices = [template["model"], *template.get("policy", {}).get("models", {}).values(), *extra_models]
+                for model in choices:
+                    routing.validate({"models": {"review": model}}, template["model"])
+                self.options[key] = list(dict.fromkeys(choices))
 
     def settings(self):
-        return dict(root=self.root, models=self.models, workers=agents.WORKERS,
-                    members={k: v["mission_revision"] for k, v in self.members.items()})
+        members = self.members
+        return dict(root=self.root, models=self.options[self.root], workers=agents.WORKERS,
+                    model_options={k: self.options[k] for k in members},
+                    members={k: v["mission_revision"] for k, v in members.items()})
+
+    def batch(self, body):
+        picks = body.get("picks")
+        require(set(body) == {"action", "picks"} and isinstance(picks, list) and picks
+                and all(isinstance(p, str) for p in picks), "Select approved mission jobs")
+        cfg = load_config(self.home)
+        usage.admit(self.home, cfg)
+        args = ["work", "--live"]
+        for item, pick in zip(queue.selection(self.home, picks, True), picks, strict=True):
+            with record(self.home, item.key) as run:
+                require(self.controls(run), "Job outside this management session")
+                meta = run.meta()
+                require(not meta.get("require_service"), "Use the CLI with --service for this job")
+                missions.verify(self.home, cfg, meta, item.key)
+                quota.admit(self.home, meta["model"])
+                args.extend(["--pick", pick])
+        return args
 
     def current(self, db, name):
         require(isinstance(name, str) and name in self.members, "Mission outside this management session")
@@ -139,6 +162,7 @@ class Management:
                     created = name
                 snapshot = missions.snapshot(db, missions.latest(db, created))
                 db.commit()
+                self.options[created] = self.options[name]
                 self.members = {**self.members, created: snapshot}
                 return {"name": created}
             fields = {"action", "mission", "revision", "job"}
@@ -160,7 +184,7 @@ class Management:
         missions.new_name(db, name)
         missions.check_policy(parent, cfg)
         settings = routing.validate(body["policy"], parent["model"])
-        require(all(m in self.models for m in settings.get("models", {}).values()), "Model outside the launch list")
+        require(all(m in self.options[parent["mission"]] for m in settings.get("models", {}).values()), "Model outside the launch list")
         bounds = parent.get("policy", {})
         for key in ("workers", "token_limit", "cost_limit_usd"):
             if key in bounds:

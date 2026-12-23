@@ -128,7 +128,7 @@
               <label>Model for {{role}}
                 <select [attr.aria-label]="'Model for '+role" (change)="d.models[role]=$any($event.target).value">
                   <option value="" [selected]="!d.models[role]">Default · {{r.model}}</option>
-                  @for(m of scope().models;track m){
+                  @for(m of scope().model_options[name()];track m){
                     @if(m!==r.model){<option [value]="m" [selected]="m===d.models[role]">{{m}}</option>}
                   }
                 </select>

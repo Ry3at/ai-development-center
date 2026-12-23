@@ -304,3 +304,64 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         with record(self.home, job) as run:
             self.assertEqual(run.state(), "PASSED")
             self.assertEqual(run.rows()["addition"]["tries"], 1)
+
+    async def test_operations_batch_enforces_selection_and_scope(self):
+        other = self.session("other")
+        job = (await self.post(self.approve))["job"]
+        outside = (await other.post("/v1/management", json=dict(self.approve, mission="other"))).json()["job"]
+        await self.post(self.draft)
+        child = (await self.post(dict(self.approve, mission="child")))["job"]
+        path = "/v1/operations"
+        self.assertEqual((await self.client.get(path, headers={"Authorization":""})).status_code, 401)
+        self.assertTrue(all(j["pick"] is None for j in (await self.session().get(path)).json()["jobs"]))
+        combined = (await self.session(["math", "other"]).get(path)).json()
+        self.assertEqual([j["pick"] for j in combined["jobs"]], [job, outside, None])
+        view = (await self.client.get(path)).json()
+        self.assertEqual([j["pick"] for j in view["jobs"]], [job, None, child])
+        self.assertEqual(sum(r["ready"] for r in view["roles"]), 3)
+        self.assertEqual(sum(r["waiting"] for r in view["roles"]), 6)
+        for text in ["PRIVATE", "unittest", str(self.home.parent), "Add two integers"]:
+            self.assertNotIn(text, json.dumps(view))
+        for picks in [[], None, [job, job], [child, outside], [job, "recover:"+child], [job, {}]]:
+            await self.post(dict(action="batch", picks=picks), 409)
+        self.assertEqual((await self.post(dict(action="batch", picks=[child, job]))), {"accepted":True})
+        for _ in range(240):
+            await asyncio.sleep(.05)
+            with record(self.home, job) as run:
+                if run.state() == "PASSED":
+                    break
+        view = (await self.client.get(path)).json()
+        self.assertEqual([j["id"] for j in view["jobs"]], [outside])
+        self.assertEqual(view["today"]["tokens"], 520)
+        self.assertEqual(view["jobs"][0]["state"], "QUEUED")
+        with record(self.home, child) as first, record(self.home, job) as second:
+            self.assertLess(first.db.execute("SELECT max(end) FROM attempts").fetchone()[0],
+                            second.db.execute("SELECT min(start) FROM attempts").fetchone()[0])
+        await self.post(dict(action="batch", picks=[child, job]), 409)
+
+    async def test_selected_recovery_requires_opt_in_and_explicit_pick(self):
+        root = self.home.parent
+        (root / "policy").write_text(json.dumps(dict(recover_abandoned=True)))
+        self.cli("create", "retry", self.repo, root / "brief", "--from-opencode", self.raw,
+                 "--policy", root / "policy")
+        self.client = self.session(["math", "retry"])
+        keys = []
+        for name in ("math", "retry"):
+            key = (await self.post(dict(self.approve, mission=name)))["job"]
+            keys.append(key)
+            with record(self.home, key) as run:
+                run.leave_queue()
+        view = (await self.client.get("/v1/operations")).json()
+        self.assertEqual([j["pick"] for j in view["jobs"]], [None, "recover:"+keys[1]])
+        await self.post(dict(action="batch", picks=["recover:"+keys[0]]), 409)
+        await self.post(dict(action="batch", picks=[keys[1]]), 409)
+        await self.post(dict(action="batch", picks=["recover:"+keys[1]]))
+        for _ in range(200):
+            await asyncio.sleep(.05)
+            with record(self.home, keys[1]) as run:
+                if run.state() == "PASSED":
+                    break
+        with record(self.home, keys[1]) as run:
+            self.assertEqual(run.state(), "PASSED")
+        with record(self.home, keys[0]) as run:
+            self.assertEqual(run.state(), "PENDING")

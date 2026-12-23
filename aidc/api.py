@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import agents, missions, planner, projects
+from . import agents, missions, operations, planner, projects
 from .management import Management
 from .config import Problem, capacity, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
@@ -97,6 +97,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             json.dumps(body, ensure_ascii=False).encode()
         except (ValueError, RecursionError, Problem):
             raise HTTPException(400, "Invalid JSON command") from None
+        if body.get("action") == "batch":
+            args = await run_in_threadpool(manager.batch, body)
+            await run_in_threadpool(launch, *args)
+            return {"accepted": True}
         if not isinstance(body.get("mission"), str) or body["mission"] not in manager.members:
             raise HTTPException(403, "Mission is read-only")
         return await run_in_threadpool(manager.submit, body)
@@ -118,6 +122,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     @app.get("/v1/jobs")
     def jobs():
         return board(home)
+
+    @app.get("/v1/operations")
+    def overview():
+        return operations.snapshot(home, manager)
 
     @app.get("/v1/resources")
     def profile():
