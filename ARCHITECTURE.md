@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev3
+## Software architecture · laptop edition 0.3.0.dev4
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -255,7 +255,8 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 |---|---|
 | `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
 | `GET /v1/management/{name}` | Inspect an authorized revision, including the full task manifest and the complete verified patch and digest when awaiting acceptance. |
-| `POST /v1/management` | Create an offline or planner-generated draft, approve and queue, reject or accept a result. |
+| `GET /v1/management/{name}/history?base=N` | Read revision states, decision times, linked jobs and structured outcomes. Compare the latest tasks with revision N, defaulting to the previous revision when available. |
+| `POST /v1/management` | Create or revise a draft locally or through OpenCode, approve and queue, reject or accept a result. |
 | `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
 | `GET /v1/missions` | Read current revisions, states, linked jobs, task graphs, model routes, limits and selected lesson counts. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
@@ -273,7 +274,11 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 POST commands reject query parameters. Only the management command accepts a body, bounded to 512 KiB of UTF-8 JSON with duplicate keys rejected. Other commands still take no input. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. They cannot provide checkout paths, editable file lists, check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
-The `--manage` flag is mutually exclusive with live registration control and offline export. It captures the current mission snapshot. The server keeps an in-memory authorization list for that snapshot and snapshots created through the session. A revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. Live planning sends no worker prompts, commands, notes or inherited lessons.
+The `--manage` flag is mutually exclusive with live registration control and offline export. It captures the current mission snapshot. The server keeps an in-memory authorization list for that snapshot and snapshots created through the session. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
+
+The `revise` action binds the current revision and job ID. An offline update supplies instructions and prerequisites for every editing task. The server preserves IDs and file assignments, validates the graph and rebuilds verification and review. A failed edit rolls back draft supersession. After rejection, failure, cancellation or a missing job, live replanning can regroup the original targets. It adds the previous graph, state, attempt codes and explicitly selected lessons to the original planner input. Worker prompts, check arguments, notes and rejection text stay out of that call. Only the submitting session advances its authorization after commit. Every new revision requires independent approval.
+
+History reads the authorized mission in a SQLite read transaction. It compares tasks by ID and returns changes to prompts, roles, files, prerequisites and checks. It omits free-text memory entries and rejection reasons. Earlier jobs remain available for inspection without reopening their execution controls.
 
 Management writes use the same supervisor lock and decision logic as CLI operations. Unique mission names prevent successful duplicate creation. State and revision checks prevent repeated approval or a second dispatch. Approval queues a job without starting it. The existing background launcher rechecks its binding and policy before execution. Acceptance requires the passed job ID and the digest from the result view. AIDC verifies the saved patch again. A truncated or modified patch cannot be accepted in the interface. These controls belong to the session bearer token. Browser confirmation dialogs remind the operator about data sharing and cost.
 
@@ -290,7 +295,7 @@ The following items extend the local API and CLI.
 | Worker queue | Locally claim ready tasks first. Add Redis and Celery for distributed execution if needed | More than one worker host, durable scheduling across hosts |
 | Isolation | Rootless containers per task, resource limits, read-only dependency caches, scoped outbound access | Before unattended work on less-trusted projects |
 | Planning | Persist explicit review decisions and link multiple proposals to one project | Multi-user review |
-| User interface | Compare draft revisions and approval history | Durable review records |
+| User interface | Compare proposals across missions and filter decisions by reviewer | Multi-user review |
 | Integrations | GitLab feature branches, merge requests and CI results. Optional Rocket.Chat notifications through a transactional outbox | Explicit credentials and human approval of external actions |
 
 ### Proposed extensions to the API and reliability model

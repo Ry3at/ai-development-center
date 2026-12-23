@@ -219,3 +219,16 @@ This milestone used local stand-ins for planner, worker and reviewer calls. No n
 .venv/bin/python -m unittest discover -s tests -v
 (cd dashboard && npm run build && npm test && npm run test:connected && npm run test:management)
 ```
+
+## Development build 0.3.0.dev4 · December 23, 2026
+
+All **137 Python tests passed in 199.528 seconds** on the desktop. An earlier sandboxed run had one error during LibreOffice conversion. The full desktop run passed the PDF and DOCX round trip. The Angular build, all three Chromium suites, runtime diagnostics and discovery of ten OpenCode profiles passed.
+
+| Check | Evidence |
+|---|---|
+| Revision integrity | API tests rejected cycles, edited file lists, check commands, role changes, mismatched jobs and stale sessions. A failed edit preserved the previous draft. A valid dependency change rebuilt the final verification prerequisites. |
+| Replanning | Tests blocked planner calls for a draft and queued job. Replanning after rejection or cancellation produced an unqueued draft. The recorded planner input contained the previous state and excluded the private rejection explanation. |
+| Browser review | Chromium exercised rejection, replanning, manual editing and comparison of revision 3 with revisions 2 and 1. The comparison fit a 390-pixel viewport. Reviewing the latest draft showed its changes with approval disabled until acknowledgement. |
+| Saved missions | Separate Chromium sessions blocked non-GET and external requests. The six-task `centroid-lab` draft exposed four editable workers. The three-task `arithmetic-v1` review displayed the verified addition patch. Both remained at revision 1. |
+
+The managed workflow used local OpenCode stand-ins. This build made no new external inference requests. The earlier live arithmetic smoke result is recorded under 0.3.0.dev2.

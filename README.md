@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev3
+# AI Development Center · 0.3.0.dev4
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -75,7 +75,9 @@ After the offline quick start, run `./local dashboard --manage lab`. For the pre
 
 Choose **Review plan** to inspect file ownership, instructions and commands. **Approve and queue** makes a job eligible for a live batch. **Start live job** dispatches that specific job. After verification, use **Manage** and **Review result** to inspect and accept the patch. Acceptance leaves your source checkout untouched. See the [management guide](TEAMS.md#manage-a-mission-in-the-dashboard) for model selection, permissions and recovery.
 
-Keep the management URL private. Its bearer token authorizes provider calls and decisions for the selected scope and permits reading the corresponding task prompts and check arguments. Use this mode only with trusted missions and provider-approved content.
+Use **Revise plan** to change instructions and dependencies locally under the same mission name. **History** compares the current plan with any earlier revision. After a rejection, failure, cancellation or missing job, **Replan with OpenCode** can also propose a replacement. Each draft needs fresh approval.
+
+Keep the management URL private. Its bearer token authorizes provider calls and decisions for the selected scope and permits reading current and historical task prompts and check arguments. Use this mode only with trusted missions and provider-approved content.
 
 For a new checkout on Linux x86-64, build the optional components once. The tested toolchain was Python 3.14 and Node 26. The CLI continues to work independently.
 

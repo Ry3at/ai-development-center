@@ -63,7 +63,15 @@ The **Missions** panel opens on the selected revision. Only that mission and the
 6. Monitor **Timeline**, **Events**, **Usage** and **Patch**. A waiting job can be cancelled. Request a cooperative stop for an active job and use **Resume live job** for an interrupted one. Attempts already made count toward the original limit. A job that requires the systemd user service needs `./local resume JOB_ID --live --service`.
 7. Choose **Manage** for the selected job, then **Review result**. Inspect the complete verified diff and either accept that result or reject the revision with a reason. Deliver accepted files from the terminal with `./local deliver JOB_ID NEW_FOLDER`. No browser action applies, commits or publishes a patch.
 
-The dashboard creates a new mission when you change assignments or budgets. Use the existing plan editor and CLI replan workflow for a new revision under the same name. An external revision change invalidates management for the previous snapshot. Restart the dashboard to authorize the new one.
+### Revise and compare a mission
+
+Select **Revise plan** on a draft to edit worker instructions and prerequisites locally. The editor disables dependencies that would create a cycle. **Save revision** keeps the mission name and records the previous draft as `SUPERSEDED`. AIDC rebuilds the final verification step to cover every branch. Saving leaves the new draft unqueued. Use **New mission** to change assignments or budgets.
+
+After rejection, failure, cancellation or loss of the linked job, you can edit locally or choose **Replan with OpenCode**. Confirming replanning discards unsaved edits and sends the original goal, targets, roles, any selected lessons, previous task graph, state and attempt outcomes to the planner. Notes and rejection text stay local. Planning may incur charges outside the execution budget. To give the workers specific feedback from a rejection, edit the new draft before approval.
+
+Choose **History** to see decision times, unsuccessful attempts and budget stops. Expand an earlier revision and choose **Inspect job** to open its job when available. **Review plan** automatically compares the latest two revisions. Use **Compare with** to select an earlier one. AIDC matches tasks by ID, so a renamed task appears as a removal and an addition. Check the changes before approving a fresh execution budget.
+
+If you revise through the CLI or another dashboard session, restart the dashboard to authorize the new revision. The standalone **Plan editor** and `mission replan --from-editor` remain available for file-based editing.
 
 ## Project memory and mission policies
 

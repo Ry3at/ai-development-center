@@ -94,3 +94,11 @@ The dashboard can now manage the CLI-selected mission and new missions derived w
 The server keeps the original checkout, targets, checks and attempt count. New drafts require approval before entering the live queue. Operators can start, stop, resume or cancel eligible jobs and inspect a verified patch before acceptance. The ordinary dashboard retains read-only provider access. Existing missions and global OpenCode configuration were preserved.
 
 Local integration tests covered browser workflows and a real background supervisor using a disposable OpenCode stand-in. The new management path still needs longer live workload evaluation. The CLI remains responsible for creating the initial trusted mission, changing the project scope and delivering accepted files.
+
+## Mission revisions and review history · 0.3.0.dev4
+
+The [managed dashboard](TEAMS.md#revise-and-compare-a-mission) can save changes to worker instructions and prerequisites under the same mission name. AIDC checks for cycles, rebuilds final verification and preserves the earlier revision. Every replacement starts as a draft with its own approval step.
+
+The history panel compares the current plan with any earlier revision and links decisions to job results. After a rejection, failure, cancellation or loss of the linked job, operators can request a new proposal through OpenCode. The planner receives structured outcomes. Private notes and rejection explanations stay local.
+
+The CLI and dashboard share the rules for replacing a draft. A revision saved in one session invalidates older management sessions for that mission. Existing mission records and OpenCode configuration were preserved.
