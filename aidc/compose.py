@@ -39,6 +39,8 @@ def compose(path):
         tasks.extend(group)
         tasks.append(dict(id="gate-" + name, role="gate", files=[], depends_on=leaves(group),
                           prompt="Run the integration checks for " + name, checks=spec["checks"]))
+    for stream in streams:
+        require(set(stream["depends_on"]) <= names, "Unknown stream dependency")
     if "review" in data:
         tasks.append(dict(id="final-review", role="review", files=[], depends_on=leaves(tasks),
                           prompt=data["review"], checks=data["checks"]))

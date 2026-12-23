@@ -13,6 +13,12 @@ from .spec import require, validate
 from .store import save
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs), "Duplicate field in model output")
+    return result
+
+
 class Proposal(Capture):
     def __init__(self):
         super().__init__(True)
@@ -29,7 +35,7 @@ class Proposal(Capture):
         if text.startswith(("```json\n", "```\n")) and text.endswith("```"):
             text = text.split("\n", 1)[1][:-3]
         try:
-            return json.loads(text)
+            return json.loads(text, object_pairs_hook=unique_fields)
         except (ValueError, RecursionError):
             raise Problem("Planner did not return valid JSON") from None
 

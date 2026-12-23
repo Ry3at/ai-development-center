@@ -56,6 +56,7 @@ def color(reason):
 def render(run):
     meta = run.meta()
     tasks = run.rows()
+    roles = {t["id"]: t.get("role", "build") for t in meta["spec"]["tasks"]}
     events = list(run.db.execute("SELECT * FROM events ORDER BY seq"))
     attempts = list(run.db.execute("SELECT * FROM attempts ORDER BY start"))
     submitted = events[0]["ts"]
@@ -89,10 +90,11 @@ def render(run):
     html.append("""</tbody></table></div><div class="hint"><b class="good">■ Verified</b>
  &nbsp; <b class="warn">■ Unverified</b> &nbsp; · &nbsp; Gaps include setup, waiting and integration checks.</div></section>
 <section><h2>Attempt results</h2><div class="scroll"><table><thead><tr><th>Task</th><th>Try</th>
-<th>Events</th><th>Outcome</th></tr></thead><tbody>""")
+<th>Role</th><th>Events</th><th>Outcome</th></tr></thead><tbody>""")
     for row in attempts:
         reason = row["reason"] or "Interrupted"
-        html.append(f"""<tr><td class="mono">{escape(row['task'])}</td><td>{row['n']}</td><td>{row['event_count']}</td>
+        html.append(f"""<tr><td class="mono">{escape(row['task'])}</td><td>{row['n']}</td>
+<td>{escape(roles[row['task']])}</td><td>{row['event_count']}</td>
 <td class="small {color(reason)}">{escape(reason.replace('_',' ').capitalize())}</td></tr>""")
     hints = []
     if status == "FAILED":

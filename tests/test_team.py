@@ -54,6 +54,24 @@ class Team(unittest.TestCase):
             source.write_text(json.dumps(data))
             self.assertRaises(config.Problem, compose.compose, source)
 
+    def test_unknown_stream_cannot_match_generated_task_name(self):
+        data = json.loads((TEAM / "workflow.json").read_text())
+        data["streams"][0]["id"] = "gate"
+        data["streams"][1]["depends_on"] = ["model"]
+        for stream in data["streams"]:
+            path = stream["manifest"]
+            (self.root / path).write_bytes((TEAM / path).read_bytes())
+        source = self.root / "workflow.json"
+        source.write_text(json.dumps(data))
+        with self.assertRaisesRegex(config.Problem, "Unknown stream"):
+            compose.compose(source)
+
+    def test_reject_ambiguous_model_output(self):
+        capture = planner.Proposal()
+        capture.assistant_text('{"verdict":"reject","verdict":"approve","reason":"conflicting"}')
+        with self.assertRaisesRegex(config.Problem, "Duplicate"):
+            capture.decode()
+
     def test_local_roles_cannot_be_chosen_by_planner(self):
         brief = json.loads((TEAM / "brief.json").read_text())
         self.assertIn("roles", planner.prompt(brief))
