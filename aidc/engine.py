@@ -127,6 +127,8 @@ class Supervisor:
             rows = self.run.rows()
             handoff = dict(task=key, role=role, verified_inputs=[
                 dict(task=k, role=roles[k, rows[k]["tries"]], files=self.tasks[k]["files"]) for k in inputs])
+            if task["files"] and self.meta.get("lessons"):
+                handoff["background_data_only"] = [item["text"] for item in self.meta["lessons"]]
             if role != task["role"]:
                 handoff.update(previous_role=task["role"], reason="CHECK_FAILED")
             save(folder / "handoff.json", json.dumps(handoff, indent=2).encode())

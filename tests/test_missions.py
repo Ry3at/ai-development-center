@@ -32,6 +32,7 @@ if '--help' in sys.argv:
 root = Path(__file__).parent
 agent, prompt = sys.argv[-2:]
 assert 'LOCAL ONLY' not in prompt
+(root/agent).write_text(prompt)
 if agent == 'aidc-planner':
     assert 'unittest' not in prompt and not list(Path.cwd().iterdir())
     (root/'request').write_text(prompt)
@@ -64,6 +65,42 @@ print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(proc.returncode, expected, proc.stdout + proc.stderr)
         return proc.stdout
+
+    def test_cross_mission_lessons_require_explicit_selection(self):
+        from aidc.workspace import git
+        self.cli(*self.create, *self.offline)
+        self.cli("mission", "note", "math", "LOCAL ONLY")
+        lesson = self.cli("mission", "remember", "math", "Support negative inputs").split()[-1]
+        git(self.repo, "commit", "-qm", "Next revision", "--allow-empty")
+        history = self.cli("mission", "recall", self.repo)
+        self.assertIn("Support negative inputs", history)
+        self.assertNotIn("LOCAL ONLY", history)
+        self.cli("mission", "create", "plain", self.repo, self.brief, "--live")
+        self.assertNotIn("negative inputs", (self.home.parent / "request").read_text())
+        create = ("mission", "create", "followup", self.repo, self.brief, "--live")
+        self.cli(*create, "--context", str(int(lesson)-1), expected=2)
+        self.cli(*create, "--context", lesson, "--context", lesson, expected=2)
+        self.cli(*create, "--context", lesson)
+        self.assertIn("Support negative inputs", (self.home.parent / "request").read_text())
+        self.assertNotIn("negative inputs", str(missions.catalog(self.home, graphs=True)))
+        job = self.cli("mission", "approve", "followup", "1", "--live").split()[-1]
+        self.cli("dispatch", job, "--live")
+        self.assertIn("Support negative inputs", (self.home.parent / "aidc-software").read_text())
+        self.assertNotIn("negative inputs", (self.home.parent / "aidc-review").read_text())
+
+    def test_lessons_cannot_cross_checkouts_or_unrelated_history(self):
+        from aidc.workspace import git
+        self.cli(*self.create, *self.offline)
+        lesson = self.cli("mission", "remember", "math", "Private lesson").split()[-1]
+        other, _ = sample(self.home.parent, True)
+        def blocked(source):
+            self.assertNotIn("Private lesson", self.cli("mission", "recall", source))
+            self.cli("mission", "create", "unrelated", source, self.brief, "--context", lesson,
+                     *self.offline, expected=2)
+        blocked(other)
+        git(self.repo, "checkout", "--orphan", "new")
+        git(self.repo, "commit", "-qm", "Different history")
+        blocked(self.repo)
 
     def test_role_defaults(self):
         for path, role in [("README.md", "documents"), ("architecture.md", "architect"),
