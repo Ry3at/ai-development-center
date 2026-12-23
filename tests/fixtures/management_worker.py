@@ -22,6 +22,10 @@ elif agent == "aidc-review":
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
 else:
     assert agent in ("aidc-software", "aidc-debug")
+    if (root / "hold").exists():
+        import time
+        (root / "running").touch()
+        time.sleep(12)
     Path("add.py").write_text("def add(a,b): return a+b\n")
     reply = "Done"
 print(json.dumps(dict(type="text", part=dict(text=reply))))

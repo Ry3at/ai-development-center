@@ -81,7 +81,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
         if not manager:
             raise HTTPException(403, "Launch with --manage MISSION")
         try:
-            body = json.loads((await request.body()).decode(), object_pairs_hook=planner.unique_fields)
+            raw = await request.body()
+            if len(raw) != int(request.headers["content-length"]):
+                raise ValueError()
+            body = json.loads(raw.decode(), object_pairs_hook=planner.unique_fields)
             if not isinstance(body, dict):
                 raise ValueError()
             json.dumps(body, ensure_ascii=False).encode()
@@ -230,6 +233,8 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
                 if run.state() != ("QUEUED" if action == "start" else "INTERRUPTED"):
                     raise Problem("Job is no longer eligible for this command")
                 if managed:
+                    if meta.get("require_service"):
+                        raise Problem("Use the CLI with --service to resume this managed job")
                     missions.verify(home, load_config(home), meta, key)
                 else:
                     projects.verify(home, meta, load_config(home))

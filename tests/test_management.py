@@ -9,6 +9,7 @@ from aidc import config, missions
 from aidc.__main__ import main
 from aidc.demo import sample
 from aidc.dashboard import record
+from aidc.store import exclusive
 
 try:
     import httpx
@@ -149,6 +150,42 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
             patch.write_bytes(original)
         await self.post(decision)
         self.assertEqual((await self.client.get("/v1/management/child")).json()["state"], "ACCEPTED")
+
+    async def test_stop_and_resume_only_the_authorized_job(self):
+        root = self.home.parent
+        self.cli("create", "retry", self.repo, root / "brief", "--from-opencode", self.raw)
+        control = self.session("retry")
+        result = await control.post("/v1/management", json=dict(self.approve, mission="retry"))
+        job = result.json()["job"]
+        route = f"/v1/jobs/{job}"
+        hold = root / "hold"
+        hold.touch()
+        self.assertEqual((await control.post(route+"/start")).status_code, 202)
+        for _ in range(150):
+            if (root / "running").exists():
+                break
+            await asyncio.sleep(.05)
+        self.assertTrue((root / "running").exists())
+        self.assertEqual((await self.client.post(route+"/stop")).status_code, 403)
+        self.assertEqual((await control.post(route+"/stop")).status_code, 202)
+        hold.unlink()
+
+        async def wait_for(state):
+            for _ in range(200):
+                await asyncio.sleep(.05)
+                try:
+                    with exclusive(self.home), record(self.home, job) as run:
+                        if run.state() == state:
+                            return run.rows()["addition"]["tries"]
+                except config.Problem:
+                    continue
+            self.fail(f"Job never reached {state}")
+
+        self.assertEqual(await wait_for("INTERRUPTED"), 1)
+        self.assertEqual((await self.client.post(route+"/resume")).status_code, 403)
+        self.assertEqual((await control.post(route+"/resume")).status_code, 202)
+        self.assertEqual(await wait_for("PASSED"), 2)
+        self.assertEqual((await control.post(route+"/resume")).status_code, 409)
 
     async def test_cancel_and_control_authorization(self):
         job = (await self.post(self.approve))["job"]
