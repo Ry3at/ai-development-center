@@ -345,11 +345,14 @@ def catalog(home, *, graphs=False):
         return []
     with database(home) as db:
         result = []
-        for name, in db.execute("SELECT name FROM missions ORDER BY name"):
+        for name, saved in db.execute("SELECT name,policy FROM missions ORDER BY name"):
             row = latest(db, name)
             spec = json.loads(row["spec"])
             item = dict(name=name, revision=row["n"], state=state(home, row), job=row["job"], title=spec["title"])
             if graphs:
+                policy = json.loads(saved)
+                item.update(model=policy["model"], policy=policy.get("policy", {}),
+                            lesson_count=len(policy.get("lessons", [])))
                 rows = None
                 if row["job"] and (home / "jobs" / row["job"] / "run.db").is_file():
                     with record(home, row["job"]) as run:

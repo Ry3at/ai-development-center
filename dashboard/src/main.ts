@@ -14,18 +14,22 @@ interface Usage {
 interface Resources {
   configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
 }
-interface Attempt { role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface Policy {
+  models?:Record<string,string>; workers?:number; token_limit?:number; cost_limit_usd?:number; recover_abandoned?:boolean;
+}
+interface Attempt { model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
   base:string; model:string; usage:Usage; attempts:Attempt[]; events:Entry[];
-  registration:string|null; budget:number; tasks:Task[]; patch?:Patch;
+  registration:string|null; policy?:Policy; budget:number; tasks:Task[]; patch?:Patch;
 }
 interface Plan {
   id:string; name:string; title:string; base:string; model:string; attempts:number;
   checks:number; isolated:boolean; enabled:boolean; tasks:Task[];
 }
 interface Mission {
+  model:string; policy:Policy; lesson_count:number;
   name:string; title:string; state:string; revision:number; job:string|null; tasks:Task[];
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
@@ -42,6 +46,7 @@ class Panel implements OnDestroy {
   showMissions = signal(false);
   missionName = signal('');
   mission = computed(()=>this.missions().find(m=>m.name===this.missionName())||this.missions()[0]);
+  routes = computed(()=>Object.entries(this.mission()?.policy.models||{}));
   plans = signal<Plan[]>([]);
   showPlans = signal(false);
   editing = signal(false);

@@ -51,11 +51,17 @@ try {
   cli('init');
   const config=join(state,'config.json');
   writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:'/bin/false',model:'test/offline'}));
-  cli('mission','create','math',source,'examples/brief.json','--from-opencode',raw);
+  const policy=join(home,'policy.json');
+  writeFileSync(policy,JSON.stringify({workers:1,models:{review:'test/reviewer'},token_limit:2500,
+    cost_limit_usd:0.25,recover_abandoned:true}));
+  cli('mission','create','math',source,'examples/brief.json','--from-opencode',raw,'--policy',policy);
   await button('Missions (1)').click();
   const missions=page.locator('.missions');
   await missions.getByText('DRAFT',{exact:true}).waitFor();
   assert.equal(await missions.locator('.node').count(),5);
+  await missions.getByText('review test/reviewer').waitFor();
+  await missions.getByText('Recovery enabled for live batches').waitFor();
+  await missions.getByText('Cost threshold $0.25').waitFor();
   await missions.locator('.node').filter({hasText:'mission-review'}).click();
   await missions.getByText('Independent review of prerequisite changes').waitFor();
   await page.setViewportSize({width:390,height:820});
@@ -64,6 +70,9 @@ try {
   const queued=cli('mission','approve','math','1','--live').trim().split(' ').at(-1);
   await button('Open job '+queued).click();
   await page.locator('.summary [data-state=QUEUED]').waitFor();
+  await button('Usage').click();
+  await page.getByText('Mission dispatch thresholds').waitFor();
+  assert.equal(await page.locator('.policy progress').getAttribute('max'),'2500');
   assert.equal(await button('Start live job').count(),0);
   assert.equal(await button('Cancel job').count(),0);
   cli('cancel',queued);

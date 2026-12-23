@@ -34,6 +34,23 @@
             <button (click)="openMissionJob(m.job)">Open job {{m.job}}</button>
           }
         </div>
+        <div class="policy">
+          <div class="facts">
+            <span>Default model <b>{{m.model}}</b></span>
+            @if(m.policy.workers;as workers){<span>Worker limit <b>{{workers}}</b></span>}
+            @if(m.policy.token_limit;as tokens){<span>Token threshold <b>{{tokens.toLocaleString()}}</b></span>}
+            @if(m.policy.cost_limit_usd;as cost){<span>Cost threshold <b>${{cost}}</b></span>}
+            @if(m.policy.recover_abandoned){<span>Recovery enabled for live batches</span>}
+            @if(m.lesson_count){<span>Selected lessons <b>{{m.lesson_count}}</b></span>}
+          </div>
+          @if(routes().length){
+            <div class="facts">
+              @for(route of routes();track route[0]){
+                <span><span class="role">{{route[0]}}</span> {{route[1]}}</span>
+              }
+            </div>
+          }
+        </div>
         <task-graph [tasks]="m.tasks"/>
         <p>Review the full plan and decision history in your terminal.</p>
         <code>./local mission show {{m.name}} --revision {{m.revision}}</code>
@@ -99,7 +116,7 @@
     <article>
       @if(detail();as d){
         <div class="summary">
-          <div class="eyebrow">{{d.mode==='demo'?'Offline demo':d.model}} · #{{d.id.slice(-8)}}</div>
+          <div class="eyebrow">{{d.mode==='demo'?'Offline demo':(d.policy?.models?'Default model · ':'')+d.model}} · #{{d.id.slice(-8)}}</div>
           <div class="title"><h2>{{d.title}}</h2><span class="badge" [attr.data-state]="d.state">{{pretty(d.state)}}</span></div>
           <div class="facts"><span><b>{{d.passed}} / {{d.total}}</b> tasks</span><span><b>{{d.tries}}</b> attempts</span>
             <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
@@ -140,6 +157,22 @@
           }
           @case('Usage'){
             <h3>OpenCode usage</h3>
+            @if(d.policy?.token_limit || d.policy?.cost_limit_usd){
+              <div class="policy">
+                <b>Mission dispatch thresholds</b>
+                @if(d.policy.token_limit;as tokens){
+                  <label>Input + output · {{d.usage.input+d.usage.output}} / {{tokens}} tokens
+                    <progress [max]="tokens" [value]="d.usage.input+d.usage.output"></progress>
+                  </label>
+                }
+                @if(d.policy.cost_limit_usd;as cost){
+                  <label>Reported cost · {{d.usage.cost===null?'Unknown':'$'+d.usage.cost.toFixed(6)}} / ${{cost}}
+                    @if(d.usage.cost!==null){<progress [max]="cost" [value]="d.usage.cost"></progress>}
+                  </label>
+                }
+                <p>Checked before each new call. Running calls can exceed these amounts.</p>
+              </div>
+            }
             @if(d.usage.steps){
               <p>Reported across {{d.usage.steps}} metered steps, including retries. Billing may differ.</p>
               <div class="usage">
@@ -159,8 +192,8 @@
             @for(a of d.attempts;track a.task+'-'+a.n){
               <div class="task">
                 <strong>{{a.task}} ×{{a.n}} @if(a.role){· {{a.role}}}</strong>
-                <span>{{a.event_count}} events</span>
-                @if(a.usage;as u){<code>{{u.input}} in · {{u.output}} out</code>} @else {<small>Unmetered</small>}
+                <span>{{a.event_count}} events @if(a.model){· {{a.model}}}</span>
+                @if(a.usage;as u){<code>{{u.input}} in · {{u.output}} out</code>} @else {<small>{{a.role==='gate'?'Local check':'Unmetered'}}</small>}
               </div>
             }
           }

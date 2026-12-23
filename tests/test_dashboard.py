@@ -100,7 +100,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         _, spec = sample(self.home, True)
         spec["tasks"][0]["prompt"] = "PRIVATE_PROMPT"
         with missions.database(self.home, write=True) as db:
-            db.execute("INSERT INTO missions VALUES(?,?,?)", ("example", "PRIVATE_GOAL", str(self.home)))
+            policy = dict(source=str(self.home), model="test/local", lessons=[dict(id=1, text="PRIVATE_LESSON")],
+                          policy=dict(workers=1, models=dict(review="test/reader")))
+            db.execute("INSERT INTO missions VALUES(?,?,?)", ("example", "PRIVATE_GOAL", json.dumps(policy)))
             db.execute("INSERT INTO plans(name,n,spec,origin) VALUES(?,?,?,?)",
                        ("example", 1, json.dumps(spec), "import"))
             missions.remember(db, "example", 1, "NOTE", "PRIVATE_NOTE")
@@ -109,6 +111,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post(path)).status_code, 405)
         data = (await self.client.get(path)).json()
         self.assertEqual(data[0]["state"], "DRAFT")
+        self.assertEqual(data[0]["lesson_count"], 1)
+        self.assertEqual(data[0]["policy"]["models"]["review"], "test/reader")
         self.assertEqual(data[0]["tasks"][0]["files"], ["add.py"])
         for secret in ["PRIVATE", "unittest", str(self.home)]:
             self.assertNotIn(secret, json.dumps(data))
