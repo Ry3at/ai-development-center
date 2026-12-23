@@ -1,8 +1,8 @@
 // Real FastAPI, Chromium and offline workers. No live authority or profile changes.
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {mkdtempSync, rmSync, readFileSync} from 'node:fs';
+import {spawn, execFileSync} from 'node:child_process';
+import {mkdtempSync, rmSync, readFileSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -14,7 +14,9 @@ const port=listener.address().port;
 listener.close();
 await once(listener,'close');
 const home=mkdtempSync(join(tmpdir(),'aidc-connected-'));
-const server=spawn('.venv/bin/python',['-m','aidc','--home',home,'dashboard','--port',String(port)],
+const state=join(home,'state');
+const cli=(...args)=>execFileSync('.venv/bin/python',['-m','aidc','--home',state,...args],{cwd:'..',encoding:'utf8'});
+const server=spawn('.venv/bin/python',['-m','aidc','--home',state,'dashboard','--port',String(port)],
   {cwd:'..',stdio:['ignore','pipe','inherit']});
 const exited=once(server,'exit');
 let browser;
@@ -41,6 +43,32 @@ try {
   assert.equal(await page.locator('.task').count(),5);
   await button('Patch').click();
   await page.getByText('+def add',{exact:false}).first().waitFor();
+  const source=join(home,'example');
+  const raw=join(home,'proposal.json');
+  const tasks=JSON.parse(readFileSync('../examples/job.json')).tasks;
+  writeFileSync(raw,JSON.stringify(tasks.map(({checks,...task})=>task)));
+  cli('intake',source,...['add','multiply','total','test_mathops'].map(k=>'examples/arithmetic/'+k+'.py'));
+  cli('init');
+  const config=join(state,'config.json');
+  writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:'/bin/false',model:'test/offline'}));
+  cli('mission','create','math',source,'examples/brief.json','--from-opencode',raw);
+  await button('Missions (1)').click();
+  const missions=page.locator('.missions');
+  await missions.getByText('DRAFT',{exact:true}).waitFor();
+  assert.equal(await missions.locator('.node').count(),5);
+  await missions.locator('.node').filter({hasText:'mission-review'}).click();
+  await missions.getByText('Independent review of prerequisite changes').waitFor();
+  await page.setViewportSize({width:390,height:820});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({width:1280,height:820});
+  const queued=cli('mission','approve','math','1','--live').trim().split(' ').at(-1);
+  await button('Open job '+queued).click();
+  await page.locator('.summary [data-state=QUEUED]').waitFor();
+  assert.equal(await button('Start live job').count(),0);
+  assert.equal(await button('Cancel job').count(),0);
+  cli('cancel',queued);
+  await page.locator('.summary [data-state=CANCELLED]').waitFor();
+  console.log('Mission graph, queue updates and read-only job navigation passed in Chromium');
   await button('Plan editor').click();
   const editor=page.locator('plan-editor');
   const field=name=>editor.getByLabel(name);

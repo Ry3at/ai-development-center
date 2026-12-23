@@ -12,7 +12,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import agents, projects
+from . import agents, missions, projects
 from .config import Problem, capacity, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
 from .demo import sample
@@ -61,6 +61,10 @@ def create_app(home, token, port, *, live_project=None):
         return {"build": "Use the existing OpenCode build agent and its configured permissions.",
                 **agents.WORKERS, "review": agents.READ_ONLY["review"],
                 "gate": "Run the local checks against verified prerequisites. No model invocation."}
+
+    @app.get("/v1/missions")
+    def mission_plans():
+        return missions.catalog(home, graphs=True)
 
     @app.get("/v1/projects")
     def plans():

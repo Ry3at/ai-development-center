@@ -7,6 +7,7 @@
     <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
     @if (!offline) {<div class="actions">
       <button [disabled]="!roles()['build']" [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">Plan editor</button>
+      <button [attr.aria-expanded]="showMissions()" (click)="showMissions.set(!showMissions())">Missions ({{missions().length}})</button>
       <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
       <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
       <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
@@ -14,6 +15,34 @@
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
   @if(!offline && token){<plan-editor [roles]="roles()" [hidden]="!editing()"/>}
+  @if(!offline && showMissions()){
+    <section class="projects missions">
+      <div class="between"><h2>Missions</h2>
+        @if(mission();as m){
+          <select aria-label="Mission" [value]="m.name" (change)="missionName.set($any($event.target).value)">
+            @for(option of missions();track option.name){
+              <option [value]="option.name" [selected]="option.name===m.name">{{option.name}}</option>
+            }
+          </select>
+        }
+      </div>
+      @if(mission();as m){
+        <h3>{{m.title}}</h3>
+        <div class="facts">
+          <span>Revision {{m.revision}}</span><strong>{{m.state.replaceAll('_',' ')}}</strong>
+          @if(m.job && m.state!=='MISSING'){
+            <button (click)="openMissionJob(m.job)">Open job {{m.job}}</button>
+          }
+        </div>
+        <task-graph [tasks]="m.tasks"/>
+        <p>Review the full plan and decision history in your terminal.</p>
+        <code>./local mission show {{m.name}} --revision {{m.revision}}</code>
+      } @else {
+        <p>Create a mission in your terminal to track its plan, checks and review here.</p>
+        <code>./local mission create --help</code>
+      }
+    </section>
+  }
   @if(!offline && showPlans()){
     <section class="projects">
       <div class="between"><h2>Registered projects</h2>
@@ -93,7 +122,7 @@
             @if(d.attempts.length){
               <div class="axis"><span></span><div class="between"><span>0 s</span><span>{{(span(d)/2).toFixed(2)}} s</span><span>{{span(d).toFixed(2)}} s</span></div></div>
               @for(a of d.attempts;track a.task+'-'+a.n){
-                <div class="attempt"><span>{{a.task}} <small>×{{a.n}}</small></span>
+                <div class="attempt"><span>{{a.task}} <small>×{{a.n}} @if(a.role){· {{a.role}}}</small></span>
                   <div class="track"><div [class.verified]="a.reason==='verified'" [class.running]="!a.end"
                     [style.left.%]="100*(a.start-start(d))/span(d)" [style.width.%]="100*(end(a)-a.start)/span(d)"
                     [title]="a.reason||'Running'"></div></div>
@@ -129,7 +158,7 @@
             } @else {<p>{{d.mode==='demo'?'Offline demo · no model requests.':'No step usage reported.'}}</p>}
             @for(a of d.attempts;track a.task+'-'+a.n){
               <div class="task">
-                <strong>{{a.task}} ×{{a.n}}</strong>
+                <strong>{{a.task}} ×{{a.n}} @if(a.role){· {{a.role}}}</strong>
                 <span>{{a.event_count}} events</span>
                 @if(a.usage;as u){<code>{{u.input}} in · {{u.output}} out</code>} @else {<small>Unmetered</small>}
               </div>

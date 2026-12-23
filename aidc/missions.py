@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 
-from . import planner
+from . import planner, projects
 from .compose import leaves
 from .config import Problem, resources
 from .dashboard import record
@@ -247,15 +247,22 @@ def show(home, db, args):
             stream.write("\n")
 
 
-def catalog(home):
+def catalog(home, *, graphs=False):
     if not (home / "missions.db").is_file():
         return []
     with database(home) as db:
         result = []
         for name, in db.execute("SELECT name FROM missions ORDER BY name"):
             row = latest(db, name)
-            result.append(dict(name=name, revision=row["n"], state=state(home, row), job=row["job"],
-                               title=json.loads(row["spec"])["title"]))
+            spec = json.loads(row["spec"])
+            item = dict(name=name, revision=row["n"], state=state(home, row), job=row["job"], title=spec["title"])
+            if graphs:
+                rows = None
+                if row["job"] and (home / "jobs" / row["job"] / "run.db").is_file():
+                    with record(home, row["job"]) as run:
+                        rows = run.rows()
+                item["tasks"] = projects.graph(spec, rows)
+            result.append(item)
         return result
 
 

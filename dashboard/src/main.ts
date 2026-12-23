@@ -14,7 +14,7 @@ interface Usage {
 interface Resources {
   configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
 }
-interface Attempt { usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface Attempt { role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
@@ -24,6 +24,9 @@ interface Detail extends Job {
 interface Plan {
   id:string; name:string; title:string; base:string; model:string; attempts:number;
   checks:number; isolated:boolean; enabled:boolean; tasks:Task[];
+}
+interface Mission {
+  name:string; title:string; state:string; revision:number; job:string|null; tasks:Task[];
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
@@ -35,6 +38,10 @@ class Panel implements OnDestroy {
   resources = signal<Resources|null>(null);
   streaming = signal(false);
   private stream?:AbortController;
+  missions = signal<Mission[]>([]);
+  showMissions = signal(false);
+  missionName = signal('');
+  mission = computed(()=>this.missions().find(m=>m.name===this.missionName())||this.missions()[0]);
   plans = signal<Plan[]>([]);
   showPlans = signal(false);
   editing = signal(false);
@@ -124,8 +131,10 @@ class Panel implements OnDestroy {
     if(this.loading||this.offline) return;
     this.loading=true;
     try {
-      const [board,plans,resources]=await Promise.all([
-        this.api<Board>('jobs'),this.api<Plan[]>('projects'),this.api<Resources>('resources')]);
+      const [board,plans,resources,missions]=await Promise.all([
+        this.api<Board>('jobs'),this.api<Plan[]>('projects'),this.api<Resources>('resources'),
+        this.api<Mission[]>('missions')]);
+      this.missions.set(missions);
       this.resources.set(resources);
       this.data.set(board);
       this.plans.set(plans);
@@ -155,6 +164,12 @@ class Panel implements OnDestroy {
         void this.watch(id,d.events.at(-1)?.seq||0);
       if(this.tab()==='Patch' && !this.patch()) await this.open('Patch');
     } catch(e){this.error.set(String(e));}
+  }
+  openMissionJob(id:string){
+    this.showMissions.set(false);
+    this.filter.set('All');
+    this.query.set('');
+    void this.select(id);
   }
   setFilter(f:string){this.filter.set(f); void this.match();}
   search(q:string){this.query.set(q); void this.match();}
