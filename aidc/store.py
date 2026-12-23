@@ -16,13 +16,17 @@ from .routing import model_for
 from .diagnostics import HINTS, event_summary
 
 
+class SupervisorBusy(Problem):
+    """The state directory is already in use by another supervisor."""
+
+
 @contextmanager
 def exclusive(home):
     with (home / "supervisor.lock").open("a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as e:
-            raise Problem("Another job is active in this state directory. Use status") from e
+            raise SupervisorBusy("Another job is active in this state directory. Use status") from e
         yield
 
 

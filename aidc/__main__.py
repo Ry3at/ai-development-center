@@ -16,7 +16,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, isolation, missions, projects, queue, quota, report, service, usage
+from . import background, isolation, missions, portfolio, projects, queue, quota, report, service, usage
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -93,6 +93,7 @@ def arguments(argv):
     access.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
     panel.add_argument("--port", type=int, default=8765)
     missions.arguments(sub)
+    portfolio.arguments(sub)
     project = sub.add_parser("project", help="manage reviewed Git checkouts and task plans")
     ops = project.add_subparsers(dest="operation", required=True)
     ops.add_parser("list")
@@ -194,6 +195,8 @@ def submission(home, args, cfg):
 
 def prepare(home, args, cfg, run):
     meta = run.meta()
+    if run.state() == "QUEUED" and (reason := portfolio.hold(home, run.path.name)):
+        raise Problem(reason)
     missions.verify(home, cfg, meta, run.path.name)
     if run.state() != "QUEUED" and meta.get("policy", {}).get("recover_abandoned"):
         # Check before changing job control state. The supervisor lock prevents competing starts.
@@ -318,6 +321,8 @@ def main(argv=None, *, worker=False):
             return planner.handoff(args)
         with exclusive(home):
             return asyncio.run(planner.propose(home, cfg, args.brief, args.output))
+    if args.action == "portfolio":
+        return portfolio.cli(home, args, queue.drain, prepare, execute)
     if args.action == "mission":
         return missions.cli(home, cfg, args)
     if args.action == "project":
