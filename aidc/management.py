@@ -1,0 +1,134 @@
+"""Session-scoped mission controls. Only the CLI supplies a checkout, targets and checks."""
+import asyncio
+import hashlib
+import json
+
+from . import agents, missions, planner, routing
+from .config import Problem, load_config
+from .dashboard import PATCH_LIMIT, record
+from .spec import require
+from .store import exclusive
+
+
+class Management:
+    def __init__(self, home, name, extra_models=()):
+        self.home = home
+        self.root = name
+        with missions.database(home) as db:
+            template = missions.snapshot(db, missions.latest(db, name))
+        self.members = {name: template}
+        choices = [template["model"], *template.get("policy", {}).get("models", {}).values(), *extra_models]
+        for model in choices:
+            routing.validate({"models": {"review": model}}, template["model"])
+        self.models = list(dict.fromkeys(choices))
+
+    def settings(self):
+        return dict(root=self.root, models=self.models, workers=agents.WORKERS,
+                    members={k: v["mission_revision"] for k, v in self.members.items()})
+
+    def current(self, db, name):
+        require(isinstance(name, str) and name in self.members, "Mission outside this management session")
+        row = missions.latest(db, name)
+        require(missions.snapshot(db, row) == self.members[name],
+                "Mission changed. Open a new management session for the latest revision")
+        return row
+
+    def inspect(self, name):
+        with missions.database(self.home) as db:
+            row = self.current(db, name)
+            meta = self.members[name]
+            state = missions.state(self.home, row)
+            result = dict(name=name, revision=row["n"], state=state, job=row["job"], spec=meta["spec"],
+                          base=meta["base"], model=meta["model"], attempts=meta["attempts"],
+                          policy=meta.get("policy", {}), isolated=meta["isolate_checks"],
+                          lesson_ids=[item["id"] for item in meta.get("lessons", [])])
+            if state == "AWAITING_ACCEPTANCE":
+                with record(self.home, row["job"]) as run:
+                    path = run.path / "result.patch"
+                    require(not path.is_symlink() and path.is_file(), "Missing or invalid mission patch")
+                    with path.open("rb") as stream:
+                        data = stream.read(PATCH_LIMIT + 1)
+                    digest = hashlib.sha256(data).hexdigest()
+                    require(len(data) <= PATCH_LIMIT and digest == missions.outcome(db, row).get("patch_sha256"),
+                            "Patch incomplete or changed. Inspect the job locally")
+                    result.update(patch=data.decode("utf-8"), digest=digest)
+            return result
+
+    def controls(self, run):
+        name = run.meta().get("mission")
+        if not name or name not in self.members:
+            return False
+        with missions.database(self.home) as db:
+            row = self.current(db, name)
+            return row["job"] == run.path.name and not row["decision"]
+
+    def submit(self, body):
+        action = body.get("action")
+        name = body.get("mission")
+        cfg = load_config(self.home)
+        with exclusive(self.home), missions.database(self.home, write=True) as db:
+            row = self.current(db, name)
+            require(type(body.get("revision")) is int and body["revision"] == row["n"], "Stale mission revision")
+            if action == "create":
+                created = self.create(db, cfg, self.members[name], body)
+                snapshot = missions.snapshot(db, missions.latest(db, created))
+                db.commit()
+                self.members = {**self.members, created: snapshot}
+                return {"name": created}
+            fields = {"action", "mission", "revision", "job"}
+            if action == "accept":
+                fields.add("digest")
+                require(isinstance(body.get("digest"), str)
+                        and body["digest"] == missions.outcome(db, row).get("patch_sha256"),
+                        "Inspect the verified patch before acceptance")
+            if action == "reject":
+                fields.add("reason")
+            require(set(body) == fields and body["job"] == row["job"], "Invalid decision or stale job")
+            job = missions.decide(self.home, db, cfg, row, action, job=row["job"], text=body.get("reason"))
+            return dict(name=name, job=job)
+
+    def create(self, db, cfg, parent, body):
+        require(set(body) == {"action", "mission", "revision", "name", "title", "goal", "mode",
+                              "assignments", "prompts", "policy"}, "Invalid draft fields")
+        name = body["name"]
+        missions.new_name(db, name)
+        missions.check_policy(parent, cfg)
+        settings = routing.validate(body["policy"], parent["model"])
+        require(all(m in self.models for m in settings.get("models", {}).values()), "Model outside the launch list")
+        bounds = parent.get("policy", {})
+        for key in ("workers", "token_limit", "cost_limit_usd"):
+            if key in bounds:
+                require(key in settings and settings[key] <= bounds[key], "Cannot raise or remove " + key)
+        require(not settings.get("recover_abandoned") or bounds.get("recover_abandoned"),
+                "Recovery was not enabled for this template")
+        policy = {k: parent[k] for k in ("source", "base", "mode", "attempts", "model", "opencode",
+                                         "isolate_checks", "require_service")}
+        policy["policy"] = settings
+
+        source = db.execute("SELECT brief FROM missions WHERE name=?", (parent["mission"],)).fetchone()
+        brief = json.loads(source[0])
+        editing = {t["id"]: t for t in parent["spec"]["tasks"] if t["files"]}
+        roles = body["assignments"]
+        require(isinstance(roles, dict) and roles.keys() == editing.keys(), "Assign every editing task")
+        brief.update(title=body["title"], goal=body["goal"],
+                     roles={path: roles[key] for key, t in editing.items() for path in t["files"]})
+        planner.prompt(brief)
+        prompts = body["prompts"]
+        if body["mode"] == "offline":
+            require(isinstance(prompts, dict) and prompts.keys() == editing.keys(), "Supply each worker prompt")
+            items = [dict(id=key, files=t["files"], depends_on=t["depends_on"], prompt=prompts[key])
+                     for key, t in editing.items()]
+            spec = planner.assemble(brief, items)
+            origin = "dashboard"
+        elif body["mode"] == "live":
+            require(prompts == {}, "Live planning takes the goal and assigned targets only")
+            planner_cfg = dict(cfg, model=routing.model_for(policy, "planner"))
+            spec, folder = asyncio.run(planner.generate(self.home, planner_cfg, brief))
+            origin = folder.name
+        else:
+            raise Problem("Choose offline or live planning")
+        missions.add_review(brief, spec)
+        db.execute("INSERT INTO missions VALUES(?,?,?)", (name, json.dumps(brief), json.dumps(policy)))
+        missions.save_draft(db, name, 1, spec, origin)
+        missions.remember(db, name, 1, "TEMPLATE", parent["mission"] + " r" + str(parent["mission_revision"]))
+        return name

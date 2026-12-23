@@ -132,7 +132,8 @@ def launch_panel(home, args):
         raise Problem("Install requirements-dashboard.txt in .venv to serve the dashboard") from exc
     token = secrets.token_urlsafe(32)
     addr = "127.0.0.1"
-    app = create_app(home, token, args.port, live_project=args.live_project)
+    app = create_app(home, token, args.port, live_project=args.live_project,
+                     manage=args.manage, allow_models=args.allow_model)
     try:
         listener = socket.socket()
         listener.bind((addr, args.port))

@@ -283,14 +283,23 @@ def draft(home, db, cfg, args, brief, n, context=""):
         origin = "editor"
     if origin != "editor":
         add_review(brief, spec)
-    db.execute("INSERT INTO plans(name,n,spec,origin) VALUES(?,?,?,?)", (args.name, n, json.dumps(spec), origin))
-    remember(db, args.name, n, "DRAFT", origin)
+    save_draft(db, args.name, n, spec, origin)
     print("Draft", args.name, "revision", n, "· inspect with ./local mission show", args.name)
 
 
+def save_draft(db, name, n, spec, origin):
+    db.execute("INSERT INTO plans(name,n,spec,origin) VALUES(?,?,?,?)", (name, n, json.dumps(spec), origin))
+    remember(db, name, n, "DRAFT", origin)
+
+
+def new_name(db, name):
+    require(isinstance(name, str) and re.fullmatch("[a-z][a-z0-9_-]{0,39}", name),
+            "Use a lowercase mission name up to 40 characters")
+    require(not db.execute("SELECT 1 FROM missions WHERE name=?", (name,)).fetchone(), "Mission already exists")
+
+
 def create(home, db, cfg, args):
-    require(re.fullmatch("[a-z][a-z0-9_-]{0,39}", args.name), "Use a lowercase mission name up to 40 characters")
-    require(not db.execute("SELECT 1 FROM missions WHERE name=?", (args.name,)).fetchone(), "Mission already exists")
+    new_name(db, args.name)
     source = args.repo.expanduser().resolve()
     require(not home.is_relative_to(source) and not source.is_relative_to(home), "Separate source and state")
     policy = dict(source=str(source), base=revision(source), mode="run", attempts=cfg["attempts"],
@@ -319,7 +328,29 @@ def approve(home, db, cfg, row):
     remember(db, row["name"], row["n"], "APPROVED", job)
     db.commit()
     with closing(Run.create(home, meta, queued=True, quiet=True, job_id=job)):
-        print("Queued", job)
+        return job
+
+
+def decide(home, db, cfg, row, action, *, job=None, text=None):
+    current = state(home, row)
+    name, n = row["name"], row["n"]
+    if action == "approve":
+        require(current == "DRAFT", "Only a new draft can be approved")
+        return approve(home, db, cfg, row)
+    if action == "accept":
+        require(current == "AWAITING_ACCEPTANCE" and row["job"] == job,
+                "Accept the exact passed job after reviewing its patch")
+        verify_patch(home, db, row)
+        db.execute("UPDATE plans SET decision='ACCEPTED' WHERE name=? AND n=?", (name, n))
+        remember(db, name, n, "ACCEPTED", job)
+    elif action == "reject":
+        require(current in {"DRAFT", "AWAITING_ACCEPTANCE"}, "No pending decision")
+        require(isinstance(text, str) and 0 < len(text.strip()) <= 2000 and text.isprintable(), "Invalid rejection reason")
+        db.execute("UPDATE plans SET decision='REJECTED' WHERE name=? AND n=?", (name, n))
+        remember(db, name, n, "REJECT", text)
+    else:
+        raise Problem("Unknown mission decision")
+    return row["job"]
 
 
 def show(home, db, args):
@@ -384,25 +415,17 @@ def cli(home, cfg, args):
         if action in {"approve", "reject", "replan"}:
             require(n == args.revision, "Stale mission revision")
         current = state(home, row)
-        if action in {"note", "reject", "remember"}:
+        if action in {"note", "remember"}:
             require(0 < len(args.text.strip()) <= 2000 and args.text.isprintable(), "Invalid memory entry")
-            if action == "reject":
-                require(current in {"DRAFT", "AWAITING_ACCEPTANCE"}, "No pending decision")
-                db.execute("UPDATE plans SET decision='REJECTED' WHERE name=? AND n=?", (args.name, n))
             if action == "remember":
                 seq = remember(db, args.name, n, "LESSON", args.text)
                 print("Saved project lesson", seq)
             else:
-                remember(db, args.name, n, action.upper(), args.text)
-        elif action == "approve":
-            require(current == "DRAFT", "Only a new draft can be approved")
-            approve(home, db, cfg, row)
-        elif action == "accept":
-            require(current == "AWAITING_ACCEPTANCE" and row["job"] == args.job,
-                    "Accept the exact passed job after reviewing its patch")
-            verify_patch(home, db, row)
-            db.execute("UPDATE plans SET decision='ACCEPTED' WHERE name=? AND n=?", (args.name, n))
-            remember(db, args.name, n, "ACCEPTED", args.job)
+                remember(db, args.name, n, "NOTE", args.text)
+        elif action in {"approve", "accept", "reject"}:
+            job = decide(home, db, cfg, row, action, job=getattr(args, "job", None), text=getattr(args, "text", None))
+            if action == "approve":
+                print("Queued", job)
         elif action == "replan":
             if current == "DRAFT" and args.from_editor:
                 db.execute("UPDATE plans SET decision='SUPERSEDED' WHERE name=? AND n=?", (args.name, n))

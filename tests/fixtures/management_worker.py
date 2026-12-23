@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Offline OpenCode stand-in used by the API and connected dashboard tests."""
+import json
+from pathlib import Path
+import sys
+
+if "--help" in sys.argv:
+    print("--model --standalone --format --agent")
+    sys.exit(0)
+
+agent, prompt = sys.argv[-2:]
+root = Path(__file__).parent
+model = sys.argv[sys.argv.index("--model") + 1]
+assert model.startswith("test/")
+assert "PRIVATE" not in prompt
+if agent == "aidc-planner":
+    assert not list(Path.cwd().iterdir()) and "unittest" not in prompt
+    (root / "planner-input").write_text(prompt)
+    reply = (root / "proposal.json").read_text()
+elif agent == "aidc-review":
+    assert "diff --git" in prompt and not list(Path.cwd().iterdir())
+    reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+else:
+    assert agent in ("aidc-software", "aidc-debug")
+    Path("add.py").write_text("def add(a,b): return a+b\n")
+    reply = "Done"
+print(json.dumps(dict(type="text", part=dict(text=reply))))
+print(json.dumps(dict(type="step_finish", part=dict(tokens=dict(input=100, output=30), cost=0.01))))

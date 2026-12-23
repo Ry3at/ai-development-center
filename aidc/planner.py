@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import signal
 import tempfile
+import threading
 import uuid
 
 from . import agents, quota
@@ -135,7 +136,10 @@ async def generate(home, cfg, brief, context=""):
     print("Planning with", model, "·", folder.name, flush=True)
     capture = Proposal()
     loop = asyncio.get_running_loop()
-    loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    # Dashboard planning runs in a worker thread. The web server owns its process signals.
+    standalone = threading.current_thread() is threading.main_thread()
+    if standalone:
+        loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     try:
         with tempfile.TemporaryDirectory(prefix="aidc-plan-") as tmp:
             work = Path(tmp)
@@ -146,7 +150,8 @@ async def generate(home, cfg, brief, context=""):
             result = await execute(cmd, work, cfg["task_seconds"], idle=cfg["idle_seconds"],
                                    live=True, agent=True, capture=capture)
     finally:
-        loop.remove_signal_handler(signal.SIGTERM)
+        if standalone:
+            loop.remove_signal_handler(signal.SIGTERM)
         usage = dict(model=model, usage=vars(capture.usage), events=capture.kinds)
         save(folder / "usage.json", json.dumps(usage, indent=2).encode())
         if capture.usage.steps:

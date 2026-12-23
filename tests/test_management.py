@@ -1,0 +1,159 @@
+"""Management is limited to the launch snapshot and drafts created through that session."""
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from aidc import config, missions
+from aidc.__main__ import main
+from aidc.demo import sample
+from aidc.dashboard import record
+
+try:
+    import httpx
+    from aidc.api import create_app
+except ModuleNotFoundError as e:
+    if e.name not in ("httpx", "fastapi"):
+        raise
+    httpx = None
+
+
+@unittest.skipUnless(httpx, "requires requirements-dashboard.txt")
+class ManagementTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.home = root / "state"
+        self.repo, spec = sample(root, True)
+        exe = root / "fake"
+        exe.write_bytes(Path(__file__).with_name("fixtures").joinpath("management_worker.py").read_bytes())
+        exe.chmod(0o700)
+        cfg = dict(config.load_config(self.home), opencode=str(exe), model="test/local")
+        (self.home / "config.json").write_text(json.dumps(cfg))
+        brief = root / "brief"
+        brief.write_text(json.dumps(dict(title="Math", goal="Implement add", targets={"add.py":spec["checks"]},
+                                         checks=spec["checks"])))
+        self.raw = root / "proposal.json"
+        self.raw.write_text(json.dumps([{k:v for k,v in spec["tasks"][0].items() if k != "checks"}]))
+        policy = root / "policy"
+        policy.write_text(json.dumps(dict(workers=1, token_limit=5000, cost_limit_usd=1)))
+        for name in ("math", "other"):
+            self.cli("create", name, self.repo, brief, "--policy", policy, "--from-opencode", self.raw)
+        self.cli("note", "math", "PRIVATE")
+        self.client = self.session("math")
+        self.draft = dict(action="create", mission="math", revision=1, mode="offline", name="child",
+                          title="New math", goal="Support negative inputs", prompts={"addition":"Add two integers"},
+                          assignments={"addition":"debug"}, policy=dict(models={"review":"test/reader"},
+                          workers=1, token_limit=2000, cost_limit_usd=0.25))
+        self.approve = dict(action="approve", mission="math", revision=1, job=None)
+
+    def cli(self, *args):
+        self.assertEqual(main(["--home", str(self.home), "mission", *map(str, args)]), 0)
+
+    def session(self, name=None):
+        app = create_app(self.home, "test", 8888, manage=name, allow_models=["test/reader"] if name else [])
+        client = httpx.AsyncClient(base_url="http://127.0.0.1:8888", headers={"Authorization":"Bearer test"},
+                                   transport=httpx.ASGITransport(app=app))
+        self.addAsyncCleanup(client.aclose)
+        return client
+
+    async def post(self, payload, expected=200):
+        response = await self.client.post("/v1/management", json=payload)
+        self.assertEqual(response.status_code, expected, response.text)
+        return response.json()
+
+    async def test_scope_and_protocol(self):
+        path = "/v1/management"
+        default = self.session()
+        self.assertIsNone((await default.get(path)).json())
+        self.assertEqual((await default.get(path+"/math")).status_code, 403)
+        self.assertNotEqual((await default.post(path, json=self.approve)).status_code, 200)
+        self.assertEqual((await self.client.get(path+"/other")).status_code, 403)
+        self.assertEqual((await self.client.get(path+"/math", headers={"Authorization":""})).status_code, 401)
+        self.assertEqual((await self.client.post(path, json=self.draft, headers={"Origin":"http://bad"})).status_code, 403)
+        self.assertEqual((await self.client.post(path+"?x=1", json=self.draft)).status_code, 400)
+        for data in [b'{"mission":"math","mission":"other"}', b'[]', b'{' + b'x'*524288]:
+            res = await self.client.post(path, content=data, headers={"Content-Type":"application/json"})
+            self.assertEqual(res.status_code, 400)
+        await self.post(dict(self.approve, mission="other"), 403)
+        inspected = (await self.client.get(path+"/math")).text
+        self.assertIn("unittest", inspected)
+        for secret in ("PRIVATE", str(self.home.parent)):
+            self.assertNotIn(secret, inspected)
+        self.assertNotIn("unittest", (await self.client.get("/v1/missions")).text)
+        self.cli("approve", "other", "1", "--live")
+        job = next(m["job"] for m in missions.catalog(self.home) if m["name"] == "other")
+        for action in ("cancel", "start", "resume", "stop"):
+            self.assertEqual((await self.client.post(f"/v1/jobs/{job}/{action}")).status_code, 403)
+
+    async def test_draft_restrictions_and_snapshot(self):
+        self.assertRaises(config.Problem, create_app, self.home, "test", 8888, manage="math",
+                          allow_models=["other/provider"])
+        for patch in [dict(checks=[["true"]]), dict(repo="/tmp"), dict(files=["elsewhere"]),
+                      dict(revision=True), dict(assignments=dict(addition="gate")), dict(mode="live"),
+                      dict(prompts={"wrong":"test"}), dict(name="../bad"), dict(title="")]:
+            await self.post(dict(self.draft, **patch), 409)
+        for override in [dict(workers=2), dict(token_limit=9999), dict(cost_limit_usd=2),
+                         dict(models=dict(debug="test/extra")), dict(recover_abandoned=True)]:
+            await self.post(dict(self.draft, policy=dict(self.draft["policy"], **override)), 409)
+        await self.post(dict(self.draft, policy=dict(workers=1)), 409)
+        self.assertFalse((self.home.parent / "planner-input").exists())
+        await self.post(self.draft)
+        await self.post(self.draft, 409)
+        self.assertEqual((await self.session("math").get("/v1/management/child")).status_code, 403)
+        view = (await self.client.get("/v1/management/child")).json()
+        self.assertEqual([t["role"] for t in view["spec"]["tasks"]], ["debug", "gate", "review"])
+        self.assertEqual(view["spec"]["tasks"][0]["prompt"], "Add two integers")
+        self.assertEqual(view["spec"]["tasks"][0]["checks"], view["spec"]["checks"])
+        self.assertEqual(view["state"], "DRAFT")
+        self.assertIsNone(view["job"])
+        await self.post(dict(self.approve, mission="child", action="reject", reason="Needs work"))
+        self.assertEqual((await self.client.get("/v1/management/child")).json()["state"], "REJECTED")
+
+    async def test_stale_session_and_dirty_checkout(self):
+        dirty = self.repo / "dirty"
+        dirty.touch()
+        await self.post(self.approve, 409)
+        await self.post(self.draft, 409)
+        dirty.unlink()
+        self.cli("reject", "math", "1", "Needs work")
+        self.cli("replan", "math", "1", "--from-opencode", self.raw)
+        self.assertEqual((await self.client.get("/v1/management/math")).status_code, 409)
+        await self.post(dict(self.approve, revision=2), 409)
+
+    async def test_planner_dispatch_and_patch_acceptance(self):
+        await self.post(dict(self.draft, mode="live", prompts={}))
+        self.assertIn(self.draft["goal"], (self.home.parent / "planner-input").read_text())
+        approval = dict(self.approve, mission="child")
+        job = (await self.post(approval))["job"]
+        await self.post(approval, 409)
+        route = f"/v1/jobs/{job}"
+        self.assertEqual((await self.client.post(route+"/start")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.05)
+            view = await self.client.get("/v1/management/child")
+            if view.status_code == 200 and view.json()["state"] == "AWAITING_ACCEPTANCE":
+                break
+        data = view.json()
+        self.assertIn("return a+b", data["patch"])
+        decision = dict(approval, action="accept", digest=data["digest"], job=job)
+        await self.post(dict(decision, job="wrong"), 409)
+        await self.post(dict(decision, digest="wrong"), 409)
+        with record(self.home, job) as run:
+            patch = run.path / "result.patch"
+            original = patch.read_bytes()
+            patch.write_text("changed")
+            await self.post(decision, 409)
+            patch.write_bytes(original)
+        await self.post(decision)
+        self.assertEqual((await self.client.get("/v1/management/child")).json()["state"], "ACCEPTED")
+
+    async def test_cancel_and_control_authorization(self):
+        job = (await self.post(self.approve))["job"]
+        route = f"/v1/jobs/{job}"
+        self.assertEqual((await self.session().post(route+"/start")).status_code, 403)
+        self.assertEqual((await self.client.post(route+"/resume")).status_code, 409)
+        self.assertEqual((await self.client.post(route+"/cancel")).status_code, 202)
+        self.assertEqual((await self.client.post(route+"/start")).status_code, 409)

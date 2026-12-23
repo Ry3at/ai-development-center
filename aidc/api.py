@@ -12,7 +12,8 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import agents, missions, projects
+from . import agents, missions, planner, projects
+from .management import Management
 from .config import Problem, capacity, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
 from .demo import sample
@@ -21,7 +22,10 @@ from .store import Run
 from .workspace import revision
 
 
-def create_app(home, token, port, *, live_project=None):
+def create_app(home, token, port, *, live_project=None, manage=None, allow_models=()):
+    if (manage and live_project) or (allow_models and not manage):
+        raise Problem("Choose one dashboard authorization mode")
+    manager = Management(home, manage, allow_models) if manage else None
     approved = projects.read(home, live_project) if live_project else None
     allowed = approved["registration"] if approved else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -41,6 +45,12 @@ def create_app(home, token, port, *, live_project=None):
             response = Response((DIST / name).read_bytes(), media_type=mime)
         elif not hmac.compare_digest(headers.get("authorization", "").encode(), f"Bearer {token}".encode()):
             return Response(status_code=401)
+        elif manager and request.method == "POST" and request.url.path == "/v1/management":
+            size = headers.get("content-length", "")
+            if (request.url.query or "transfer-encoding" in headers or not re.fullmatch("[0-9]{1,6}", size)
+                    or not 1 <= int(size) <= 524288 or headers.get("content-type") != "application/json"):
+                return JSONResponse({"detail": "Expected a JSON command up to 512 KiB"}, status_code=400)
+            response = await call_next(request)
         elif request.method == "POST" and (headers.get("content-length", "0") != "0"
                                            or "transfer-encoding" in headers or request.url.query):
             return JSONResponse({"detail": "This command takes no input"}, status_code=400)
@@ -55,6 +65,31 @@ def create_app(home, token, port, *, live_project=None):
     @app.exception_handler(Problem)
     async def problem(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.get("/v1/management")
+    def management():
+        return manager.settings() if manager else None
+
+    @app.get("/v1/management/{name}")
+    def inspect_mission(name: str):
+        if not manager or name not in manager.members:
+            raise HTTPException(403, "Mission is read-only")
+        return manager.inspect(name)
+
+    @app.post("/v1/management")
+    async def manage_mission(request: Request):
+        if not manager:
+            raise HTTPException(403, "Launch with --manage MISSION")
+        try:
+            body = json.loads((await request.body()).decode(), object_pairs_hook=planner.unique_fields)
+            if not isinstance(body, dict):
+                raise ValueError()
+            json.dumps(body, ensure_ascii=False).encode()
+        except (ValueError, RecursionError, Problem):
+            raise HTTPException(400, "Invalid JSON command") from None
+        if not isinstance(body.get("mission"), str) or body["mission"] not in manager.members:
+            raise HTTPException(403, "Mission is read-only")
+        return await asyncio.to_thread(manager.submit, body)
 
     @app.get("/v1/agents")
     def agent_roles():
@@ -186,15 +221,19 @@ def create_app(home, token, port, *, live_project=None):
         with record(home, key) as run:
             meta = run.meta()
             registered = bool(approved and meta.get("registration") == allowed)
-            if meta["mode"] != "demo" and not registered:
+            managed = manager and manager.controls(run)
+            if meta["mode"] != "demo" and not (registered or managed):
                 raise HTTPException(403, "This job is read-only in this dashboard session")
-            if action == "start":
-                if not registered:
-                    raise HTTPException(403, "Only the authorized project may start here")
-                if run.state() != "QUEUED":
-                    raise Problem("Job is no longer waiting")
-                projects.verify(home, meta, load_config(home))
-                launch("dispatch", key, "--live")
+            if action in {"start", "resume"}:
+                if not managed and (not registered or action == "resume"):
+                    raise HTTPException(403, "Live execution not authorized for this job")
+                if run.state() != ("QUEUED" if action == "start" else "INTERRUPTED"):
+                    raise Problem("Job is no longer eligible for this command")
+                if managed:
+                    missions.verify(home, load_config(home), meta, key)
+                else:
+                    projects.verify(home, meta, load_config(home))
+                launch("dispatch" if action == "start" else "resume", key, "--live")
             elif action == "cancel":
                 if not run.leave_queue(cancel=True):
                     raise Problem("Only waiting jobs can be cancelled")
