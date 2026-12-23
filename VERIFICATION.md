@@ -186,3 +186,16 @@ All **118 Python tests passed in 79.274 seconds** with dashboard dependencies. T
 | Synthetic AI mission | Local OpenCode stand-ins produced the training data, classifier, metrics and Markdown model card. Real Python checks verified all four outputs. The test inspected the document worker's verified inputs, accepted the result and replayed the files for delivery. |
 
 Only the public arithmetic example went through the configured provider for this milestone. Live debugger handoff and live AI experiment execution remain unverified. No private project source was submitted for these checks. Reproduce the local suites with the commands in the previous section.
+
+## Development build 0.3.0.dev2 · December 23, 2026
+
+All **128 Python tests passed in 87.914 seconds** with dashboard dependencies. Runtime diagnostics and discovery of all ten OpenCode profiles passed. The Angular build and offline and connected Chromium tests passed. The connected test checked the role override, recovery indicator, reported cost threshold, job usage progress and mobile layout using a disposable offline configuration.
+
+| Check | Evidence |
+|---|---|
+| Project memory | Tests verified explicit selection, private-note exclusion, same-path ancestry, unrelated histories, a separate checkout and reviewer isolation. The documented offline two-mission walkthrough produced the selected lesson and policy in the second draft. |
+| Routing and admission | Local stand-ins verified four distinct planner, software, debugger and reviewer model arguments. They also verified accounting, policy pinning, one worker, token and cost thresholds, missing costs and rejection of other provider prefixes. |
+| Crash recovery | A test killed a disposable supervisor while its worker remained alive. Both batch recovery and manual resume deferred while the child held the lock. After the worker exited, a live-mode batch with a local stand-in reused the original job, counted the interrupted attempt and passed on attempt two. Separate tests covered opt-out, manual stop, profile drift and missing metrics. |
+| Live OpenCode smoke | `./local smoke --live` job `20261223-110704-8c514daf` passed on its first attempt in 9.84 seconds of worker and verification time. OpenCode reported 14,322 input and 285 output tokens across three steps, with zero reported cost. The single-file patch implemented `return a + b`. A separate clean clone passed patch application, the named test and 10,201 integer pairs. |
+
+The only live inference for this milestone used the public arithmetic smoke example and existing provider configuration. Distinct model routes and crash recovery were exercised with local stand-ins. Reported costs are advisory. Tests do not establish hard billing limits, recovery of remote requests after a disconnect or behavior across an actual reboot.

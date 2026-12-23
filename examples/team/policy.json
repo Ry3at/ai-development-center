@@ -1,0 +1,6 @@
+{
+  "workers": 1,
+  "token_limit": 150000,
+  "cost_limit_usd": 0.25,
+  "recover_abandoned": false
+}

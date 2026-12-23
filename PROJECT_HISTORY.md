@@ -78,3 +78,11 @@ The local coordinator now records an objective, numbered plans, approval decisio
 The [mission walkthrough](TEAMS.md#coordinate-a-mission) covers the new CLI and the visual editor. The connected dashboard shows current mission revisions and links to the job timeline. Revision approval and acceptance stay in the CLI. The public addition mission passed live. A separate synthetic classifier mission exercised data, AI, software and document handoffs with local stand-ins.
 
 Recovery after host sleep, stronger isolation for coding workers, retention policies and extended resource testing remain open. Mission memory is scoped to one objective. The operator initiates replanning and approves each new budget.
+
+## Project memory and resource policies · 0.3.0.dev2
+
+Missions can now reuse operator-selected lessons from the same Git checkout and its history. Ordinary notes remain private to their original mission. The [team guide](TEAMS.md#project-memory-and-mission-policies) includes an offline two-mission example and a [sample policy](examples/team/policy.json).
+
+A trusted policy can select OpenCode models by specialist under the configured provider, limit worker concurrency, and stop further model dispatch at reported usage thresholds. The mission graph shows routing and limits. The job usage view and reports identify each attempt's model. Abandoned jobs can opt into recovery during the next live work batch. A crash test exercised an actual surviving child process and a replacement supervisor.
+
+The existing missions and global OpenCode configuration were left unchanged. Outstanding work includes long-running workload tests, worker isolation, storage retention and live evaluation of distinct specialist models.

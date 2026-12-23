@@ -45,6 +45,40 @@ Approval queues a job eligible for any subsequent `work --live` batch. Targeted 
 
 For a draft or a result awaiting acceptance, use `./local mission reject lab 2 "Reason for review"` to decline it. After rejection, failure, cancellation or loss of the linked job, request a new draft using `./local mission replan lab 2 --live` or import a replacement with `--from-opencode FILE` or `--from-editor FILE`. Live replanning adds the previous graph, stage status and attempt reason codes to the original planner input. Notes and rejection text stay local. Use the editor to translate your feedback into specific instructions. Each revision needs fresh approval. Resume an interrupted job with `./local resume JOB_ID --live` to keep its spent attempts.
 
+## Project memory and mission policies
+
+A mission note stays with its mission. A **lesson** is guidance that you choose to make reusable across missions. Use concise, non-sensitive text and keep secrets out of the command line. The following example continues the offline **lab** walkthrough.
+
+```bash
+./local mission remember lab "Keep holdout cases separate from training data."
+./local mission recall .aidc/mission-lab
+```
+
+Recall lists local revisions, outcomes, failed attempts and lessons for the same checkout path at the current commit or an ancestor. It requires a clean checkout. It omits ordinary notes, rejection explanations and raw model or check output. A different clone or an unrelated branch history cannot supply a lesson. Use the printed numeric lesson ID in place of `ID` below.
+
+```bash
+./local mission create lab-next .aidc/mission-lab examples/team/brief.json \
+  --context ID --policy examples/team/policy.json \
+  --from-opencode examples/team/proposal.json
+./local mission show lab-next
+```
+
+This saves an offline draft. Select up to eight distinct lessons within 8 KiB by repeating `--context`. AIDC copies the selected text into the mission snapshot. Live planning, replanning and editing for that mission can send this text to the provider. The reviewer receives the objective and diff. Selected lesson text can also appear indirectly in generated results. The dashboard shows only the count of selected lessons alongside the policy.
+
+The [sample policy](examples/team/policy.json) keeps the default model. To choose different models, add an optional `models` object keyed by specialist name. For example, `"models": {"review": "openrouter/nvidia/nemotron-3.5-super-vl:free"}` routes reviews through that specific model when the configured provider is OpenRouter. Confirm availability and permitted data use for each selected model. AIDC checks the identifier and provider locally. It does not test availability until a live call.
+
+| Policy field | Effect |
+|---|---|
+| `models` | Select any subset of the ten specialist profiles, including `planner`, `debug` and `review`. Use the same provider prefix as the configured default. Unlisted roles use the default. Local gates use no model. |
+| `workers` | Cap concurrency at one or two. Lower host and profile limits still apply. |
+| `token_limit` | Stop starting new model calls once reported input plus output reaches this positive integer. |
+| `cost_limit_usd` | Stop starting new model calls once OpenCode's cumulative reported cost reaches this positive dollar amount. |
+| `recover_abandoned` | Allow the next live work batch to reclaim an abandoned job. Defaults to false. |
+
+**Budget behavior.** Thresholds apply to one approved execution, including retries, debugging and review. Planning and replanning are separate invocations. In-flight and parallel calls may overshoot the thresholds. Provider billing can differ from reported cost. Use one worker to reduce concurrency. Missing required metrics or an interrupted model attempt blocks further model dispatch under a mission threshold. A local gate can still run. If another model call is required, the job fails with `TOKEN_LIMIT`, `COST_LIMIT` or `METER_UNAVAILABLE`. Inspect the **Events** and **Usage** tabs or `./local mission show NAME`. A new revision needs fresh approval and gets its own execution budget. The separate profile-wide `job_token_limit` retains its existing pause and resume behavior.
+
+**Recovery behavior.** With recovery enabled, `./local work --live` can pick up an abandoned pending, running or verifying job as part of the ordinary queue batch. It can also dispatch other approved jobs. There is no resident service or automatic model call on startup. AIDC rechecks the approved revision, configuration, worker lock and service requirements. It preserves completed patches and spent attempts. A stop request or an explicitly interrupted job needs manual attention. Use `./local reconcile` followed by targeted `./local resume JOB_ID --live` for manual recovery. Check for surviving processes and leftover scratch directories after an abrupt termination.
+
 ## Prepare a software and AI workflow
 
 Run from the AIDC checkout. Choose fresh paths for new workspaces and output files. This checkout already has the prepared example at `.aidc/experiment-workspace` and `.aidc/experiment.json`.

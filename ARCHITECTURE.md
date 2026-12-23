@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev1
+## Software architecture · laptop edition 0.3.0.dev2
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -230,6 +230,14 @@ Each editing attempt starts from the pinned base plus verified ancestors. Missio
 
 The [team guide](TEAMS.md#coordinate-a-mission) describes approval and replanning. Live replanning sends structured outcomes from the prior revision. Local notes, rejection explanations and raw logs stay out of that request. AIDC never initiates a new planner call or grants a new execution budget on failure by itself.
 
+### Project memory and admission
+
+The `memory` table distinguishes reusable operator-authored lessons from private notes. Recall and selection require the original resolved checkout path and an equal or ancestral Git commit. The controller snapshots explicitly selected lesson IDs and text with the trusted mission policy. The planner and editing handoffs receive the selected text. The reviewer receives the original criteria and prerequisite changes. Neither recall nor planning automatically copies feedback from another mission.
+
+The optional execution policy fixes role-to-model choices, worker concurrency, token and cost thresholds and abandoned-job recovery at creation. All routes use the same provider, so existing provider cooldowns and batch failure handling still apply. An attempt's actual specialist and the pinned model map determine its route in the usage summary, local report and dashboard. Host and profile limits remain in force. Admission reads stored usage snapshots before each scheduling wave. A configured mission threshold blocks new model tasks on missing measurements or an interrupted attempt. It does not cancel in-flight calls or cover planner invocations.
+
+An opted-in job can rejoin a live FIFO batch under the supervisor lock after a crash. A per-job advisory lock is inherited by direct worker and check children, delaying replacement while any child retains that descriptor. A child that closes inherited descriptors or a remote request that survives a disconnect is outside this guarantee. Recovery rechecks mission identity and dispatch preconditions, honors recorded stop requests, and accounts for interrupted attempts. A deliberate interruption remains subject to manual resume.
+
 ## Registered task plans
 
 The local CLI publishes a validated plan as a private JSON file under `projects/` in the state directory. Registration snapshots the manifest, checkout path, clean commit, model, OpenCode configuration string, verification policy and attempt limit. Each registration gets a random identity. Creation and removal use the supervisor lock. Enqueue, targeted dispatch, batch dispatch and resume check that identity and the saved plan. A managed claim can strengthen the job's service requirement. The stored worker setting identifies a command or path, without pinning its binary contents.
@@ -245,7 +253,7 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | Implemented endpoint | Behavior |
 |---|---|
 | `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
-| `GET /v1/missions` | Read current mission revisions, states, linked job IDs and task graphs. |
+| `GET /v1/missions` | Read current revisions, states, linked jobs, task graphs, model routes, limits and selected lesson counts. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
 | `POST /v1/projects/{registration}/jobs` | Queue the registration enabled at launch. Requires an Idempotency-Key header. |
 | `POST /v1/jobs/{id}/start` | Claim a waiting job for the enabled registration by exact ID. |

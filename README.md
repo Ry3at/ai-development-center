@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev1
+# AI Development Center · 0.3.0.dev2
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -33,6 +33,12 @@ A mission keeps an objective, its plan revisions, local notes, approvals and job
 ```
 
 Open **Missions** to inspect the graph or **Plan editor → Open manifest** to edit the exported plan. Use `./local mission list` to return to existing work. The [mission walkthrough](TEAMS.md#coordinate-a-mission) covers live planning, offline edits, approval, debugger retries and acceptance. Execution requires explicit authorization. Use only material authorized for your configured provider.
+
+### Reuse project knowledge and set limits
+
+Run `./local mission recall .aidc/mission-lab` for local history after following the example above. Save reusable guidance with `./local mission remember lab "Keep holdout cases separate from training data."`. Only explicitly selected lesson IDs enter a new mission. Review their text before authorizing any model calls.
+
+Add `--policy examples/team/policy.json` when creating a mission to try one worker and per-job usage thresholds. To choose a model by specialist, add a `models` map to your own copy. See [project memory and mission policies](TEAMS.md#project-memory-and-mission-policies) for routing, costs and crash recovery. Existing missions retain their settings.
 
 ## Coordinate OpenCode specialists
 
@@ -223,7 +229,7 @@ By default the supervisor stays in the foreground. Ctrl+C requests an orderly in
 
 A stop is cooperative. A job that finishes before it observes the request can still pass. Every live CLI submission and live resume requires `--live`. Test with the public example in the foreground before considering unattended use. Background logs stay in the job directory as `supervisor.log`. Closing the terminal leaves the job running on a normal Linux session. Logout, reboot and laptop suspend can still interrupt work.
 
-After a supervisor crash, check for surviving workers and scratch folders. Use `./local reconcile` to mark abandoned jobs interrupted when the state lock is free. Reconciliation never starts a worker. Resume explicitly with the original clean source revision. Completed tasks are reused and interrupted attempts count against the budget. A finished failed job requires a new submission after you address the cause.
+After a supervisor crash, check for surviving workers and scratch folders. For a mission created with `recover_abandoned` enabled, a subsequent `./local work --live` can reclaim it before reconciliation. This command also runs other eligible queued jobs. Use `./local reconcile` to mark abandoned jobs interrupted when the state lock is free. Reconciliation never starts a worker. Resume explicitly with the original clean source revision. Completed tasks are reused and interrupted attempts count against the budget. A finished failed job requires a new submission after you address the cause.
 
 ### Results
 
