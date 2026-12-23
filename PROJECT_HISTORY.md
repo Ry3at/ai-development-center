@@ -70,3 +70,11 @@ The [team guide](TEAMS.md) covers the new coordination layer. AIDC composes inde
 The interactive launcher includes planning and review commands. Interactive plans can return to AIDC through local validation. AIDC can also create a clean workspace from selected files, deliver verified output files, and render simple documents locally. Global OpenCode agents, commands and credentials remain outside the project.
 
 The public software, documentation and review workflow passed live after a Markdown formatting check was added. The synthetic AI example exercised the full scheduler with local stand-ins. It remains a small reproducibility example. Coding-worker OS isolation, extended load testing and retained-state cleanup remain open.
+
+## Persistent missions · 0.3.0.dev1
+
+The local coordinator now records an objective, numbered plans, approval decisions, notes and results across sessions. A trusted brief supplies the allowed files and checks. OpenCode can propose the task graph, or an operator can import one offline. The coordinator assigns specialists, connects verified prerequisites, routes failed software and AI checks to the debugger within the existing attempt limit, and adds mandatory combined checks and independent review. The operator accepts a specific passed result before delivery.
+
+The [mission walkthrough](TEAMS.md#coordinate-a-mission) covers the new CLI and the visual editor. The connected dashboard shows current mission revisions and links to the job timeline. Revision approval and acceptance stay in the CLI. The public addition mission passed live. A separate synthetic classifier mission exercised data, AI, software and document handoffs with local stand-ins.
+
+Recovery after host sleep, stronger isolation for coding workers, retention policies and extended resource testing remain open. Mission memory is scoped to one objective. The operator initiates replanning and approves each new budget.

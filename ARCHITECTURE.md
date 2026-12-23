@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.2.0.dev8
+## Software architecture · laptop edition 0.3.0.dev1
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -220,6 +220,16 @@ An opt-in probe executes a minimal Python check against an empty disposable dire
 - **Local records.** The CLI sets a restrictive umask. Keep the state location private. Run records and sample repositories accumulate until removed by the operator. Normal temporary worktrees are removed on exit. OpenCode session storage is separate.
 - **Verification.** An exit code validates only the properties covered by that check. Protect trusted test files by omitting them from editable lists. Review all diffs. The supervisor does not merge, push, notify external parties or deploy.
 
+## Mission coordination
+
+The optional mission layer sits above the existing queue. The private state directory contains `missions.db`. Its three tables store the initial brief and pinned policy, numbered plan snapshots with optional job IDs and decisions, and a chronological memory of notes and outcomes. Each job retains its own authoritative attempt log and artifacts. The mission state follows that job until an explicit decision. Dashboard projections omit the objective, notes, raw prompts, check arguments and absolute paths.
+
+Mission writes use the supervisor lock. Approval reserves one job ID in SQLite before publishing the queued job directory. A crash in this gap leaves a missing job that requires a new revision. Dispatch and resume compare the job identity and metadata with the approved snapshot, including the clean Git commit, OpenCode setting, model, attempt limit and verification isolation. The existing managed service option may strengthen execution requirements. Changes to live host capacity and resource thresholds continue to apply.
+
+Each editing attempt starts from the pinned base plus verified ancestors. Mission assignments are recorded alongside attempts in the job database. A local handoff JSON records verified input IDs, files and actual roles. After a failed software or AI check, another attempt uses the debugger within the same budget. The failed patch stays outside the next worktree. The supervisor joins the branch tips for local checks and requires a separate OpenCode review before final verification. The reviewer uses the configured model in a separate invocation. Mission acceptance compares the result patch with the digest saved on completion. Missing evidence prevents acceptance. The CLI requires acceptance before delivery and checks the published patch against a replay of the database patches.
+
+The [team guide](TEAMS.md#coordinate-a-mission) describes approval and replanning. Live replanning sends structured outcomes from the prior revision. Local notes, rejection explanations and raw logs stay out of that request. AIDC never initiates a new planner call or grants a new execution budget on failure by itself.
+
 ## Registered task plans
 
 The local CLI publishes a validated plan as a private JSON file under `projects/` in the state directory. Registration snapshots the manifest, checkout path, clean commit, model, OpenCode configuration string, verification policy and attempt limit. Each registration gets a random identity. Creation and removal use the supervisor lock. Enqueue, targeted dispatch, batch dispatch and resume check that identity and the saved plan. A managed claim can strengthen the job's service requirement. The stored worker setting identifies a command or path, without pinning its binary contents.
@@ -235,6 +245,7 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | Implemented endpoint | Behavior |
 |---|---|
 | `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
+| `GET /v1/missions` | Read current mission revisions, states, linked job IDs and task graphs. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
 | `POST /v1/projects/{registration}/jobs` | Queue the registration enabled at launch. Requires an Idempotency-Key header. |
 | `POST /v1/jobs/{id}/start` | Claim a waiting job for the enabled registration by exact ID. |

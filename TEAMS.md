@@ -2,6 +2,49 @@
 
 Use AIDC to coordinate the job. Use OpenCode to plan, edit, or review individual assignments. AIDC records each attempt in SQLite, validates dependencies, runs trusted checks and leaves the final patch for your review. Everything in the first walkthrough runs locally until you explicitly opt into inference.
 
+## Coordinate a mission
+
+Use the [offline quick start](README.md#start-a-mission) to create the **lab** mission. Its [brief](examples/team/brief.json) gives the objective, each editable file and its trusted checks, optional role assignments and final checks. The [proposal](examples/team/proposal.json) contains only worker instructions, task IDs, file assignments and dependencies. AIDC supplies the checks and specialist profiles. Each mission covers one clean Git revision and up to 30 target files. Keep trusted checks outside the editable targets.
+
+To use the OpenCode planner instead, replace `--from-opencode examples/team/proposal.json` in the create command with `--live` when you have permission to send the goal, relative file names and roles. The planner works in an empty directory. Interactive OpenCode proposals use the same JSON array format. Reserve `mission-check` and `mission-review` for the coordinator.
+
+**Review and revise.** AIDC saves the initial plan as revision 1. Check the actual prompts, file ownership, dependencies, commands and model before approving. Omit the optional roles map to let AIDC infer roles from file names. Provide a complete map for ambiguous targets such as metrics or model configuration.
+
+```bash
+./local mission list
+./local mission show lab --revision 1
+./local mission note lab "Compare reported counts to the holdout checks."
+```
+
+In **Plan editor**, open the exported manifest, adjust worker instructions or dependencies, then choose **Download plan**. Import the download locally with the current revision number.
+
+```bash
+./local mission replan lab 1 --from-editor "$HOME/Downloads/aidc-plan.json"
+./local mission show lab --revision 2
+```
+
+The previous draft remains in history as `SUPERSEDED`. All targets must still appear once with their original roles and checks. Preserve the final verification and review tasks. If dependencies change which tasks finish each branch, update the prerequisites of `mission-check` to include every branch tip. AIDC rejects changes to the trusted policy. A different objective, checkout revision, role map or set of checks needs a new mission.
+
+**Authorize execution.** The next example assumes revision 2. Substitute the current draft number and the exact printed job ID. Use these commands only for trusted projects you may share with the provider. Workers can read the checkout and receive previous check diagnostics. The reviewer receives the objective and complete prerequisite diff. To isolate check commands, specify `--isolate-checks` during creation. Coding workers still run under your account.
+
+```bash
+./local mission approve lab 2 --live
+./local dispatch JOB_ID --live
+./local status JOB_ID --events
+./local mission show lab
+```
+
+Approval queues a job eligible for any subsequent `work --live` batch. Targeted dispatch starts just that job. The **Missions** panel shows the latest graph and links to the run. The timeline and usage view show which agent handled each attempt. A failed software or AI check routes the next remaining attempt to the debugger on a fresh worktree. Only verified inputs reach downstream tasks. A local integration gate and a separate tool-disabled reviewer must pass before final verification.
+
+**Decide on the result.** Open **Patch** and inspect the local check records and reviewer verdict. Only the exact passed job can be accepted. Acceptance records the decision. Delivery replays verified patches and writes changed files to a new folder. The source checkout stays untouched.
+
+```bash
+./local mission accept lab JOB_ID
+./local deliver JOB_ID .aidc/lab-delivery
+```
+
+For a draft or a result awaiting acceptance, use `./local mission reject lab 2 "Reason for review"` to decline it. After rejection, failure, cancellation or loss of the linked job, request a new draft using `./local mission replan lab 2 --live` or import a replacement with `--from-opencode FILE` or `--from-editor FILE`. Live replanning adds the previous graph, stage status and attempt reason codes to the original planner input. Notes and rejection text stay local. Use the editor to translate your feedback into specific instructions. Each revision needs fresh approval. Resume an interrupted job with `./local resume JOB_ID --live` to keep its spent attempts.
+
 ## Prepare a software and AI workflow
 
 Run from the AIDC checkout. Choose fresh paths for new workspaces and output files. This checkout already has the prepared example at `.aidc/experiment-workspace` and `.aidc/experiment.json`.

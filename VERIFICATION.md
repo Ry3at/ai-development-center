@@ -172,3 +172,17 @@ Reproduce the local checks from the checkout root.
 .venv/bin/python -m unittest discover -s tests -v
 (cd dashboard && npm run build && npm test && npm run test:connected)
 ```
+
+## Development build 0.3.0.dev1 · December 23, 2026
+
+All **118 Python tests passed in 79.274 seconds** with dashboard dependencies. The Angular build and both Chromium suites passed. Runtime diagnostics succeeded and OpenCode discovered all ten specialist profiles. The browser tests used disposable state. The connected test checked a five-node mission graph at mobile width, followed a queue transition and cancellation, and imported a downloaded worker prompt edit as a second draft. The mission endpoint required authentication and excluded prompts, check arguments, absolute checkout paths and local notes.
+
+| Check | Evidence |
+|---|---|
+| Live public addition | OpenCode planned one edit to `add.py`. Job `20261223-104143-738d671b` ran the software worker, local gate and a separate reviewer. The reviewer approved the diff. The final named unit test passed. The mission remained `AWAITING_ACCEPTANCE`. |
+| Independent replay | In a fresh local clone at the same commit, `git apply --check` and application succeeded. The supplied addition test and every integer pair in the inclusive range −50 through 50 passed, totaling 10,201 pairs. The sample checkout stayed clean. |
+| Model usage | The planner reported 2,103 input and 55 output tokens. The worker and reviewer together reported 21,061 input and 1,185 output tokens across eight steps. OpenCode reported zero cost. |
+| Failure and approval tests | Local stand-ins triggered an incorrect result, a successful debugger retry, separate role accounting and a review veto. Tests checked stale approvals, checkout drift, job metadata changes, altered patches, delivery before acceptance and offline editor changes to protected policy. Live replanning was simulated to check that structured failures reached the planner and local notes stayed private. |
+| Synthetic AI mission | Local OpenCode stand-ins produced the training data, classifier, metrics and Markdown model card. Real Python checks verified all four outputs. The test inspected the document worker's verified inputs, accepted the result and replayed the files for delivery. |
+
+Only the public arithmetic example went through the configured provider for this milestone. Live debugger handoff and live AI experiment execution remain unverified. No private project source was submitted for these checks. Reproduce the local suites with the commands in the previous section.

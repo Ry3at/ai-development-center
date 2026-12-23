@@ -1,4 +1,4 @@
-# AI Development Center · 0.2.0.dev8
+# AI Development Center · 0.3.0.dev1
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -20,6 +20,19 @@ You need Python 3.11 or newer with SQLite and a modern Git (2.31 or newer recomm
 The start.sh script creates a private profile if absent, runs a local demonstration and checks the OpenCode command via its help output. It does not install software, change your OpenCode configuration, access a model or require a key. Run `python3 -m aidc demo` alone to skip the OpenCode probe.
 
 **Expected outcome.** The addition worker prints a fake tool call. The multiplication worker writes an incorrect function and claims success. Both are retried automatically. The dependent task starts after both fixes pass their tests. You should see `JOB PASSED`, three tasks and five attempts. A single worker is normal on a smaller laptop. [This example report](examples/sample-report.html) shows an offline run under a simulated two-slot resource policy. Open the HTML file locally to see its timeline.
+
+## Start a mission
+
+A mission keeps an objective, its plan revisions, local notes, approvals and job results across sessions. Start with the synthetic classifier and model card. These commands create a fresh Git workspace and a draft from a bundled proposal. They make no provider calls.
+
+```bash
+./local intake .aidc/mission-lab examples/team/inputs/verify.py
+./local mission create lab .aidc/mission-lab examples/team/brief.json --from-opencode examples/team/proposal.json
+./local mission show lab --output .aidc/lab-plan.json
+./local dashboard
+```
+
+Open **Missions** to inspect the graph or **Plan editor → Open manifest** to edit the exported plan. Use `./local mission list` to return to existing work. The [mission walkthrough](TEAMS.md#coordinate-a-mission) covers live planning, offline edits, approval, debugger retries and acceptance. Execution requires explicit authorization. Use only material authorized for your configured provider.
 
 ## Coordinate OpenCode specialists
 
