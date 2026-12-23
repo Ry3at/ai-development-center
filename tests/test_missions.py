@@ -33,6 +33,7 @@ root = Path(__file__).parent
 agent, prompt = sys.argv[-2:]
 assert 'LOCAL ONLY' not in prompt
 (root/agent).write_text(prompt)
+(root/(agent+".route")).write_text(sys.argv[sys.argv.index("--model")+1])
 if agent == 'aidc-planner':
     assert 'unittest' not in prompt and not list(Path.cwd().iterdir())
     (root/'request').write_text(prompt)
@@ -50,7 +51,10 @@ elif agent in ('aidc-software', 'aidc-debug'):
 else:
     raise AssertionError(agent)
 print(json.dumps(dict(type='text',part=dict(text=reply))))
-print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=50)))))
+part = dict(tokens=dict(input=100,output=50))
+if (root/'priced').exists():
+    part["cost"] = 0.025
+print(json.dumps(dict(type='step_finish',part=part)))
 """)
         exe.chmod(0o700)
         self.cfg = dict(config.load_config(self.home), opencode=str(exe), model="local/test", attempts=2)
@@ -101,6 +105,64 @@ print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=
         git(self.repo, "checkout", "--orphan", "new")
         git(self.repo, "commit", "-qm", "Different history")
         blocked(self.repo)
+
+    def policy(self, **values):
+        path = self.home.parent / "policy.json"
+        path.write_text(json.dumps(values))
+        return ["--policy", path]
+
+    def test_policy_rejects_bad_limits_and_foreign_routes(self):
+        for invalid in [dict(workers=3), dict(workers=True), dict(cost_limit_usd=0), dict(token_limit=0.1),
+                        dict(cost_limit_usd=float("nan")), dict(token_limit=True), dict(unknown=1),
+                        dict(models={"gate":"local/x"}), dict(models={"planner":"other/model"}),
+                        dict(models={"review":"local/-bad arg"}), dict(models=[]), dict(recover_abandoned=1)]:
+            self.cli(*self.create, "--live", *self.policy(**invalid), expected=2)
+        self.assertFalse((self.home.parent / "request").exists())
+        self.assertEqual(self.cli("mission", "list"), "")
+
+    def test_pinned_routes_through_debug_and_review(self):
+        from aidc.dashboard import details
+        root = self.home.parent
+        (root / "broken").touch()
+        (root / "priced").touch()
+        routes = {role:"local/"+role for role in ("planner", "software", "debug", "review")}
+        policy = self.policy(models=routes, workers=1, token_limit=400, cost_limit_usd=0.07)
+        self.cli(*self.create, "--live", *policy)
+        policy[1].write_text("{}")
+        job = self.cli(*self.approve).split()[-1]
+        output = self.cli("dispatch", job, "--live")
+        self.assertIn("workers 1", output)
+        self.assertIn("addition [debug] local/debug", output)
+        usage = self.cli("usage")
+        for role, route in routes.items():
+            self.assertEqual((root / ("aidc-"+role+".route")).read_text(), route)
+            self.assertIn(route+" "+role+" · 1/1", usage)
+        with record(self.home, job) as run:
+            view = details(run)
+            self.assertEqual(view["policy"]["token_limit"], 400)
+            self.assertEqual([a["model"] for a in view["attempts"]],
+                             ["local/software", "local/debug", "", "local/review"])
+            self.assertIn("local/debug", (run.path / "report.html").read_text())
+
+    def test_mission_token_threshold_allows_gate_and_stops_before_review(self):
+        self.cli(*self.create, *self.offline, *self.policy(token_limit=150))
+        job = self.cli(*self.approve).split()[-1]
+        self.assertIn("TOKEN_LIMIT", self.cli("dispatch", job, "--live", expected=1))
+        with record(self.home, job) as run:
+            self.assertEqual(run.rows()["mission-check"]["state"], "PASSED")
+            self.assertEqual(run.rows()["mission-review"]["tries"], 0)
+            self.assertFalse((run.path / "result.patch").exists())
+        self.assertIn("TOKEN_LIMIT", self.cli("mission", "show", "math"))
+
+    def test_cost_threshold_and_unknown_cost_stop_model_calls(self):
+        for name, reason in [("unknown", "METER_UNAVAILABLE"), ("paid", "COST_LIMIT")]:
+            if name == "paid":
+                (self.home.parent / "priced").touch()
+            self.cli("mission", "create", name, self.repo, self.brief, *self.offline,
+                     *self.policy(cost_limit_usd=0.025))
+            job = self.cli("mission", "approve", name, "1", "--live").split()[-1]
+            self.assertIn(reason, self.cli("dispatch", job, "--live", expected=1))
+            self.assertFalse((self.home.parent / "aidc-review").exists())
 
     def test_role_defaults(self):
         for path, role in [("README.md", "documents"), ("architecture.md", "architect"),

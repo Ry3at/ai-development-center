@@ -58,6 +58,10 @@ def defaults(r):
                 attempts=2, idle_seconds=300, task_seconds=1800, check_seconds=180)
 
 
+def valid_model(model):
+    return isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\/[a-zA-Z0-9._:/-]+", model) is not None
+
+
 def load_config(home, create=False):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     file = home / "config.json"
@@ -76,7 +80,7 @@ def load_config(home, create=False):
             raise Problem("job_token_limit must be an integer from 1 to 1000000000000")
     if "service_limits" in cfg:
         service_limits(cfg)
-    if not isinstance(cfg["model"], str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\/[a-zA-Z0-9._:/-]+", cfg["model"]):
+    if not valid_model(cfg["model"]):
         raise Problem("Use a provider/model identifier in config.json")
     if not isinstance(cfg["opencode"], str) or not cfg["opencode"].strip():
         raise Problem("opencode must be an executable name or absolute path")

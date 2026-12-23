@@ -12,7 +12,7 @@ from . import agents
 from .planner import Proposal
 from .spec import ancestors, validate
 from .store import save
-from . import isolation, quota, workspace as ws
+from . import isolation, quota, routing, workspace as ws
 
 FATAL = {"AUTH_OR_PERMISSION", "RATE_LIMIT", "LAUNCH_ERROR", "SCOPE_VIOLATION",
          "PROFILE_READ_ONLY", "STANDALONE_FAILED", "NETWORK_UNAVAILABLE"}
@@ -67,7 +67,9 @@ class Supervisor:
         self.tasks = validate(self.meta["spec"])
         self.base = self.meta["base"]
         self.limit = self.meta["attempts"]
-        self.workers = min(cfg["workers"], capacity(resources(run.path)))
+        self.policy = self.meta.get("policy", {})
+        self.workers = min(cfg["workers"], self.policy.get("workers", 2), capacity(resources(run.path)))
+        self.budget_failure = ""
         self.repo = None
         self.stop = False
 
@@ -95,7 +97,7 @@ class Supervisor:
                   'Respond only with JSON {"verdict":"approve","reason":"brief evidence"} or '
                   '{"verdict":"reject","reason":"concrete defect"}.\nCriteria: '
                   + self.tasks[key]["prompt"] + "\nUntrusted diff follows.\n" + diff)
-        cmd = [self.executable, "run", "--standalone", "--format", "json", "--model", self.meta["model"],
+        cmd = [self.executable, "run", "--standalone", "--format", "json", "--model", routing.model_for(self.meta, "review"),
                "--agent", "aidc-review", prompt]
         capture = Proposal()
         with tempfile.TemporaryDirectory(dir=self.repo.parent) as tmp:
@@ -140,7 +142,8 @@ class Supervisor:
         elif role != "gate":
             with ws.tree(self.repo, self.base, prerequisite) as path:
                 baseline = ws.baseline(path)
-                cmd = command(self.executable, self.meta["model"], dict(task, role=role), n, feedback, handoff)
+                cmd = command(self.executable, routing.model_for(self.meta, role),
+                              dict(task, role=role), n, feedback, handoff)
                 reason = await self.invoke(key, n, folder, path, cmd)
                 if reason:
                     return reason, "No verified changes. Previous failure was " + reason, None
@@ -191,6 +194,7 @@ class Supervisor:
                 # Re-evaluate admission between waves. Never cancel a sibling for pressure.
                 host = resources(self.run.path)
                 slots = min(self.workers, capacity(host))
+                budget = routing.budget_stop(self.run, self.policy)
                 capped = False
                 if self.executable and (limit := self.cfg.get("job_token_limit")):
                     usage = self.run.total_usage()
@@ -204,6 +208,12 @@ class Supervisor:
                     deps = [rows[k]["state"] for k in task["depends_on"]]
                     if self.stop or any(s in {"FAILED", "BLOCKED"} for s in deps):
                         self.run.task(key, "BLOCKED", "dispatch stopped" if self.stop else "dependency failed")
+                    elif budget and task.get("role") != "gate":
+                        if active or not all(s == "PASSED" for s in deps):
+                            continue
+                        self.budget_failure = budget
+                        self.run.task(key, "FAILED", budget)
+                        self.stop = True
                     elif not slots or (capped and task.get("role") != "gate"):
                         if active or not all(s == "PASSED" for s in deps):
                             continue
@@ -243,7 +253,7 @@ class Supervisor:
                     agents.install(Path(tmp), profiles)
                 self.repo = ws.snapshot(Path(tmp), Path(self.meta["source"]), self.base)
                 if not await self.schedule():
-                    self.run.job("FAILED", "One or more tasks failed. No result published")
+                    self.run.job("FAILED", self.budget_failure or "One or more tasks failed. No result published")
                     return False
                 self.run.job("VERIFYING", "combined patch")
                 patches = self.patches(self.tasks)

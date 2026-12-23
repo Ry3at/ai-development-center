@@ -62,6 +62,7 @@ def show(home):
     import json
     import re
     from .dashboard import JOB, record
+    from .routing import model_for
 
     groups = {}
 
@@ -86,7 +87,7 @@ def show(home):
             for task, n in run.db.execute("SELECT task,n FROM attempts"):
                 role = assigned.get((task, n), roles[task])
                 if role != "gate":
-                    include(meta["model"], "worker" if role == "build" else role, meters.get((task, n), Usage()))
+                    include(model_for(meta, role), "worker" if role == "build" else role, meters.get((task, n), Usage()))
     for path in (home / "plans").glob("*/usage.json"):
         if not re.fullmatch("[a-f0-9]{32}", path.parent.name) or path.parent.is_symlink() or path.is_symlink():
             continue

@@ -206,6 +206,8 @@ def execute(run, home, cfg, exe, sandbox, worker):
     meta = run.meta()
     print("Source", meta["source"], "at", meta["base"], flush=True)
     if exe:
+        if meta.get("policy", {}).get("models"):
+            print("Model overrides", json.dumps(meta["policy"]["models"]), flush=True)
         print("Live OpenCode run with", meta["model"],
               "— use only trusted, non-sensitive projects", flush=True)
     run.control(True)

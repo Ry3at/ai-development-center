@@ -12,6 +12,7 @@ import uuid
 
 from .config import Problem
 from .usage import Usage
+from .routing import model_for
 from .diagnostics import HINTS, event_summary
 
 
@@ -229,12 +230,16 @@ class Run:
             print("  Managed job requires --service")
         if meta.get("isolate_checks"):
             print("  Verification requires Bubblewrap")
+        assigned = self.assignments()
         roles = {t["id"]: t.get("role") for t in meta["spec"]["tasks"]}
         for r in self.db.execute("""SELECT t.id,t.state,t.tries,a.reason,a.event_count,a.last_activity,
                                 coalesce(a.end,?) - a.start AS seconds FROM tasks t
                                 LEFT JOIN attempts a ON t.id=a.task AND t.tries=a.n""", (time.time(),)):
             activity = ""
-            label = r["id"] + (" [" + roles[r["id"]] + "]" if roles.get(r["id"]) else "")
+            role = assigned.get((r["id"], r["tries"]), roles.get(r["id"]))
+            label = r["id"] + (" [" + role + "]" if role else "")
+            if meta.get("policy", {}).get("models") and role != "gate":
+                label += " " + model_for(meta, role)
             if r["state"] == "RUNNING" and r["last_activity"]:
                 activity = f"  {r['event_count']} events, quiet {max(0,time.time()-r['last_activity']):.0f}s"
             print(f"  {label:<20} {r['state']:<11} attempts {r['tries']}  "

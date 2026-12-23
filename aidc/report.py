@@ -3,6 +3,7 @@ from html import escape
 from datetime import datetime, timezone
 
 from .store import save
+from .routing import model_for
 from .diagnostics import HINTS
 
 STYLE = """
@@ -91,11 +92,12 @@ def render(run):
     html.append("""</tbody></table></div><div class="hint"><b class="good">■ Verified</b>
  &nbsp; <b class="warn">■ Unverified</b> &nbsp; · &nbsp; Gaps include setup, waiting and integration checks.</div></section>
 <section><h2>Attempt results</h2><div class="scroll"><table><thead><tr><th>Task</th><th>Try</th>
-<th>Role</th><th>Events</th><th>Outcome</th></tr></thead><tbody>""")
+<th>Role</th><th>Model</th><th>Events</th><th>Outcome</th></tr></thead><tbody>""")
     for row in attempts:
         reason = row["reason"] or "Interrupted"
+        role = assigned.get((row["task"], row["n"]), roles[row["task"]])
         html.append(f"""<tr><td class="mono">{escape(row['task'])}</td><td>{row['n']}</td>
-<td>{escape(assigned.get((row['task'], row['n']), roles[row['task']]))}</td><td>{row['event_count']}</td>
+<td>{escape(role)}</td><td>{escape(model_for(meta, role))}</td><td>{row['event_count']}</td>
 <td class="small {color(reason)}">{escape(reason.replace('_',' ').capitalize())}</td></tr>""")
     hints = []
     if status == "FAILED":

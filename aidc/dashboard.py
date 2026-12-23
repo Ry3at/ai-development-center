@@ -11,6 +11,7 @@ from . import __version__, projects
 from .config import Problem
 from .diagnostics import HINTS
 from .store import Run, save
+from .routing import model_for
 
 DIST = Path(__file__).resolve().parents[1] / "dashboard/dist"
 JOB = re.compile(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{8}")
@@ -65,8 +66,10 @@ def details(run, after=0):
         "SELECT task,n,start,end,reason,event_count FROM attempts ORDER BY start")]
     metering = run.metering()
     assignments = run.assignments()
+    roles = {t["id"]: t.get("role") for t in meta["spec"]["tasks"]}
     for item in attempts:
-        item["role"] = assignments.get((item["task"], item["n"]))
+        item["role"] = assignments.get((item["task"], item["n"]), roles[item["task"]])
+        item["model"] = model_for(meta, item["role"])
         usage = metering.get((item["task"], item["n"]))
         item["usage"] = vars(usage) if usage else None
         item["hint"] = HINTS.get(item["reason"], "")
@@ -74,7 +77,7 @@ def details(run, after=0):
         "SELECT seq,ts,task,state,note FROM events WHERE seq>? ORDER BY seq LIMIT 500", (after,))]
     return dict(**summary(run), base=meta["base"], model=meta["model"] if meta["mode"] != "demo" else "",
                 tasks=projects.graph(meta["spec"], tasks), registration=meta.get("registration"),
-                budget=meta.get("attempts", 0),
+                budget=meta.get("attempts", 0), policy=meta.get("policy", {}),
                 attempts=attempts, usage=vars(run.total_usage()), events=events)
 
 
