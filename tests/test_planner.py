@@ -108,3 +108,47 @@ print(json.dumps(dict(type='step_finish',part=dict(tokens=dict(input=100,output=
         self.assertIn("worker · 3/3", report)
         self.assertIn("300 input", report)
         self.assertNotIn("Implement", report)
+
+    def test_interactive_handoff_and_export_without_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "state"
+            cfg = dict(config.load_config(home), opencode="/missing")
+            (home/"config.json").write_text(json.dumps(cfg))
+            cmd = [sys.executable, "-m", "aidc", "--home", home]
+            kit = root / "kit"
+            subprocess.run([*cmd,"agents","--export",kit],check=True,capture_output=True)
+            self.assertEqual(len(list((kit/".opencode/agents").glob("*.md"))),10)
+            for name in ("plan","review"):
+                content = (kit/".opencode/commands"/("aidc-"+name+".md")).read_text()
+                self.assertIn("$ARGUMENTS",content)
+                self.assertNotIn("!`",content)
+            args = [*cmd,"plan",EXAMPLES/"brief.json"]
+            request = subprocess.run([*args,"--print-request"],check=True,capture_output=True)
+            self.assertNotIn(b"unittest", request.stdout)
+            self.assertIn(b"add.py", request.stdout)
+            reply, output = root / "reply", root / "draft"
+            args.extend(["--from-opencode",reply,"--output",output])
+            reply.write_text(json.dumps(self.spec["tasks"]))
+            self.assertEqual(subprocess.run(args,capture_output=True).returncode,2)
+            self.assertFalse(output.exists())
+            reply.write_text(json.dumps(self.tasks))
+            subprocess.run(args,capture_output=True,check=True)
+            self.assertEqual(json.loads(output.read_text()),self.spec)
+            self.assertFalse((home / "plans").exists())
+            self.assertFalse((home / "jobs").exists())
+            self.assertEqual(subprocess.run(args,capture_output=True).returncode,2)
+
+    def test_interactive_launcher_uses_fresh_root_and_no_prompt(self):
+        from unittest.mock import patch
+        from aidc import agents
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with patch("aidc.agents.os.isatty",return_value=True), \
+                 patch("aidc.agents.live_executable",return_value="/fake/cli"), \
+                 patch("aidc.agents.subprocess.call",return_value=0) as call:
+                self.assertEqual(agents.interactive(home,{}),0)
+                root=call.call_args.kwargs["cwd"]
+                self.assertEqual(call.call_args.args[0],["/fake/cli","--standalone"])
+                self.assertEqual({f.name for f in root.iterdir()},{".git",".opencode"})
+                self.assertTrue((root/".opencode/commands/aidc-plan.md").is_file())

@@ -94,14 +94,17 @@ def intake(home, destination, inputs):
     return 0
 
 
-def deliver(run, destination):
+def deliver(run, destination, checkout=None):
     """Replay verified DB patches and copy only changed regular Git blobs."""
     require(run.state() == "PASSED", "Delivery requires a passed job")
     root = destination.expanduser().absolute()
     require(not root.exists() and not root.is_symlink() and root.parent.is_dir(), "Use a new folder")
     meta = run.meta()
-    source = Path(meta["source"])
-    require(not root.resolve().is_relative_to(source.resolve()), "Deliver outside the original checkout")
+    original = Path(meta["source"])
+    source = checkout.expanduser().resolve() if checkout else original
+    require(not any(root.resolve().is_relative_to(p.resolve()) for p in (original, source)),
+            "Deliver outside the original and replay checkouts")
+    require(source.is_dir(), "Use --source with a clean copy of the recorded revision")
     require(ws.revision(source) == meta["base"], "Restore the recorded clean checkout before delivery")
     tasks = validate(meta["spec"])
     allowed = {file for task in tasks.values() for file in task["files"]}

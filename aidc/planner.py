@@ -90,6 +90,27 @@ def assemble(brief, items):
     return spec
 
 
+def handoff(args):
+    """Import interactive OpenCode output through the same trust boundary as live planning."""
+    brief = json.loads(args.brief.expanduser().read_text())
+    request = prompt(brief)
+    if args.print_request:
+        require(not args.output, "Use --print-request without --output")
+        print(request)
+        return 0
+    require(args.output, "Choose a new --output manifest for the imported proposal")
+    with args.from_opencode.expanduser().open(encoding="utf-8") as file:
+        capture = Proposal()
+        capture.assistant_text(file.read(65537))
+    require(not capture.raw, "Refusing simulated tool calls in a proposal")
+    spec = assemble(brief, capture.decode())
+    with args.output.expanduser().open("x", encoding="utf-8") as file:
+        json.dump(spec, file, indent=2)
+        file.write("\n")
+    print("Review draft", args.output, "· no model calls or workers launched")
+    return 0
+
+
 async def propose(home, cfg, brief_path, output=None):
     brief = json.loads(brief_path.expanduser().read_text())
     message = prompt(brief)

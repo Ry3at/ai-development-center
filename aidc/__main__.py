@@ -50,15 +50,20 @@ def arguments(argv):
     deliver = sub.add_parser("deliver", help="export changed files from a passed job into a new directory")
     deliver.add_argument("job")
     deliver.add_argument("destination", type=Path)
+    deliver.add_argument("--source", type=Path, help="another clean checkout at the exact recorded revision")
     compose = sub.add_parser("compose", help="combine reviewed workstreams into one dependency graph")
     compose.add_argument("workflow", type=Path)
     compose.add_argument("--output", type=Path, required=True)
+    sub.add_parser("opencode", help="open the interactive OpenCode CLI in a fresh AIDC planning workspace")
     agents = sub.add_parser("agents", help="inspect and verify AIDC OpenCode profiles")
     agents.add_argument("--check", action="store_true", help="check agent discovery without inference")
     agents.add_argument("--export", type=Path, help="create a fresh folder containing .opencode/agents")
     plan = sub.add_parser("plan", help="decompose a goal into a review-only task manifest")
     plan.add_argument("brief", type=Path)
-    plan.add_argument("--live", action="store_true", required=True, help="send goal and target names to OpenCode")
+    method = plan.add_mutually_exclusive_group(required=True)
+    method.add_argument("--live", action="store_true", help="send goal and target names to OpenCode")
+    method.add_argument("--from-opencode", type=Path, help="validate a saved proposal offline")
+    method.add_argument("--print-request", action="store_true", help="show planner input locally for interactive use")
     plan.add_argument("--output", type=Path, help="also save a copy to a new file for editing")
     demo = sub.add_parser("demo", help="exercise the supervisor offline")
     smoke = sub.add_parser("smoke", help="test one throwaway task on OpenCode")
@@ -237,7 +242,7 @@ def main(argv=None, *, worker=False):
     if args.action == "deliver":
         from .files import deliver
         with closing(open_run(home, args.job)) as run:
-            return deliver(run, args.destination)
+            return deliver(run, args.destination, args.source)
     if args.action == "queue":
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         queue.show(home, args.report)
@@ -277,13 +282,18 @@ def main(argv=None, *, worker=False):
     if args.action == "compose":
         from .compose import write
         return write(args.workflow, args.output)
+    if args.action == "opencode":
+        from .agents import interactive
+        return interactive(home, cfg)
     if args.action == "agents":
         from . import agents
         return agents.cli(home, cfg, args)
     if args.action == "plan":
-        from .planner import propose
+        from . import planner
+        if args.print_request or args.from_opencode:
+            return planner.handoff(args)
         with exclusive(home):
-            return asyncio.run(propose(home, cfg, args.brief, args.output))
+            return asyncio.run(planner.propose(home, cfg, args.brief, args.output))
     if args.action == "project":
         return projects.cli(home, cfg, args)
     if args.action in {"init", "doctor"}:

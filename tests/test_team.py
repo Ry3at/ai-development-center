@@ -126,6 +126,13 @@ print(json.dumps(dict(type='step_finish')))
         self.assertEqual({p.name for p in root.iterdir()}, {"model-card.md","train.csv","metrics.json","classifier.py"})
         self.assertEqual(json.loads((root / "metrics.json").read_text())["correct"], 4)
         self.assertRaises(config.Problem, files.deliver, run, root)
+        moved = self.root / "moved"
+        self.repo.rename(moved)
+        self.assertRaises(config.Problem, files.deliver, run, self.root / "retry")
+        with contextlib.redirect_stdout(io.StringIO()):
+            files.deliver(run, self.root / "retry", moved)
+        self.assertEqual((root / "metrics.json").read_bytes(), (self.root / "retry/metrics.json").read_bytes())
+        moved.rename(self.repo)
         (run.path / "result.patch").write_text("tampered")
         self.assertRaises(config.Problem, files.deliver, run, self.root / "changed")
         self.assertFalse((self.root / "changed").exists())
