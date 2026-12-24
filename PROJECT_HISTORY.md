@@ -112,3 +112,13 @@ Optional daily token and reported-cost thresholds cover supervised planning and 
 Optional [worker isolation](README.md#isolate-opencode-workers) uses Bubblewrap for planning, editing and review. A real namespace test used a local stand-in, synthetic credential storage and the arithmetic checkout. The installed OpenCode CLI discovered all ten profiles in a separate offline namespace. Existing profile settings and saved missions stayed unchanged.
 
 Open work includes evaluating live provider compatibility inside worker namespaces, controlling outbound traffic, handling long-running workloads and defining how usage accounting should survive history retention.
+
+## Portfolio scheduling and decisions · 0.3.0.dev6
+
+The [portfolio runner](README.md#schedule-due-work) saves priorities and earliest start times for individual approved mission jobs. A separate bounded series can repeat a registered project on the same clean Git revision. The operator chooses a single pass or a foreground watch. The runner honors the existing supervisor lock and daily admission limits. No startup service was installed.
+
+The [Operations panel](TEAMS.md#review-scheduled-work) shows pending decisions and saved schedules. Authorized sessions can schedule, pause and resume work. Checks against the saved revision, registration and schedule version prevent stale controls from acting on replacement work. Mission approval and patch acceptance remain human decisions.
+
+A Chromium restart test uncovered a queued event stream that kept the server open and a tab that retained the old session after a new private URL was opened. Both cases are covered by regression tests. The original classifier draft and public arithmetic result remain at revision 1. No schedules were created in the user's state directory.
+
+Open work includes long-running laptop suspend and recovery tests, provider compatibility inside worker namespaces, restricted outbound traffic and usage retention.

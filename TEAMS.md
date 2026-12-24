@@ -83,9 +83,19 @@ For two trusted missions, use `./local dashboard --manage FIRST --manage SECOND`
 4. Inspect the jobs after launch. A job can stay queued if its checkout changed or resources, isolation or model access are unavailable. A failed job can leave later work eligible. A stop request on the active job interrupts the batch. Remaining queued jobs keep their original approval.
 5. After a supervisor crash, use **Select recovery** only for an abandoned job with recovery enabled. The supervisor must be idle and the old worker lock released. The selection preserves the spent attempts. For a deliberate stop, use **Resume live job**. Jobs requiring the user service still use the CLI.
 
-The equivalent ordered CLI batch is `./local work --live --pick JOB_B --pick JOB_A`. For recovery alone, use `./local work --live --pick recover:JOB_ID`. Omitting every `--pick` restores the full queue snapshot in submission order. AIDC makes no scheduled provider calls while the supervisor is idle.
+The equivalent ordered CLI batch is `./local work --live --pick JOB_B --pick JOB_A`. For recovery alone, use `./local work --live --pick recover:JOB_ID`. Omitting every `--pick` restores the full queue snapshot in submission order. Use a separate [portfolio pass](README.md#schedule-due-work) to restrict a run to due schedules.
 
 [Daily limits](README.md#daily-limits-across-missions) apply across all managed sessions that use the same state directory. A new approval or a fresh execution budget leaves the day's totals intact.
+
+### Review scheduled work
+
+Open **Operations → Decisions needed** to find drafts awaiting plan approval and completed mission patches awaiting acceptance. Choose a mission to see its current revision. Read-only sessions show the graph. Use a session launched with `--manage NAME` to review the plan or result and record a decision.
+
+To defer an approved mission, choose **Schedule** in Operations. Higher priorities run first in a portfolio pass. Use **Edit schedule** to change the time or priority. Pausing keeps the job queued and blocks direct starts. A schedule change in another session requires reopening the form before saving. To prevent a general batch from claiming a job before you finish scheduling it, keep that batch stopped until the schedule is saved.
+
+For recurring work, use a reviewed registration and an explicit run count. **Schedule project** appears in an authorized `--live-project NAME` session. Check the commit, model, number of attempts per task, interval and total run count. Every occurrence can incur charges. A fresh job receives a fresh attempt budget. No scheduled action approves a mission draft, accepts a result or delivers a patch.
+
+Use `./local portfolio list` before starting the [foreground runner](README.md#schedule-due-work). This runner covers the entire state directory, including schedules from other dashboard sessions. Closing a dashboard leaves saved schedules in place. To suspend a schedule, use the pause control or `./local portfolio pause SCHEDULE_ID`. Stopping an active job is a separate action.
 
 ## Project memory and mission policies
 

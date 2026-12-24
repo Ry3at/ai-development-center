@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev5
+## Software architecture · laptop edition 0.3.0.dev6
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -47,6 +47,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | `service.py` | Start a transient user unit and verify resource ceilings | A service request cannot silently run unmanaged. |
 | `limits.py` | Combine CPU, RAM and task limits across the cgroup hierarchy | A less restrictive child cannot increase available capacity above its parent. |
 | `isolation.py` | Launch supervised model calls and verification in separate Bubblewrap environments | Each requested probe must pass before dispatch and resume. |
+| `portfolio.py` | Persist mission schedules and finite project series in SQLite | A due pass uses explicit job IDs and never falls back to the full queue. |
 | `operations.py` | Project open jobs, agent workload and daily usage into the dashboard | Only eligible managed missions have selectable job IDs. |
 | `config.py` | Linux resource profile, validated settings and executable discovery | The controller leaves OpenCode's own profile intact. |
 | `spec.py` | Validate a directed acyclic graph and file ownership, sort it and compute ancestors | Cycles, unknown dependencies and overlapping targets are rejected before launch. |
@@ -190,6 +191,14 @@ Resume uses the original revision, graph, model and attempt budget. Worker count
 
 The profile and current capacity are combined by taking the lower bound. Free space is measured on the job volume. Admission starts from process CPU affinity and Linux `/proc/meminfo`. The current unified cgroup and each visible ancestor constrain the estimate through `cpu.max`, `memory.max`, `memory.current`, `pids.max` and `pids.current`. Unreadable usage under a known cap reduces concurrency to one. The profile does not measure GPU memory, battery or thermal pressure. Managed ceilings cover the whole job. They do not reserve resources for individual workers. Use a single worker when a build is large or a provider limits requests. A shallow clone plus two worktrees, check caches and reports still need disk space. A detached supervisor can survive terminal closure. Laptop suspend pauses useful work.
 
+### Portfolio scheduling
+
+The optional `portfolio.db` stores schedules and job reservations. A mission schedule uses an approved queue job ID as its identity. Each registered project series has a separate random ID and a fingerprint of the full registration, including the registration ID. Replacing a registration with another of the same name invalidates the old schedule. An operator can authorize 1–100 runs with intervals of 1–525600 minutes. The CLI accepts offset-aware timestamps. The browser uses UTC.
+
+The supervisor lock serializes schedule changes and due passes. The runner selects due entries by descending priority, then ascending due time and ID. A pass has a default ceiling of 32 selections. The runner dispatches only selected jobs through the existing queue and returns without dispatch when the selection is empty. The ordinary queue and direct dispatch also check schedule holds before claiming waiting jobs. The optional foreground watch releases the state lock while sleeping, skips busy passes and reloads the profile at the next pass.
+
+The runner checks the registered checkout, usage, cooldown and disk capacity before reserving a new occurrence. A transaction records the job ID and advances the next eligible time from the current pass. Publication follows the commit, so a crash between these steps leaves a visible `MISSING` entry. The scheduler cannot grant duplicate attempts by replaying the reservation. A queued occurrence keeps its ID. Only a passed occurrence permits the next one. Missed intervals generate at most one new job per series per pass. The original CLI controls still govern stop, cancellation, recovery and delivery.
+
 ### Dispatch pressure and usage
 
 Each scheduling wave recomputes capacity, bounded by the initial worker count. Active attempts finish even if capacity falls. Low disk or an exhausted optional live job token threshold prevents new attempts and leaves unfinished work interrupted for explicit recovery. The threshold uses reported input plus output across all attempts, including retries. It does not bound a running call or the separate planning invocation. Parallel calls can overshoot.
@@ -264,11 +273,11 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 | Implemented endpoint | Behavior |
 |---|---|
-| `GET /v1/operations` | Show daily usage by role and model, task counts, open jobs, holds, isolation and authorized selections. |
+| `GET /v1/operations` | Show daily usage, task counts, open jobs, holds, schedules, pending decisions and authorized controls. |
 | `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
 | `GET /v1/management/{name}` | Inspect an authorized revision, including the full task manifest and the complete verified patch and digest when awaiting acceptance. |
 | `GET /v1/management/{name}/history?base=N` | Read revision states, decision times, linked jobs and structured outcomes. Compare the latest tasks with revision N, defaulting to the previous revision when available. |
-| `POST /v1/management` | Create or revise a draft locally or through OpenCode, approve and queue, reject or accept a result, or start a selected batch. |
+| `POST /v1/management` | Create or revise a draft locally or through OpenCode, approve and queue, reject or accept a result, start a selected batch or manage authorized schedules. |
 | `GET /v1/agents` | List task role IDs and descriptions for the local editor. |
 | `GET /v1/missions` | Read current revisions, states, linked jobs, task graphs, model routes, limits and selected lesson counts. |
 | `GET /v1/projects` | List reviewed plans with graph metadata and session control availability. |
@@ -287,6 +296,10 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 POST commands reject query parameters. Only the management command accepts a body, bounded to 512 KiB of UTF-8 JSON with duplicate keys rejected. Other commands still take no input. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. They cannot provide checkout paths, editable file lists, check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
 The `--manage` flag is mutually exclusive with live registration control and offline export. Each occurrence captures a named mission snapshot. The server keeps an in-memory authorization list for those snapshots and drafts created through the session. Model menus and validation use the originating template's choices. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
+
+Mission scheduling requires the current mission, revision, waiting job and schedule version. Project series creation requires the exact registration captured by `--live-project`, a bounded run count, an interval, an earliest time and a priority. The server deduplicates series requests by session idempotency key and rejects overlapping unfinished series for the same registration. Pause and resume check schedule identity and version. Saved schedules outlive the session and need an explicit live runner for automatic execution.
+
+During shutdown, event streams poll the server exit flag so waiting jobs cannot keep the HTTP process alive. Loopback sockets support restarting on the same port after disconnect. A replacement URL fragment triggers a reload to discard the old session and initialize the new one.
 
 The `batch` action takes an ordered `picks` array. The server checks session membership, mission bindings, current policy, service requirements, provider cooldowns and daily admission. The background CLI independently rechecks job selection under lock and verifies each job before claiming it. A successful response acknowledges the supervisor. Selected jobs run sequentially and may be deferred. The Operations panel polls only while visible.
 

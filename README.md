@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev5
+# AI Development Center · 0.3.0.dev6
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -63,7 +63,7 @@ The optional Angular 22 dashboard supports offline export and several local sess
 | `./local dashboard --export` | Prints the path to a standalone HTML file. Open it in your browser. The newest 30 offline demos include searchable runs, timelines, event logs and verified patch previews. |
 | `./local dashboard` | Prints a private URL. Open the complete URL in your browser while the process runs. This mode lists all local jobs and allows offline demo controls. |
 | `./local dashboard --manage lab` | Opens mission management for the saved **lab** mission and new missions derived during this session. |
-| `./local dashboard --live-project NAME` | Allows live job controls for one registered project. |
+| `./local dashboard --live-project NAME` | Allows live job controls and finite recurring schedules for one registered project. |
 
 The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
 
@@ -78,6 +78,8 @@ Open **Operations** in the connected dashboard to see the day's model usage, ope
 ```
 
 Each `--manage` grants control of that mission and its session drafts. Launching the dashboard makes no model calls. Approve individual plans in **Missions**. Then choose **Select** beside queued missions in the desired order. Check the numbered selections before confirming **Start live batch**. Only those jobs are included. AIDC runs one job at a time with up to two concurrent tasks per job. See the [batch guide](TEAMS.md#schedule-across-missions) for recovery and deferred work.
+
+**Decisions needed** links to drafts and verified results awaiting human review. **Portfolio schedules** shows the next eligible times, priorities and job states. [Schedule due work](#schedule-due-work) to run selected missions later or repeat an approved project.
 
 ### Manage missions in the browser
 
@@ -177,13 +179,35 @@ Add `--isolate-checks` during registration to require Bubblewrap. The registered
 
 ### Enable a single project for live work
 
-First verify the public smoke test and the provider's data policy. For one trusted project only, start the connected dashboard with `./local dashboard --live-project my-app`. **Anyone with the private URL can run that registered plan for the lifetime of the server.** Keep it local. Opening the page makes no model request.
+First verify the public smoke test and the provider's data policy. For one trusted project only, start the connected dashboard with `./local dashboard --live-project my-app`. **Anyone with the private URL can run that registered plan and authorize recurring work.** Saved schedules persist after the server exits. Keep the URL private. Opening the page makes no model request.
 
 1. Choose **Projects**, verify the plan, then confirm **Queue project job**. This creates a real provider job. It is eligible for a subsequent CLI live batch.
 2. Select the queued job, choose **Start live job** and confirm the model and attempt limit. This starts only the selected ID. Cancel waiting jobs or stop active ones with the existing controls.
 3. Review the timeline, events and verified patch. AIDC leaves the original checkout unchanged.
 
 The CLI equivalents are `./local project queue my-app --live` followed by `./local dispatch JOB_ID --live`. Targeted dispatch supports `--background` or `--service`. Use `./local dispatch JOB_ID` for one queued demo. Preflight errors preserve the waiting state and attempt budget.
+
+## Schedule due work
+
+Run `./local portfolio list` for a local preview of schedules and outstanding mission decisions. Opening the dashboard or listing schedules makes no model calls. Schedules persist in the AIDC state directory. No service is installed or started automatically.
+
+**Schedule one approved mission.** In a `--manage` session, open **Operations**, choose **Schedule** beside a waiting mission, and set its earliest UTC time and priority. Blank time means now. Editing a paused schedule keeps it paused. Each schedule binds one approved job. A fresh revision needs separate approval.
+
+**Repeat a registered project.** In a `--live-project` session, review the project graph and select **Operations → Schedule project**. Enter an interval in minutes and a total of 1–100 runs. Each run gets a fresh job and attempt budget on the same pinned checkout. Confirm only for projects approved for unattended processing by the configured provider. A changed registration invalidates the schedule.
+
+The CLI equivalents below use example identifiers and an explicit UTC time. Replace them with the approved job ID or registered project name. Use only the scheduling command appropriate for your work.
+
+```bash
+./local portfolio schedule JOB_ID --at 2027-01-15T08:00:00Z --priority 90 --live
+./local portfolio repeat my-app --every-minutes 1440 --runs 3 --priority 30 --live
+./local portfolio list
+./local portfolio pause SCHEDULE_ID
+./local portfolio resume SCHEDULE_ID --live
+```
+
+**Start the runner deliberately.** Use `./local portfolio run --live` for one pass, or `./local portfolio run --live --watch 60` to poll in the foreground every 60 seconds between passes. Stop with Ctrl+C. Each pass considers only due schedules across this state directory. Higher priority runs first, followed by earlier due time and schedule ID. Priorities range from 0 to 100 and default to 50. Add `--limit N` to reduce the default maximum of 32 selections per pass.
+
+Future times and pauses also block ordinary queue batches and direct starts of waiting jobs. Once eligible, a queued job can still be dispatched manually. The ordinary queue retains its usual order. The portfolio runner creates recurring project jobs only when due. It skips missed intervals and waits for a successful job before creating another. A failure, cancellation, interruption or missing job stops progression. Inspect the last job before taking action. [Daily limits](#daily-limits-across-missions) apply across schedules.
 
 ## Queue multiple jobs
 

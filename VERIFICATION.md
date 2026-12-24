@@ -254,3 +254,26 @@ The full suite ran outside the command sandbox because that sandbox blocks Bubbl
 .venv/bin/python -m unittest discover -s tests -v
 (cd dashboard && npm run build && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.3.0.dev6 · December 24, 2026
+
+All **157 Python tests passed in 123.659 seconds** on the desktop with no skips. The Angular build and all three Chromium suites passed. Runtime diagnostics and discovery of all ten OpenCode profiles passed in ordinary and network-isolated modes.
+
+| Check | Evidence |
+|---|---|
+| Priority and holds | A bounded portfolio pass selected the higher priority mission first. Empty passes left unrelated queued jobs untouched. Future times and pauses blocked direct dispatch, ordinary batches and explicit picks. |
+| Recurring projects | The CLI tests checked the run limit, missed intervals, duplicate series, failed runs, changed checkouts, replacement registrations, budget holds and a simulated crash between reservation and publication. A missing reserved job remained blocked. |
+| Foreground watch | A separate real-time run used a disposable arithmetic registration with a one-minute interval, two authorized runs and a ten-second poll. Verified addition patches appeared after approximately 1 and 61 seconds. Another poll created no third job. The supervisor lock was available between passes. |
+| Dashboard | Chromium scheduled, paused, edited and resumed an approved mission. It reached a result review from the decision list and saved, paused and resumed a four-run weekly project schedule. The server shut down with a queued event stream open and reopened on the same port. The same browser tab picked up the new authorization. |
+| Saved state | A Chromium session blocking external requests and all non-GET traffic found two decisions and zero schedules. The six-task classifier draft and three-task arithmetic result opened with decision controls disabled pending acknowledgement. The verified patch contained the public addition change. There was no horizontal overflow at 390 pixels. |
+
+The supervised execution tests used local OpenCode stand-ins. No external inference was requested. No watch process or recurring series was left running. These checks cover local scheduling and session behavior. Long-duration operation across suspend and reboot remains untested.
+
+```bash
+./local doctor --runtime
+./local agents --check
+./local agents --isolated
+./local portfolio list
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm run test:management && npm test && npm run test:connected)
+```
