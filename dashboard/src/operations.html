@@ -53,6 +53,8 @@
         <p>Default worker isolation · {{data.isolated_workers?'Bubblewrap':'Host account'}}</p>
       </div>
     </div>
+    <portfolio-panel [info]="data" [request]="request()" [reload]="reloadPortfolio"
+      (openMission)="openMission.emit($event)" (openJob)="openJob.emit($event)"/>
     <div class="between"><h3>Open jobs · {{data.jobs.length}}</h3>
       @if(managed()){
         <button class="primary" (click)="start()" [disabled]="busy()||!!error()||!picks().length">Start live batch ({{picks().length}})</button>

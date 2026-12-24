@@ -69,7 +69,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        app = create_app(self.home, "test-secret", 8765)
+        self.app = app = create_app(self.home, "test-secret", 8765)
         self.client = httpx.AsyncClient(base_url="http://127.0.0.1:8765",
                                        transport=httpx.ASGITransport(app=app),
                                        headers={"Authorization":"Bearer test-secret"})
@@ -180,6 +180,19 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         patch = (await self.client.get(route+"/patch")).json()
         self.assertIn("+def add",patch["text"])
         self.assertFalse(patch["truncated"])
+
+    async def test_shutdown_closes_queued_event_stream_without_cancelling_job(self):
+        path = "/v1/jobs/" + await self.submit()
+        started = asyncio.Event()
+        def stopping():
+            if started.is_set():
+                return True
+            started.set()
+            return False
+        self.app.state.stopping = stopping
+        response = await asyncio.wait_for(self.client.get(path+"/events"), timeout=3)
+        self.assertIn("QUEUED", response.text)
+        self.assertEqual((await self.client.get(path)).json()["state"], "QUEUED")
 
     async def test_event_stream_replay_and_resource_privacy(self):
         path = "/v1/jobs/" + await self.submit() + "/events"

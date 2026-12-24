@@ -365,3 +365,68 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run.state(), "PASSED")
         with record(self.home, keys[0]) as run:
             self.assertEqual(run.state(), "PENDING")
+
+    async def test_schedule_scope_versions_and_dispatch_holds(self):
+        path = "/v1/operations"
+        data = (await self.client.get(path)).json()
+        self.assertEqual({d["name"] for d in data["decisions"]}, {"math", "other"})
+        self.assertEqual(data["schedules"], [])
+        job = (await self.post(self.approve))["job"]
+        item = dict(self.approve, action="schedule", job=job, version=0, priority=90, due=4070908800)
+        for edit in [dict(mission="other"), dict(job="bad"), dict(priority=True), dict(due=1.5),
+                     dict(version=None), dict(revision=2), dict(runs=12)]:
+            await self.post(dict(item, **edit), 403 if "mission" in edit else 409)
+        await self.post(item)
+        await self.post(item, 409)
+        other = self.session("other")
+        self.assertEqual((await other.post("/v1/management", json=item)).status_code, 403)
+        current = (await self.client.get(path)).json()
+        self.assertEqual(current["schedules"][0]["priority"], 90)
+        self.assertIsNone(current["jobs"][0]["pick"])
+        self.assertIn("Scheduled", (await self.client.get("/v1/jobs/"+job)).json()["hold"])
+        self.assertEqual((await self.client.post("/v1/jobs/"+job+"/start")).status_code, 409)
+        await self.post(dict(action="batch", picks=[job]), 409)
+        toggle = dict(self.approve, job=job, action="pause_schedule", version=1)
+        await self.post(toggle)
+        await self.post(dict(item, due=1, version=2))
+        self.assertEqual((await self.client.get(path)).json()["schedules"][0]["state"], "PAUSED")
+        await self.post(dict(toggle, action="resume_schedule", version=3))
+        self.assertEqual((await self.client.get(path)).json()["jobs"][0]["pick"], job)
+        with record(self.home, job) as run:
+            self.assertEqual(run.state(), "QUEUED")
+            self.assertEqual(run.rows()["addition"]["tries"], 0)
+
+    async def test_project_series_bound_to_launch_registration(self):
+        from aidc import projects
+        from aidc.demo import EXAMPLES
+        cfg = config.load_config(self.home)
+        plan = projects.register(self.home, cfg, "test", self.repo, EXAMPLES / "job.json")
+        other = projects.register(self.home, cfg, "more", self.repo, EXAMPLES / "job.json")
+        app = create_app(self.home, "test", 8888, live_project="test")
+        body = dict(action="series", registration=plan["registration"], priority=12, due=1, minutes=60, runs=3)
+        path = "/v1/management"
+        await self.post(body, 403)
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:8888", headers={"Authorization":"Bearer test"},
+                                     transport=httpx.ASGITransport(app=app)) as client:
+            self.assertEqual((await client.post(path, json=body)).status_code, 400)
+            client.headers["Idempotency-Key"] = "project-schedule-command"
+            bad = dict(body, registration=other["registration"])
+            self.assertEqual((await client.post(path, json=bad)).status_code, 403)
+            for edit in [dict(runs=False), dict(minutes=0), dict(checks=[]), dict(priority=101)]:
+                self.assertEqual((await client.post(path, json=dict(body, **edit))).status_code, 409)
+            key = (await client.post(path, json=body)).json()["id"]
+            self.assertEqual((await client.post(path, json=body)).json()["id"], key)
+            view = (await client.get("/v1/operations")).json()
+            self.assertTrue(view["schedules"][0]["editable"])
+            self.assertFalse((await self.client.get("/v1/operations")).json()["schedules"][0]["editable"])
+            toggle = dict(action="pause_series", registration=plan["registration"], id=key, version=1)
+            self.assertEqual((await client.post(path, json=toggle)).status_code, 200)
+            self.assertEqual((await client.post(path, json=toggle)).status_code, 409)
+            projects.remove(self.home, "test")
+            projects.register(self.home, cfg, "test", self.repo, EXAMPLES / "job.json")
+            resume = dict(toggle, action="resume_series", version=2)
+            self.assertEqual((await client.post(path, json=resume)).status_code, 409)
+            view = (await client.get("/v1/operations")).json()
+            self.assertEqual(view["schedules"][0]["state"], "STALE")
+            self.assertFalse(view["schedules"][0]["editable"])
+            self.assertFalse((self.home / "jobs").exists())

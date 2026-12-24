@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import agents, missions, operations, planner, projects
+from . import agents, missions, operations, planner, portfolio, projects
 from .management import Management
 from .config import Problem, capacity, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
@@ -30,6 +30,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     approved = projects.read(home, live_project) if live_project else None
     allowed = approved["registration"] if approved else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.stopping = lambda: False
     host = f"127.0.0.1:{port}"
     assets = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
               "/styles.css": ("styles.css", "text/css")}
@@ -46,7 +47,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             response = Response((DIST / name).read_bytes(), media_type=mime)
         elif not hmac.compare_digest(headers.get("authorization", "").encode(), f"Bearer {token}".encode()):
             return Response(status_code=401)
-        elif manager and request.method == "POST" and request.url.path == "/v1/management":
+        elif (manager or approved) and request.method == "POST" and request.url.path == "/v1/management":
             size = headers.get("content-length", "")
             if (request.url.query or "transfer-encoding" in headers or not re.fullmatch("[0-9]{1,6}", size)
                     or not 1 <= int(size) <= 524288 or headers.get("content-type") != "application/json"):
@@ -85,8 +86,8 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
 
     @app.post("/v1/management")
     async def manage_mission(request: Request):
-        if not manager:
-            raise HTTPException(403, "Launch with --manage MISSION")
+        if not manager and not approved:
+            raise HTTPException(403, "Read-only session")
         try:
             raw = await request.body()
             if len(raw) != int(request.headers["content-length"]):
@@ -97,6 +98,13 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             json.dumps(body, ensure_ascii=False).encode()
         except (ValueError, RecursionError, Problem):
             raise HTTPException(400, "Invalid JSON command") from None
+        if approved:
+            if body.get("registration") != allowed:
+                raise HTTPException(403, "Project outside this session")
+            if body.get("action") == "series":
+                return await run_in_threadpool(once, request, lambda: portfolio.project_command(home, approved, body))
+            key = await run_in_threadpool(portfolio.project_command, home, approved, body)
+            return {"id": key}
         if body.get("action") == "batch":
             args = await run_in_threadpool(manager.batch, body)
             await run_in_threadpool(launch, *args)
@@ -125,7 +133,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
 
     @app.get("/v1/operations")
     def overview():
-        return operations.snapshot(home, manager)
+        return operations.snapshot(home, manager, approved)
 
     @app.get("/v1/resources")
     def profile():
@@ -154,7 +162,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             state, rows = initial
             cursor = start
             heartbeat = time.monotonic()
-            while True:
+            while not app.state.stopping():
                 for event in rows:
                     cursor = event["seq"]
                     yield f"id: {cursor}\ndata: {json.dumps(event)}\n\n"
@@ -174,7 +182,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
         if not 0 <= after < 2**63:
             raise HTTPException(400, "Invalid event cursor")
         with record(home, key) as run:
-            return details(run, after)
+            data = details(run, after)
+            if data["state"] == "QUEUED":
+                data["hold"] = portfolio.hold(home, key)
+            return data
 
     @app.get("/v1/jobs/{key}/patch")
     def diff(key: str):
@@ -247,6 +258,8 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
                     raise HTTPException(403, "Live execution not authorized for this job")
                 if run.state() != ("QUEUED" if action == "start" else "INTERRUPTED"):
                     raise Problem("Job is no longer eligible for this command")
+                if action == "start" and (reason := portfolio.hold(home, key)):
+                    raise Problem(reason)
                 if managed:
                     if meta.get("require_service"):
                         raise Problem("Use the CLI with --service to resume this managed job")

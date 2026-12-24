@@ -1,0 +1,74 @@
+<section class="portfolio" aria-label="Portfolio">
+  @if(info().decisions.length){
+    <h3>Decisions needed · {{info().decisions.length}}</h3>
+    <div class="actions">
+      @for(d of info().decisions;track d.name){
+        <button (click)="openMission.emit(d.name)">{{d.name}} r{{d.revision}} · {{d.state==='DRAFT'?'Plan review':'Result review'}}</button>
+      }
+    </div>
+  }
+  <h3>Portfolio schedules</h3>
+  <p>Highest priority runs first during a portfolio pass. Use <code>./local portfolio list</code> to preview.
+    An authorized <code>portfolio run --live</code> process handles due work.</p>
+  @if(info().project;as project){
+    <div class="between"><strong>{{project.name}} · {{project.base.slice(0,12)}} · {{project.model}}</strong>
+      <button [disabled]="busy()" (click)="edit(undefined,project)">Schedule project</button>
+    </div>
+  }
+  @if(waiting().length){
+    <div class="actions">
+      @for(j of waiting();track j.id){
+        @let s = schedule(j);
+        <button [disabled]="busy()" (click)="edit(j)">{{s?'Edit schedule for ':'Schedule '}}{{j.mission}}</button>
+        @if(s){
+          <button [disabled]="busy()" (click)="change(s,j)">{{s.paused?'Resume schedule for ':'Pause schedule for '}}{{j.mission}}</button>
+        }
+      }
+    </div>
+  }
+  @if(draft();as d){
+    <form (submit)="save($event,d)">
+      <h3>{{d.job?d.job.mission+' r'+d.job.revision:d.project?.name}}</h3>
+      <fieldset [disabled]="busy()">
+        <label>First eligible time (UTC)
+          <input type="datetime-local" step="1" [value]="d.when" (input)="d.when=$any($event.target).value">
+          <small>Leave blank for now.</small>
+        </label>
+        <label>Priority (0–100)
+          <input required type="number" min="0" max="100" [value]="d.priority" (input)="d.priority=$any($event.target).valueAsNumber">
+        </label>
+        @if(d.project){
+          <label>Every (minutes)
+            <input required type="number" min="1" max="525600" [value]="d.minutes" (input)="d.minutes=$any($event.target).valueAsNumber">
+          </label>
+          <label>Total runs
+            <input required type="number" min="1" max="100" [value]="d.runs" (input)="d.runs=$any($event.target).valueAsNumber">
+          </label>
+        }
+      </fieldset>
+      <p>Saving authorizes future execution. Closing this page keeps the schedule. Paused schedules stay paused.</p>
+      <div class="actions">
+        <button type="submit" class="primary" [disabled]="busy()">Save schedule</button>
+        <button type="button" [disabled]="busy()" (click)="draft.set(null)">Close schedule</button>
+      </div>
+    </form>
+  }
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  @if(message()){<p role="status" class="ops-notice">{{message()}}</p>}
+  @for(s of info().schedules;track s.id){
+    <div class="between ops-job scheduled">
+      <div>
+        <strong>{{s.name}} · {{s.state}}</strong> · Priority {{s.priority}}
+        <p>{{time(s.due)}} @if(s.kind==='project'){ · Every {{s.minutes}} min · {{s.count}} / {{s.runs}} jobs created}</p>
+      </div>
+      <div class="actions">
+        @if(s.editable && ['SCHEDULED','DUE','PAUSED'].includes(s.state)){
+          <button [disabled]="busy()" (click)="change(s)">{{s.paused?'Resume series':'Pause series'}}</button>
+        }
+        @if(s.job && s.state!=='MISSING'){
+          <button (click)="openJob.emit(s.job)">View job {{s.job.slice(-8)}}</button>
+        }
+      </div>
+    </div>
+  } @empty {<p>No saved schedules.</p>}
+</section>

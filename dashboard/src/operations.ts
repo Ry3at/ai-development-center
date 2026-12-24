@@ -1,25 +1,23 @@
 import {Component, computed, input, output, signal, OnInit, OnDestroy} from '@angular/core';
 
-interface QueueJob {
-  id:string; title:string; state:string; mission:string|null; revision:number|null;
-  recovery:boolean; pick:string|null; hold:string; isolated:boolean; isolated_worker:boolean;
-}
-interface Overview {
+import {PortfolioPanel, PortfolioData} from './portfolio';
+
+interface Overview extends PortfolioData {
   today:{
     day:string; tokens:number; token_limit:number|null; reported_cost:number; cost_limit:number|null;
     incomplete:number; unknown_cost:number; stop:string;
     agents:{role:string;model:string;tokens:number;calls:number}[];
   };
   roles:{role:string;active:number;ready:number;waiting:number;paused:number}[];
-  jobs:QueueJob[];
   isolated_workers:boolean;
 }
 
-@Component({selector:'operations-panel',templateUrl:'./operations.html'})
+@Component({imports:[PortfolioPanel],selector:'operations-panel',templateUrl:'./operations.html'})
 export class OperationsPanel implements OnInit, OnDestroy {
-  request=input.required<(path:string,body?:object)=>Promise<unknown>>();
+  request=input.required<(path:string,body?:object,key?:string)=>Promise<unknown>>();
   managed=input.required<boolean>();
   openJob=output<string>();
+  openMission=output<string>();
   info=signal<Overview|null>(null);
   picks=signal<string[]>([]);
   busy=signal(false);
@@ -35,6 +33,7 @@ export class OperationsPanel implements OnInit, OnDestroy {
     this.timer=window.setInterval(()=>{if(!this.reading&&!this.busy())void this.refresh();},2000);
   }
   ngOnDestroy(){window.clearInterval(this.timer);++this.serial;}
+  reloadPortfolio=()=>this.refresh();
   async refresh(){
     const seq=++this.serial;
     this.reading=true;

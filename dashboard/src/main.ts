@@ -21,7 +21,7 @@ interface Entry {seq:number; ts:number; task:string|null; state:string; note:str
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
   base:string; model:string; usage:Usage; attempts:Attempt[]; events:Entry[];
-  registration:string|null; policy?:Policy; budget:number; tasks:Task[]; patch?:Patch;
+  registration:string|null; hold?:string; policy?:Policy; budget:number; tasks:Task[]; patch?:Patch;
 }
 interface Plan {
   id:string; name:string; title:string; base:string; model:string; attempts:number;
@@ -42,7 +42,7 @@ class Panel implements OnDestroy {
   streaming = signal(false);
   private stream?:AbortController;
   scope = signal<Scope|null>(null);
-  manageApi = (path:string,body?:object)=>this.api(path,!!body,'',body);
+  manageApi = (path:string,body?:object,key='')=>this.api(path,!!body,key,body);
   missions = signal<Mission[]>([]);
   showOperations = signal(false);
   showMissions = signal(false);
@@ -89,11 +89,16 @@ class Panel implements OnDestroy {
   private request=0;
   private pendingKeys = new Map<string,string>();
 
+  private sessionChanged=()=>{
+    // A replacement session URL may differ only by its private fragment.
+    if(location.hash.length>1)location.reload();
+  };
   constructor() {
     if(this.offline) {
       this.data.set(JSON.parse(document.getElementById('snapshot')!.textContent!));
       this.match();
     } else {
+      window.addEventListener('hashchange',this.sessionChanged);
       history.replaceState(null,'',location.pathname);
       if(!this.token){this.error.set('Open the private URL printed by ./local dashboard.');return;}
       void this.api<Record<string,string>>('agents').then(r=>this.roles.set(r)).catch(e=>this.error.set(String(e)));
@@ -105,7 +110,10 @@ class Panel implements OnDestroy {
       this.timer=window.setInterval(()=>void this.refresh(),2000);
     }
   }
-  ngOnDestroy(){window.clearInterval(this.timer);this.stream?.abort();}
+  ngOnDestroy(){
+    window.removeEventListener('hashchange',this.sessionChanged);
+    window.clearInterval(this.timer);this.stream?.abort();
+  }
   // Use fetch so the bearer token never enters the URL. The detail endpoint
   // remains the source of truth for both stream notifications and recovery.
   async watch(id:string,cursor:number){
@@ -190,6 +198,7 @@ class Panel implements OnDestroy {
     }catch(e){this.error.set(String(e));}
   }
   showManaged(name:string){
+    this.showOperations.set(false);
     this.missionName.set(name);
     this.showMissions.set(true);
     window.scrollTo({top:0});

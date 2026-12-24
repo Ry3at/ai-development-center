@@ -136,11 +136,16 @@ def launch_panel(home, args):
                      manage=args.manage, allow_models=args.allow_model)
     try:
         listener = socket.socket()
+        # Permit a prompt restart after the previous session left connections in TIME_WAIT.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((addr, args.port))
+        listener.listen()
     except OSError as exc:
         raise Problem(f"Cannot bind local dashboard ({exc}). Try ./local dashboard --export") from exc
     with listener:
         print(f"Private dashboard URL  http://{addr}:{args.port}/#{token}", flush=True)
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False))
+        # Uvicorn waits for active responses before invoking lifespan shutdown.
+        app.state.stopping = lambda: server.should_exit
         server.run(sockets=[listener])
         return 0 if server.started else 2

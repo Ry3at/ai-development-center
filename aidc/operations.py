@@ -1,14 +1,20 @@
 """Cross-mission monitoring. Never expose source paths, prompts, checks or raw events."""
-from . import quota, usage
+from . import missions, portfolio, quota, usage
 from .config import Problem, load_config
 from .dashboard import JOB, record
 
 ACTIVE = {"PENDING", "RUNNING", "VERIFYING"}
 
 
-def snapshot(home, manager=None):
+def snapshot(home, manager=None, approved=None):
     cfg = load_config(home)
     today = usage.daily(home, cfg)
+    schedules = portfolio.catalog(home, approved=approved)
+    decisions = [item for item in missions.catalog(home) if item["state"] in {"DRAFT", "AWAITING_ACCEPTANCE"}]
+    project = None
+    if approved:
+        project = dict(id=approved["registration"], name=approved["project"], base=approved["base"],
+                       model=approved["model"], attempts=approved["attempts"])
     jobs = []
     roles = {}
     for path in (home / "jobs").glob("*/run.db"):
@@ -52,6 +58,8 @@ def snapshot(home, manager=None):
             hold = ""
             if meta["mode"] != "demo":
                 hold = today["stop"] or quota.active(home, meta["model"])
+            if state == "QUEUED":
+                hold = portfolio.hold(home, key) or hold
             if meta.get("require_service"):
                 hold = "Requires --service"
             pick = None
@@ -60,7 +68,7 @@ def snapshot(home, manager=None):
                     pick = key
                 elif state in ACTIVE and recovery:
                     pick = "recover:" + key
-            jobs.append(dict(id=key, title=meta["spec"]["title"], state=state,
+            jobs.append(dict(id=key, managed=managed, title=meta["spec"]["title"], state=state,
                              mission=meta.get("mission"), revision=meta.get("mission_revision"),
                              recovery=recovery, pick=pick, hold=hold, isolated=bool(meta.get("isolate_checks")),
                              isolated_worker=bool(meta["mode"] != "demo" and
@@ -69,5 +77,6 @@ def snapshot(home, manager=None):
     jobs.sort(key=lambda j: (j["order"], j["id"]))
     for job in jobs:
         del job["order"]
-    return dict(today=today, jobs=jobs, isolated_workers=cfg.get("isolate_workers", False),
+    return dict(today=today, jobs=jobs, schedules=schedules, decisions=decisions, project=project,
+                isolated_workers=cfg.get("isolate_workers", False),
                 roles=sorted(roles.values(), key=lambda r: r["role"]))

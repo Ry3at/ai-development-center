@@ -140,3 +140,24 @@ class Portfolio(unittest.TestCase):
             args = Namespace(operation="run", watch=15, live=True, limit=1)
             self.assertRaises(KeyboardInterrupt, portfolio.cli, self.home, args, None, None, None)
             sleep.assert_called_once_with(15)
+
+    def test_failed_series_never_creates_a_fresh_attempt_budget(self):
+        worker = Path(self.cfg["opencode"])
+        worker.write_text("#!/usr/bin/python3\nimport sys\nif '--help' in sys.argv:\n"
+                          "    print('--model --agent --format --standalone')\nelse:\n    sys.exit(1)\n")
+        self.cli(*self.repeat, "--live")
+        self.cli("portfolio", "run", "--live", expected=1)
+        item, = portfolio.catalog(self.home, now=time.time()+86400)
+        self.assertEqual((item["count"], item["state"]), (1, "FAILED"))
+        self.assertEqual(len(list((self.home / "jobs").iterdir())), 1)
+
+    def test_watch_releases_lock_and_rechecks_clock(self):
+        self.cli(*self.repeat, "--at", "2099-01-01T00:00:00Z", "--live")
+        def stop_after_pass(seconds):
+            with exclusive(self.home):
+                self.assertEqual(seconds, 10)
+            raise KeyboardInterrupt
+        with patch("aidc.portfolio.time.sleep", side_effect=stop_after_pass):
+            args = Namespace(operation="run", watch=10, live=True, limit=1)
+            self.assertRaises(KeyboardInterrupt, portfolio.cli, self.home, args, None, None, None)
+        self.assertEqual(portfolio.catalog(self.home)[0]["count"], 0)

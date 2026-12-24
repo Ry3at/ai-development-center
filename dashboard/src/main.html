@@ -16,7 +16,7 @@
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
   @if(!offline && token && showOperations()){
-    <operations-panel [request]="manageApi" [managed]="!!scope()" (openJob)="openMissionJob($event)"/>
+    <operations-panel [request]="manageApi" [managed]="!!scope()" (openMission)="showManaged($event)" (openJob)="openMissionJob($event)"/>
   }
   @if(!offline && token){<plan-editor [roles]="roles()" [hidden]="!editing()"/>}
   @if(!offline && showMissions()){
@@ -141,7 +141,8 @@
             }
           }
           @if(!offline && canControl() && d.state==='QUEUED'){
-            <button class="primary start" [disabled]="busy()" (click)="command('jobs/'+d.id+'/start')">Start live job</button>
+            @if(d.hold){<p>{{d.hold}}</p>}
+            <button class="primary start" [disabled]="busy()||!!d.hold" (click)="command('jobs/'+d.id+'/start')">Start live job</button>
           }
           @if(!offline && (d.mode==='demo'||canControl()) && (d.state==='QUEUED'||active(d))){
             <button class="danger" [disabled]="busy()" (click)="command('jobs/'+d.id+(d.state==='QUEUED'?'/cancel':'/stop'))">{{d.state==='QUEUED'?'Cancel job':'Stop job'}}</button>

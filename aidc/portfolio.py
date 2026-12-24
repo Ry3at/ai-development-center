@@ -125,11 +125,13 @@ def repeat(home, cfg, name, due, priority, minutes, runs):
     return key
 
 
-def pause(home, key, paused, *, expected=None, mission=None):
+def pause(home, key, paused, *, expected=None, mission=None, project=None):
     with database(home, True) as db:
         row = db.execute("SELECT * FROM schedules WHERE id=?", (key,)).fetchone()
         require(row and (mission is None or (row["kind"] == "mission" and row["name"] == mission)),
                 "Unknown schedule")
+        require(project is None or (row["kind"] == "project" and row["binding"] == fingerprint(project)),
+                "Schedule outside this registration")
         require(expected is None or (type(expected) is int and expected == row["version"]),
                 "Schedule changed. Refresh first")
         require(bool(row["paused"]) != paused, "Schedule already in requested state")
@@ -157,7 +159,7 @@ def registration(home, item):
     return meta
 
 
-def catalog(home, now=None):
+def catalog(home, now=None, *, approved=None):
     now = time.time() if now is None else now
     entries = []
     with database(home) as db:
@@ -190,8 +192,25 @@ def catalog(home, now=None):
             entries.append(dict(id=row["id"], kind=row["kind"], name=row["name"], due=due,
                                 priority=row["priority"], minutes=row["minutes"], runs=row["runs"],
                                 version=row["version"], count=count, job=job, state=state,
-                                paused=bool(row["paused"])))
+                                paused=bool(row["paused"]), editable=bool(approved and row["kind"] == "project"
+                                and row["binding"] == fingerprint(approved) and state != "STALE")))
     return sorted(entries, key=lambda x: (-x["priority"], x["due"], x["id"]))
+
+
+def project_command(home, approved, body):
+    """The launch registration authorizes its own finite series only."""
+    with exclusive(home):
+        name = approved["project"]
+        require(projects.read(home, name) == approved, "Project registration changed")
+        action = body.get("action")
+        fields = {"action", "registration"}
+        if action == "series":
+            require(set(body) == fields | {"due", "priority", "minutes", "runs"}, "Invalid series fields")
+            return repeat(home, load_config(home), name, body["due"], body["priority"], body["minutes"], body["runs"])
+        require(action in ("pause_series", "resume_series") and set(body) == fields | {"id", "version"}
+                and type(body["version"]) is int and isinstance(body["id"], str), "Invalid schedule action")
+        pause(home, body["id"], action == "pause_series", expected=body["version"], project=approved)
+        return body["id"]
 
 
 def materialize(home, cfg, item, now):

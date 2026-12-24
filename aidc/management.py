@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from . import agents, missions, planner, queue, quota, routing, usage
+from . import agents, missions, planner, portfolio, queue, quota, routing, usage
 from .config import Problem, load_config
 from .dashboard import PATCH_LIMIT, record
 from .spec import require
@@ -57,6 +57,8 @@ class Management:
         for item, pick in zip(queue.selection(self.home, picks, True), picks, strict=True):
             with record(self.home, item.key) as run:
                 require(self.controls(run), "Job outside this management session")
+                if run.state() == "QUEUED" and (reason := portfolio.hold(self.home, item.key)):
+                    raise Problem(reason)
                 meta = run.meta()
                 require(not meta.get("require_service"), "Use the CLI with --service for this job")
                 missions.verify(self.home, cfg, meta, item.key)
@@ -154,6 +156,19 @@ class Management:
         with exclusive(self.home), missions.database(self.home, write=True) as db:
             row = self.current(db, name)
             require(type(body.get("revision")) is int and body["revision"] == row["n"], "Stale mission revision")
+            if action in ("schedule", "pause_schedule", "resume_schedule"):
+                fields = {"action", "mission", "revision", "job", "version"}
+                if action == "schedule":
+                    fields.update({"priority", "due"})
+                require(set(body) == fields and type(body["version"]) is int and row["job"] == body["job"]
+                        and missions.state(self.home, row) == "QUEUED", "Invalid schedule or stale job")
+                if action == "schedule":
+                    portfolio.schedule(self.home, cfg, row["job"], body["due"], body["priority"],
+                                       expected=body["version"], mission=name)
+                else:
+                    portfolio.pause(self.home, row["job"], action == "pause_schedule",
+                                    expected=body["version"], mission=name)
+                return {"name": name, "job": row["job"]}
             if action in ("create", "revise"):
                 if action == "create":
                     created = self.create(db, cfg, self.members[name], body)
