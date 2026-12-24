@@ -147,6 +147,7 @@
         @if(r.project){
           <div class="ops-notice">
             <strong>Project · {{r.project}}</strong>
+            @if(r.workflow;as wf){<p>Starting workflow · {{wf.id}} v{{wf.version}}</p>}
             <p>Workers can read all inputs · {{r.inputs?.join(', ')||'Empty snapshot'}}</p>
             <p>Only assigned outputs can change. Format checks validate syntax and structure. Python tests execute the selected suite and project code in isolation.</p>
           </div>

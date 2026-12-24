@@ -13,7 +13,7 @@ interface Stage {
 }
 interface Review {
   name:string; revision:number; state:string; job:string|null; model:string; attempts:number;
-  project?:string;inputs?:string[];
+  project?:string;inputs?:string[];workflow?:{id:string;version:number};
   base:string; isolated:boolean; policy:Policy; lesson_ids:number[]; patch?:string; digest?:string;
   spec:{title:string; tasks:Stage[]; checks:string[][]};
 }

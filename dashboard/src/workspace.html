@@ -51,16 +51,19 @@
           </div>
           <label>Objective<textarea rows="3" required maxlength="16000" [value]="goal" (input)="goal=$any($event.target).value"
             placeholder="Describe the result and how to judge success. Reference inputs by name."></textarea></label>
+          <workflow-library [files]="p.files" [models]="scope().models" [goal]="goal" [request]="request()"
+            (apply)="applyWorkflow($event)"/>
+          @if(workflow;as ref){<p class="origin">Started from {{ref.id}} · v{{ref.version}}. Review the editable settings below.</p>}
           <label>Planning method<select aria-label="Planning method" [value]="live?'live':'offline'" (change)="live=$any($event.target).value==='live'">
             <option value="offline">Offline · one task per output</option>
             <option value="live">OpenCode · generate tasks and dependencies</option>
           </select></label>
-          <p>{{live?'The planner receives the objective, output names and roles.':'Edit dependencies and instructions in Revise plan after saving.'}}</p>
+          <p>{{live?'OpenCode receives the objective, output names and roles. It replaces offline instructions and dependencies.':'Use earlier outputs as prerequisites. Edit the graph later with Revise plan.'}}</p>
           <h3>2 · Assign outputs</h3>
           @for(t of outputs;track t;let i=$index){
             <div class="task-form">
               <div class="between"><strong>Output {{i+1}}</strong>
-                @if(outputs.length>1){<button type="button" (click)="outputs.splice(i,1)">Remove output {{i+1}}</button>}
+                @if(outputs.length>1){<button type="button" (click)="remove(i)">Remove output {{i+1}}</button>}
               </div>
               <label>File name {{i+1}}<input required [value]="t.name" placeholder="report.md" (input)="t.name=$any($event.target).value"></label>
               <div class="manager-grid">
@@ -84,10 +87,20 @@
                 </div>
               }
               <p>{{scope().workers[t.role]}}</p>
+              @if(!live&&i>0){
+                <fieldset class="after">
+                  <legend>Prerequisites for output {{i+1}}</legend>
+                  @for(other of outputs.slice(0,i);track other;let j=$index){
+                    <button type="button" [attr.aria-pressed]="t.depends_on.includes('task'+(j+1))"
+                      (click)="toggle(t,j)">task{{j+1}} · {{other.name||'Unnamed output'}}</button>
+                  }
+                </fieldset>
+              }
               @if(!live){<label>Instructions {{i+1}}<textarea rows="2" maxlength="16000" placeholder="Defaults to the objective"
                 [value]="t.prompt" (input)="t.prompt=$any($event.target).value"></textarea></label>}
             </div>
           }
+          @if(!live){<p>Leave instructions empty to use the objective, or include <code>{{placeholder}}</code> once to insert it.</p>}
           <button type="button" [disabled]="outputs.length>=12" (click)="assign('')">＋ Add output</button>
           <p>Up to 12 outputs. Use relative paths such as src/model.py. Only the Python tests option executes project code. A final check and independent review follow.</p>
           <h3>3 · Set resource limits</h3>
@@ -106,6 +119,21 @@
               }
             </div>
           } @else {<p>Model · {{scope().models[0]}}</p>}
+          @if(!live){
+            <details class="save-workflow">
+              <summary>Save team as workflow</summary>
+              <p>Save output paths, specialists, instructions, checks, dependencies and limits for reuse across projects. Files, the mission objective and approvals stay with the project. Remove private details from instructions first.</p>
+              <label>Workflow ID<input maxlength="40" [value]="templateId" placeholder="my-team"
+                (input)="templateId=$any($event.target).value;saved.set('')"></label>
+              <label>Workflow description<input maxlength="240" [value]="description" (input)="description=$any($event.target).value"></label>
+              <div class="actions">
+                <button type="button" [disabled]="!templateId.trim()" (click)="saveTemplate(p)">
+                  {{workflow?.id===templateId.trim()?'Save new revision':'Save workflow'}}
+                </button>
+                @if(saved()){<strong role="status">{{saved()}}</strong>}
+              </div>
+            </details>
+          }
           <div class="actions"><button type="submit" class="primary">{{live?'Generate live draft':'Save offline draft'}}</button>
             <small>Review required before queueing.</small></div>
         </fieldset>

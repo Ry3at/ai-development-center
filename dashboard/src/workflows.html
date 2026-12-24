@@ -1,0 +1,59 @@
+<div class="workflow-library">
+  <div class="between">
+    <strong>Workflow library</strong>
+    <button type="button" class="link-button" [disabled]="loading()" (click)="reload()">Refresh library</button>
+  </div>
+  <select aria-label="Team workflow" [disabled]="loading()" (change)="preview($any($event.target).value)">
+    <option value="" [selected]="!current()">Choose a team to preview</option>
+    @for(entry of entries();track entry.id){
+      <option [value]="entry.id" [selected]="entry.id===current()?.id">{{entry.label}}{{entry.builtin?'':' · saved v'+entry.version}}</option>
+    }
+  </select>
+  @if(error()){<p role="alert">{{error()}}</p>}
+  @if(loading()){<p role="status">Loading workflow…</p>}
+  @if(current();as w){
+    <div class="between">
+      <h4>{{w.label}} · v{{w.version}}</h4>
+      @if(latest()>1){
+        <div class="actions">
+          <input type="number" aria-label="Workflow revision" min="1" [max]="latest()" [value]="version" (input)="version=+$any($event.target).value">
+          <button type="button" [disabled]="!version||version>latest()||version<1||version%1!==0" (click)="preview(w.id,version)">View revision</button>
+        </div>
+      }
+    </div>
+    <p>{{w.description}}</p>
+    @for(t of w.outputs;track t.name;let i=$index){
+      <details>
+        <summary><span class="role">{{t.role}}</span> task{{i+1}} · {{t.name}}</summary>
+        <p>Check · {{t.check}} {{t.suite||''}}</p>
+        <p class="workflow-prompt">{{t.prompt||'Use the mission objective'}}</p>
+      </details>
+      <small class="workflow-after">{{t.depends_on?.length?'After '+t.depends_on.join(', '):'Ready at start'}}</small>
+    }
+    <p>Then run combined checks and independent review.</p>
+    <div class="facts">
+      <span>Worker limit <b>{{w.policy.workers||1}}</b></span>
+      @if(w.policy.token_limit){<span>Token threshold <b>{{w.policy.token_limit}}</b></span>}
+      @if(w.policy.cost_limit_usd){<span>Cost threshold <b>USD {{w.policy.cost_limit_usd}}</b></span>}
+    </div>
+    @for(route of pairs(w.policy.models||{});track route[0]){
+      <p>{{route[0]}} · {{route[1]}}</p>
+    }
+    @if(unavailable().length){
+      <p role="alert">Unavailable model routes · {{unavailable().join(', ')}}. Reopen with the appropriate --allow-model option.</p>
+    }
+    @if(missing().length){
+      <p role="alert">Select a replacement trusted suite after applying · {{missing().join(', ')}}</p>
+    }
+    <p>Applying fills in the offline draft. You can edit the team, paths, checks and limits before saving.</p>
+    <div class="actions">
+      <button type="button" class="primary" [disabled]="!!unavailable().length" (click)="use(w)">Apply workflow</button>
+      <button type="button" (click)="preview('')">Close workflow</button>
+    </div>
+  } @else if(recommended();as pick){
+    <div class="between">
+      <small>Suggested locally from the objective and file types</small>
+      <button type="button" [disabled]="loading()" (click)="preview(pick.id)">Preview {{pick.label}}</button>
+    </div>
+  }
+</div>
