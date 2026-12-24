@@ -56,6 +56,28 @@ Launch `./local dashboard --workspace`. The [browser walkthrough](README.md#star
 - **Models and cost.** Extra choices require `--allow-model PROVIDER/MODEL` at launch. Existing missions retain their pinned routes. The planner receives only the objective, output names and assignments for a new plan. Include any input references it needs explicitly in the objective. Confirming a live plan may incur charges. The mission thresholds cover job calls. The daily limits also cover planning.
 - **Delivery.** Inspect the full result before accepting. AIDC replays the patches and checks the accepted digest before creating the download. Unchanged inputs stay out of the ZIP. Keep your original files and review generated code before running it.
 
+### Reusable workflows
+
+Open a project in `./local dashboard --workspace`. The library suggests a team using English keywords in your objective and extensions of input files. This recommendation runs locally. You can always select a different team. All five built-ins use format or syntax checks and end with combined verification and an independent reviewer.
+
+| Workflow | Task sequence | Default worker limit |
+|---|---|---|
+| Software development | Architect designs an interface. Software implements it. QA and documents independently prepare tests and usage instructions. | 2 |
+| AI engineering | Data describes the schema. AI prepares separate training and evaluation programs. Documents prepares a model card. | 1 |
+| Data analysis | Data profiles the inputs and writes an analysis program. QA checks assumptions. Documents reports evidence and limitations. | 1 |
+| Documentation | Documents prepares an outline and guide. QA checks claims against inputs. | 1 |
+| Quality assurance | QA creates a test plan and regression tests. Operations writes a runbook. | 1 |
+
+**Apply and adapt.** Inspect every path, especially those that match an existing project file. Applying selects offline planning, preserves the mission ID, title and objective, and loads the roles, checks, explicit model routes and worker limit. The form keeps the lower of two token thresholds and the lower of two cost thresholds. These values remain editable until saved. The supervisor still applies global admission limits. If a model is unavailable, reopen the workspace with the appropriate `--allow-model` option. Replace a missing trusted suite with an approved input in the destination project.
+
+**Set the order.** An output can depend on any earlier output. Use the prerequisite buttons to select which verified changes a worker receives. Removing an output drops its links and renumbers the remaining dependencies. Use **Revise plan** for more general dependency edits after saving a draft. Blank instructions use the current objective. The optional `{{objective}}` placeholder inserts it once alongside specialist instructions. Switching to live planning asks OpenCode to generate fresh instructions and dependencies after confirmation. The planner receives only the objective, output names and roles.
+
+**Save for another project.** In offline mode, expand **Save team as workflow**, supply a lowercase ID and optional description, then choose **Save workflow**. Review your instructions for project-specific or sensitive text before confirming. The workspace token can read saved instructions. Output paths, check types, trusted suite names, instructions, dependencies, specialist roles, worker limits, usage thresholds and explicit model routes are reusable. The library stores no file bodies, checkout location, mission ID, objective field, job or approval. Any literal project details you type into the instructions or description will persist.
+
+**Reuse revisions.** Select your saved team to preview the latest revision. Enter a previous number and choose **View revision** to recover an older configuration. **Save new revision** adds a version to the current workflow. If another session saved first, refresh the library and review the current revision, or choose a fresh ID for a separate copy. Built-ins are read-only. Mission review shows the starting workflow ID and revision. Existing missions retain their own checked task graph and settings.
+
+**Test coverage.** The default teams can write code and tests. They do not automatically execute newly generated test files, train models or establish empirical results. Choose a trusted suite for functional verification. Review generated tests before using them as trusted inputs in a later project.
+
 ### Verify behavior in the workspace
 
 Use a trusted input named `test_*.py`, for example `tests/test_math.py`. The suffix after `test_` may contain letters, numbers and underscores. Choose **Python tests** on the output under test. Leave the suite unassigned. The plan pins the check to that output and disallows making its suite editable, even by another task. The [example walkthrough](README.md#try-a-functional-test) uses three arithmetic cases.

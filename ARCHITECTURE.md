@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev1
+## Software architecture · laptop edition 0.4.0.dev2
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -41,6 +41,7 @@ Rebuild all patches from the pinned base ──► integration checks
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
 | `functional.py` | Construct pinned Python suite commands and summarize test outcomes | Require an isolated read-only checkout, a completion record and a nonempty passing suite. |
+| `workflows.py` | Define five team workflows and store versioned local configurations | No projects, jobs or provider permissions are created by saving or reading a template. |
 | `studio.py` | Store dashboard projects, construct fixed checks, preview inputs and package accepted outputs | No client-selected filesystem roots or executable commands. |
 | `management.py` | Scope browser actions to named missions and their session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
@@ -275,8 +276,10 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 | Implemented endpoint | Behavior |
 |---|---|
+| `GET /v1/workspace/templates` | List built-ins and the latest revision of each local workflow. |
+| `GET /v1/workspace/templates/{key}/revisions/{version}` | Inspect an exact workflow configuration including reusable instructions and policy. |
 | `GET /v1/workspace` | List workspace project IDs, pinned revisions, filenames and managed mission names. |
-| `POST /v1/workspace` | Import selected files, plan a mission on a pinned base or continue from an accepted job. |
+| `POST /v1/workspace` | Import files, save a workflow revision, plan a mission on a pinned base or continue from an accepted job. |
 | `GET /v1/workspace/{project}/files/{index}` | Return a bounded text preview using a stored filename and Git blob. |
 | `GET /v1/workspace/{mission}/delivery` | Reverify acceptance and replay patches to return changed files and the diff in a ZIP. |
 | `GET /v1/operations` | Show daily usage, task counts, open jobs, holds, schedules, pending decisions and authorized controls. |
@@ -302,6 +305,10 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 POST commands reject query parameters. Management accepts up to 512 KiB of UTF-8 JSON. Workspace commands allow 24 MiB on the wire for base64 uploads. These two endpoints reject duplicate JSON keys. Other commands take no body. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. Management inherits editable files. Workspace planning permits validated relative paths. Intake checks path components before extracting each file separately. Tree validation rejects file and directory collisions, conflicting capitalization and overlapping targets before model access. Neither endpoint accepts checkout paths, arbitrary check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. Only the continuation command writes a verified patch to a new project clone. The source checkout stays unchanged. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
 The dedicated `--workspace` mode adds the `workspaces` table to `missions.db`. Its rows bind project IDs to Git base hashes and ordered input names. Imports initialize a temporary checkout in a sibling of the state directory and rename it into place under the supervisor lock. The workspace token covers all projects created in this mode. Mission membership requires a workspace tag, exact source and base match. Derived drafts inherit the tag. Plan templates, unrelated CLI missions and registrations do not gain controls by sharing a filename or commit hash.
+
+The workspace-only workflow library combines five bundled definitions with the `workspace_templates` table in `missions.db`. The composite key is the workflow name and revision. Under the supervisor lock, `save_template` checks the submitted version against the latest stored revision and appends a row. It validates the policy, paths, roles, checks and dependencies against the current project through the same brief builder used to create workspace drafts. No checkout binding, raw command or approval is stored in this table.
+
+The Angular client uses local keyword and filename rules to suggest a workflow. Applying one copies data into the editable offline form. Prerequisites refer to earlier output IDs. At submission the server expands the optional objective placeholder, reconstructs the executable checks locally, rechecks the current model list and target project, and builds the graph. Explicit live planning excludes offline prompts and dependencies. A workflow reference identifies the starting revision in mission memory. Only the validated, pinned mission and the subsequent approval govern execution.
 
 New workspace drafts use the existing planner validation and mission review stages. The server supplies fixed Python check programs with filenames as separate arguments and requires isolated verification. The planner has no checkout and receives no uploaded text. Execution is subject to the same explicit job authorization as managed missions. On download the server checks mission ownership, acceptance and digest, replays the job in a temporary Git checkout, checks the replayed digest and packages regular changed blobs and the exact patch in memory.
 

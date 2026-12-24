@@ -316,3 +316,22 @@ These tests used disposable repositories, real Git, Chromium, Bubblewrap and loc
 .venv/bin/python -m unittest discover -s tests -v
 (cd dashboard && npm run build && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.4.0.dev2 · December 24, 2026
+
+| Area | Observed result |
+|---|---|
+| Python | All 173 tests passed in two groups of 82 and 91. A combined rerun had been terminated during queue testing. A discovery comparison confirmed complete coverage without overlap, and the affected queue test passed. |
+| Workflow library | The API built all five offline graphs with the expected roles, dependencies, isolated checks, combined gate and reviewer. Creating a draft left its job unset. A plain session could not read workflow details. |
+| Versioning | The tests saved two revisions, retrieved the first in a new session, reused it against another Git base and confirmed that the second revision left an existing mission unchanged. Invalid paths, cyclic or unknown prerequisites, unapproved routes, missing suites, stale writes and custom check commands were rejected. |
+| Team handoffs | The software workflow completed four editing tasks, a combined gate and an independent review with local stand-ins. Implementation saw the design. QA and documentation each saw the implementation in separate worktrees. The accepted ZIP contained all four outputs and the patch. A separate Bubblewrap replay ran the delivered fixture test successfully. |
+| Dashboard | The Angular build and all four Chromium suites passed. The browser exercised a local recommendation, output removal, dependency renumbering, custom workflow revisions, cancelled replacement, reuse in another project and review of the expanded objective. The destination's stricter token threshold survived application. The preview fit a 390-pixel viewport. |
+| State | The public arithmetic mission remained at revision 1 awaiting acceptance. The classifier experiment remained a draft. No schedules were added. |
+
+These checks used temporary projects and local OpenCode stand-ins. The software team test demonstrates local coordination and delivery. The built-in checks compile generated tests. Only the separate trusted fixture replay executed the delivered test. No external model request was made for this milestone.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_[a-m]*.py' -v
+.venv/bin/python -m unittest discover -s tests -p 'test_[n-z]*.py' -v
+(cd dashboard && npm run build && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
+```

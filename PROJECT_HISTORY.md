@@ -140,3 +140,11 @@ The [workspace](README.md#start-a-project-in-the-browser) preserves selected rel
 An operator can continue from an accepted result in a new local project. AIDC verifies the delivery, commits the patch in a separate clone and records the originating mission and job. No old approval carries forward.
 
 Further work includes reusable team configurations, evaluation of AI models against held-out data, richer office document workflows and long-duration recovery testing. Live provider operation inside isolated worker namespaces remains unverified.
+
+## Reusable team workflows · 0.4.0.dev2
+
+The [workflow library](TEAMS.md#reusable-workflows) adds team configurations for software development, AI engineering, data analysis, documentation and quality assurance. The browser suggests a starting point from the objective and input file types. Selecting or editing a workflow stays local. The operator can define dependencies directly in the workspace before saving a draft.
+
+Custom configurations have numbered revisions. They preserve role assignments, instructions, checks, output paths, dependencies and resource settings. Project files, mission objectives and approvals remain separate. AIDC checks paths, test inputs and allowed models again when creating the destination mission. A saved revision cannot change an existing plan.
+
+A disposable software project exercised design, implementation, independent QA and documentation, combined verification and review through accepted delivery. A separate local check ran the delivered fixture test. The next open area is reproducible AI evaluation against held-out data, including baseline comparisons and verified measurements for model cards.
