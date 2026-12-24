@@ -31,7 +31,7 @@ PREFIX = ["/usr/bin/python3", "-I", "-S", "-B", "-c", RUNNER]
 
 
 def command(suite, target, imports):
-    require(isinstance(suite, str) and SUITE.fullmatch(suite) and suite in imports,
+    require(isinstance(suite, str) and SUITE.fullmatch(suite.rsplit("/", 1)[-1]) and suite in imports,
             "Select a trusted test_*.py input from the project")
     require(target.endswith(".py"), "Python tests require a .py output")
     return [*PREFIX, suite, "unittest", target]

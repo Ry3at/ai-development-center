@@ -216,3 +216,40 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results, [dict(total=3, problems=0, skipped=0, passed=True)])
         self.assertNotIn("PRIVATE", json.dumps(data))
         self.assertEqual((self.root / "state-workspaces/math/add.py").read_text(), "pass\n")
+
+    async def test_project_tree_conflicts(self):
+        for name in ("src//x", "src/../other", "src/.git/config", "lib/.env", "src/AGENTS.md", "src/"):
+            await self.post(dict(self.project, files=[upload(name)]), 409)
+        for names in (["src", "src/child"], ["src/code", "Src/tests"], ["x/file", "x/File"]):
+            await self.post(dict(self.project, files=[upload(n) for n in names]), 409)
+        self.project["files"] = [upload("docs/note.md"), upload("src/note.md")]
+        await self.create()
+        for path in ("docs", "Src/task.py", "docs/note.md/file", "src/../foo.py", "src/.opencode/agents/x.md"):
+            await self.post(dict(self.plan, outputs=[dict(self.output, name=path)], mode="live"), 409)
+        self.assertFalse((self.root / "planner-input").exists())
+        await self.post(dict(self.plan, outputs=[dict(self.output, name="src/lib/math.py")]))
+
+    async def test_nested_suite_delivery_and_continuation(self):
+        suite = Path(__file__).parents[1] / "examples/workspace/test_add.py"
+        self.project["files"] = [upload("src/add.py", b"pass\n"), upload("docs/reference.md"),
+                                 upload("tests/test_add.py", suite.read_bytes().replace(b"from add", b"from src.add"))]
+        await self.create()
+        target = dict(self.output, name="src/add.py", check="unittest", suite="tests/test_add.py")
+        await self.post(dict(self.plan, outputs=[target]))
+        decision = dict(action="approve", mission="sum", revision=1, job=None)
+        job = (await self.post(decision, path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.1)
+            result = (await self.client.get("/v1/management/sum")).json()
+            if result["state"] in ("AWAITING_ACCEPTANCE", "FAILED"):
+                break
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE")
+        await self.post(dict(decision, action="accept", digest=result["digest"], job=job), path="/v1/management")
+        with zipfile.ZipFile(io.BytesIO((await self.client.get("/v1/workspace/sum/delivery")).content)) as archive:
+            self.assertEqual(set(archive.namelist()), {"outputs/src/add.py", "result.patch"})
+            self.assertIn(b"return a+b", archive.read("outputs/src/add.py"))
+        await self.post(dict(action="continue", project="next", mission="sum", revision=1, job=job))
+        catalog = (await self.client.get("/v1/workspace")).json()
+        self.assertEqual(catalog[0]["files"], ["docs/reference.md", "src/add.py", "tests/test_add.py"])
+        self.assertIn("return a+b", (await self.client.get("/v1/workspace/next/files/1")).json()["text"])

@@ -91,6 +91,8 @@ def intake(home, destination, inputs):
 def initialize(root, selected):
     root.mkdir(mode=0o700)
     for name, data in selected.items():
+        require(not Path(name).is_absolute() and ".." not in Path(name).parts, "Invalid project path")
+        (root/name).parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         with (root/name).open("xb") as file:
             file.write(data)
     ws.git(root, "init", "-q", "-b", "main")

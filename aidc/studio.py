@@ -43,11 +43,24 @@ elif kind == 'csv':
 
 def filename(value):
     require(isinstance(value, str) and value and len(value.encode()) <= 200 and value.isprintable()
-            and value == value.strip() and not value.startswith((".", "-"))
-            and not any(c in value for c in "/\\:")
-            and value.casefold() not in ("opencode.json", "opencode.jsonc", "agents.md", "claude.md"),
-            "Use a visible filename without folders, leading dashes or agent configuration")
+            and "\\" not in value and ":" not in value, "Use a visible relative file path up to 200 bytes")
+    parts = value.split("/")
+    require(len(parts) <= 16 and all(piece and piece == piece.strip() and not piece.startswith((".", "-"))
+            and piece.casefold() not in ("opencode.json", "opencode.jsonc", "agents.md", "claude.md")
+            for piece in parts), "Use up to 16 visible path components without agent configuration")
     return value
+
+
+def validate_tree(names):
+    """Reject file/directory conflicts and inconsistent spelling before writing or planning."""
+    entries = {}
+    for name in names:
+        parts = name.split("/")
+        for depth in range(1, len(parts)+1):
+            path = "/".join(parts[:depth])
+            entry = (path, depth == len(parts))
+            require(entries.setdefault(path.casefold(), entry) == entry,
+                    "Use consistent capitalization and separate file and directory names")
 
 
 def inputs(items):
@@ -68,13 +81,17 @@ def inputs(items):
                 raise Problem("Invalid base64 file") from None
             total += len(raw)
             require(len(raw) <= files.MAX_FILE and total <= MAX_TOTAL, "Limit files to 8 MiB each and 16 MiB total")
-            path = Path(tmp) / name
+            # Extract each upload in its own empty directory before validating the converted tree.
+            path = Path(tmp) / str(len(selected)) / Path(name).name
+            path.parent.mkdir()
             path.write_bytes(raw)
             out, data = files.extract(path)
+            out = str(Path(name).with_name(out))
             extracted += len(data)
             require(extracted <= MAX_TOTAL and filename(out).casefold() not in map(str.casefold, selected),
                     "Duplicate extracted name or more than 16 MiB of text")
             selected[out] = data
+    validate_tree(selected)
     return selected
 
 
@@ -216,6 +233,7 @@ class Studio(Management):
             require(isinstance(out["prompt"], str) and (body["mode"] == "offline" or out["prompt"] == ""),
                     "Live planning takes the objective and assignments only")
             items.append(dict(id=f"task{i}", files=[path], depends_on=[], prompt=out["prompt"] or body["goal"]))
+        validate_tree([*imports, *targets])
         require(suites.isdisjoint(targets), "A trusted test suite cannot be an editable output")
         brief = dict(title=body["title"], goal=body["goal"], targets=targets, roles=roles, checks=checks)
         planner.prompt(brief)

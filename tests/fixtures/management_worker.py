@@ -26,10 +26,11 @@ else:
         import time
         (root / "running").touch()
         time.sleep(12)
+    target = Path("src/add.py") if Path("src/add.py").is_file() else Path("add.py")
     if (root / "retry").exists() and agent == "aidc-software":
-        Path("add.py").write_text("def add(a,b): return a-b\n")
+        target.write_text("def add(a,b): return a-b\n")
     else:
-        Path("add.py").write_text("def add(a,b): return a+b\n")
+        target.write_text("def add(a,b): return a+b\n")
     reply = "Done"
 print(json.dumps(dict(type="text", part=dict(text=reply))))
 print(json.dumps(dict(type="step_finish", part=dict(tokens=dict(input=100, output=30), cost=0.01))))

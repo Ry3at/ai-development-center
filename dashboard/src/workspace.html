@@ -89,7 +89,7 @@
             </div>
           }
           <button type="button" [disabled]="outputs.length>=12" (click)="assign('')">＋ Add output</button>
-          <p>Up to 12 individual files. Only the Python tests option executes project code. A final check and independent review follow.</p>
+          <p>Up to 12 outputs. Use relative paths such as src/model.py. Only the Python tests option executes project code. A final check and independent review follow.</p>
           <h3>3 · Set resource limits</h3>
           <div class="studio-limits">
             <label>Parallel workers<select aria-label="Parallel workers" [value]="workers" (change)="workers=+$any($event.target).value"><option>1</option><option>2</option></select></label>
@@ -115,10 +115,27 @@
     <form class="studio-new" (submit)="$event.preventDefault();create(uploads.files)">
       <fieldset [disabled]="!!busy()">
         <h3>Create a local project</h3>
-        <p>Start empty or select individual files for a private Git snapshot. Originals stay unchanged.</p>
+        <p>Start empty or select files for a private Git snapshot. Originals stay unchanged.</p>
         <label>Project ID<input required pattern="[a-z][a-z0-9_\-]{0,39}" maxlength="40" placeholder="my-project"
           [value]="projectId" (input)="projectId=$any($event.target).value"></label>
         <label>Input files (optional)<input #uploads type="file" multiple></label>
+        <label>Project folder (optional)<input type="file" webkitdirectory multiple (change)="listFolder($any($event.target).files)"></label>
+        <p>Folder selection lists files locally. Tick the files to include and keep their relative paths. Leave credentials and private material out.</p>
+        @if(folder.length||omitted){
+          <div class="folder-picker">
+            <strong>{{chosen().length}} selected from {{folder.length}} listed files</strong>
+            @if(omitted){<p>{{omitted}} omitted due to size, path or reserved names.</p>}
+            @if(folder.length){
+              <label>Filter paths<input type="search" [value]="filter" (input)="filter=$any($event.target).value"></label>
+              @if(folder.length>200){<p>First 200 matches shown. Filter to find more files.</p>}
+              <div class="path-list">
+                @for(item of visibleFiles();track item.name){
+                  <label><input type="checkbox" [checked]="item.selected" (change)="item.selected=$any($event.target).checked">{{item.name}}</label>
+                }
+              </div>
+            }
+          </div>
+        }
         <p>UTF-8 text, source, DOCX, ODT or text PDF. Documents become plain text. Choose up to 64 files, 8 MiB each and 16 MiB total.</p>
         <div class="actions"><button type="submit" class="primary">Create local project</button><small>No provider access</small></div>
       </fieldset>
