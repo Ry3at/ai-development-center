@@ -2,7 +2,7 @@
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -78,10 +78,29 @@ try{
   await button('Download model and evidence').click();
   const file=await pending;
   assert.equal(file.suggestedFilename(),'second-evaluation.zip');
-  const evidence=JSON.parse(execFileSync('unzip',['-p',await file.path(),'metrics.json'],{encoding:'utf8'}));
+  const archive=await file.path();
+  const entry=name=>JSON.parse(execFileSync('unzip',['-p',archive,name],{encoding:'utf8'}));
+  const evidence=entry('metrics.json');
   assert.equal(evidence.variance_floor,0.1);
   assert.equal(evidence.device,process.env.AIDC_TEST_GPU==='1'?'gpu':'cpu');
   assert.equal(evidence.scores.gaussian.correct,4);
+  // Independently replay the fitted parameters on the public one-feature holdout.
+  const model=entry('model.json');
+  assert.equal(model.split,evidence.profile.split);
+  const rows=readFileSync('../examples/evaluation/holdout.csv','utf8').trim().split('\n').slice(1);
+  for(const [key,classes] of Object.entries(model.candidates)){
+    const matrix=model.labels.map(()=>model.labels.map(()=>0));
+    for(const row of rows){
+      const [value,label]=row.split(',');
+      const x=(Number(value)-model.center[0])/model.spread[0];
+      const costs=classes.map(c=>c.offset+c.weight[0]*(x-c.mean[0])**2);
+      matrix[model.labels.indexOf(label)][costs.indexOf(Math.min(...costs))]++;
+    }
+    assert.deepEqual(matrix,evidence.scores[key].confusion);
+  }
+  await field('Class column').fill('label');
+  await button('Validate data').click();
+  assert.equal(await field('Gaussian variance floor').inputValue(),'0.1');
   await button('Back to mission').click();
   await button('Experiments').click();
   await center.getByRole('heading',{name:'second',exact:true}).waitFor();

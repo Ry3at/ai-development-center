@@ -32,7 +32,7 @@
           </label>
           @if(!holdout){
             <label>Holdout share<select [value]="percent" (change)="percent=+$any($event.target).value;reset()">
-              @for(n of [20,30,40];track n){<option [value]="n">{{n}}%</option>}
+              @for(n of [20,30,40];track n){<option [value]="n" [selected]="percent===n">{{n}}%</option>}
             </select></label>
             <label>Seed<input type="number" min="0" max="2147483647" [value]="seed" (input)="seed=$any($event.target).valueAsNumber;reset()"></label>
           }
@@ -49,7 +49,7 @@
             <p>Validated split <code>{{v.split.slice(0,12)}}</code></p>
             <label>Experiment ID<input placeholder="trial-1" maxlength="40" [value]="name" (input)="name=$any($event.target).value"></label>
             <label>Gaussian variance floor<select [value]="floor" (change)="floor=+$any($event.target).value">
-              @for(n of [1e-9,0.0001,0.01,0.1,1];track n){<option [value]="n">{{n}}</option>}
+              @for(n of [1e-9,0.0001,0.01,0.1,1];track n){<option [value]="n" [selected]="floor===n">{{n}}</option>}
             </select></label>
             <label>Scoring device<select [value]="device" (change)="device=$any($event.target).value">
               <option value="cpu">CPU</option>
