@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<title>AIDC | Situation report | 24 December 2026</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}
+body{margin:0;background:#e6edef;color:#183346;font:10.4pt/1.45 "Liberation Sans",sans-serif;print-color-adjust:exact}
+section{margin:12px auto;width:210mm;min-height:296mm;background:white;padding:15mm 17mm;display:flex;flex-direction:column;break-after:page}
+section:last-child{break-after:auto;font-size:10pt;line-height:1.35} section:last-child h2{margin-top:11px} section:last-child li{margin:5px 0} section:last-child td{padding:5px}
+header,footer,.row{display:flex;justify-content:space-between;align-items:center}
+header,footer{font:bold 9pt "Liberation Mono",monospace;letter-spacing:.5px}
+header{padding-bottom:12px;border-bottom:3px solid #127463;color:#127463}
+footer{padding-top:12px;border-top:1px solid #c7d6da;margin-top:auto;color:#496479}
+h1{font-size:30pt;line-height:1.04;letter-spacing:-1px;margin:22px 0 10px}
+h2{font-size:15pt;margin:19px 0 5px}
+p{margin:4px 0 8px} .lead{font-size:13pt;line-height:1.4;color:#325265}
+.row{background:#102e41;color:white;margin:13px 0 2px;padding:18px 22px}
+.row b{display:block;color:#78e6c6;font-size:23pt;line-height:1.2}
+table{width:100%;border-collapse:collapse;font:inherit}
+th,td{text-align:left;vertical-align:top;padding:7px 5px;border-bottom:1px solid #d5e0e4}
+th{width:25%;color:#0a6658}
+.bar{display:flex;height:13px;border-radius:4px;overflow:hidden;margin:10px 0 5px}
+.bar i{background:#12826d;flex:19}.bar i+i{background:#c16937;flex:5}.bar i:last-child{background:#8499ac;flex:1}
+small{font-size:9pt;color:#425b6b}
+.note{background:#e8f5f0;padding:13px 16px;border-left:4px solid #13826c;margin:12px 0}
+code{font:9.6pt "Liberation Mono",monospace}
+ol{margin:2px 0;padding-left:22px}li{margin:7px 0}
+@media print{section{margin:0}}
+</style>
+<section>
+<header><span>AI DEVELOPMENT CENTER &nbsp; / &nbsp; AIDC</span><span>24 DEC 2026</span></header>
+<h1>Situation report</h1>
+<p class="lead">AIDC is ready for supervised development on small projects. Its next priority is to verify that software behaves as intended before an operator accepts a result.</p>
+<div class="row"><div><b>162</b>Python tests passed</div><div><b>4</b>Browser suites passed</div><div><b>10</b>OpenCode profiles verified</div></div>
+<h2>Release position</h2>
+<p>Version <strong>0.3.0.dev7</strong> at commit <code>9c2104b</code> had a clean working tree. Since the <code>0.2.0.dev6</code> baseline at <code>1ad5531</code>, 38 commits expanded the test suite from 83 to 162 tests.</p>
+<h2>What has been verified</h2>
+<table>
+<tr><th>Live provider</th><td>OpenCode planned and implemented public arithmetic work. A separate reviewer approved the change. A clean replay passed the supplied unit test and all 10,201 integer pairs from -50 through 50.</td></tr>
+<tr><th>Latest live smoke</th><td>The first attempt passed in 9.84 seconds. OpenCode reported 14,322 input tokens, 285 output tokens and zero cost. Reported costs are advisory.</td></tr>
+<tr><th>Workspace</th><td>Chromium exercised import, preview, agent assignment, planning, approval, execution and accepted ZIP delivery. This workflow used local model stand-ins with real Git and isolated checks.</td></tr>
+</table>
+<h2>Job history and decisions</h2>
+<div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="row-label"><strong>19 passed</strong> &nbsp; / &nbsp; 5 failed &nbsp; / &nbsp; 1 cancelled &nbsp; &nbsp; <small>25 retained jobs</small></div>
+<p>The five failures came from earlier smoke attempts. Later live checks passed. No jobs were queued or running, and no schedules were active at the time of review.</p>
+<table>
+<tr><th>arithmetic-v1</th><td>Revision 1 passed verification and awaits human acceptance.</td></tr>
+<tr><th>centroid-lab</th><td>Revision 1 remains a draft. Review the synthetic classifier plan before authorizing any model calls.</td></tr>
+</table>
+<footer><span>LOCAL PROJECT RECORD &nbsp; / &nbsp; 0.3.0.dev7</span><span>01 / 02</span></footer>
+</section>
+<section>
+<header><span>AI DEVELOPMENT CENTER &nbsp; / &nbsp; AIDC</span><span>24 DEC 2026</span></header>
+<h1>Operating capabilities</h1>
+<p class="lead">The operator sets the objective and approves execution. AIDC manages dependencies, retries, verification and delivery. OpenCode handles model calls through the configured provider.</p>
+<h2>How work moves through the system</h2>
+<table>
+<tr><th>Prepare</th><td>Angular 22 and FastAPI support local Git snapshots, selected files and text extraction from DOCX, ODT and PDF. The CLI handles complete repositories and custom checks.</td></tr>
+<tr><th>Plan</th><td>The planner decomposes an objective. The operator can also draft offline, adjust dependencies visually, assign models and set job limits.</td></tr>
+<tr><th>Execute</th><td>Architecture, software, AI, data, QA, debugging, documents and operations specialists work in Git worktrees. SQLite records revisions, job events, usage and outcomes.</td></tr>
+<tr><th>Decide</th><td>Local checks precede independent model review. The operator reviews the verified patch and accepts or rejects it. A ZIP delivers changed files and the patch while preserving the original checkout.</td></tr>
+</table>
+<h2>Capacity and operating limits</h2>
+<p>At review time the laptop had 8 effective CPU slots, 15 GiB of RAM with 6 GiB available, and 80 GiB of free disk. AIDC allowed two concurrent workers. The configured route was <code>openrouter/nvidia/nemotron-3.5-super-vl:free</code>.</p>
+<p>The dashboard supports flat files and a fixed project base. Its built-in checks validate format and syntax. Live provider use inside worker isolation needs testing. Billing depends on provider reporting, and in-flight calls can exceed thresholds.</p>
+<h2>Recommended development sequence</h2>
+<ol>
+<li><strong>Prove behavior.</strong> Add repeatable project tests and demonstrate a wrong implementation failing before a corrected version passes.</li>
+<li><strong>Support successive releases.</strong> Preserve directory structure and let approved outputs form a new project snapshot with traceable history.</li>
+<li><strong>Expand workflows.</strong> Add reusable teams, AI evaluation, richer document handling and model selection based on observed performance and cost.</li>
+<li><strong>Before unattended use,</strong> test network restrictions, recovery across reboot and suspension, usage retention and packaging.</li>
+</ol>
+<div class="note"><strong>Start a supervised session</strong> &nbsp; <code>./local dashboard --workspace</code><br>Keep the printed URL private. Approve only material authorized for model access.</div>
+<small>Evidence includes Git history, local job and mission records, runtime diagnostics and VERIFICATION.md through 0.3.0.dev7.</small>
+<footer><span>LOCAL PROJECT RECORD &nbsp; / &nbsp; 0.3.0.dev7</span><span>02 / 02</span></footer>
+</section></html>
