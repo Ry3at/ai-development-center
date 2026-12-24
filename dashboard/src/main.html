@@ -71,6 +71,14 @@
                 <button class="primary" [disabled]="busy()" (click)="download(m.name)">Download accepted ZIP</button>
                 <small>Changed files and verified patch · original snapshot preserved</small>
               </div>
+              <details class="follow-up editor">
+                <summary>Continue from accepted result</summary>
+                <p>Create a new local project with all original inputs and the verified changes. The original stays unchanged. New work requires its own approval.</p>
+                <form class="actions" (submit)="$event.preventDefault();followUp(m,nextId.value)">
+                  <label>New project ID<input #nextId required maxlength="40" pattern="[a-z][a-z0-9_\-]{0,39}" placeholder="project-v2"></label>
+                  <button type="submit" [disabled]="busy()">Create follow-up project</button>
+                </form>
+              </details>
             }
             <mission-manager [scope]="access" [name]="m.name" [revision]="m.revision" [state]="m.state"
               [request]="manageApi" (changed)="managed($event)" (openJob)="openMissionJob($event)"/>
@@ -178,9 +186,15 @@
                     [style.left.%]="100*(a.start-start(d))/span(d)" [style.width.%]="100*(end(a)-a.start)/span(d)"
                     [title]="a.reason||'Running'"></div></div>
                   <code>{{(end(a)-a.start).toFixed(2)}}s</code></div>
+                @for(result of a.tests;track $index){
+                  <p class="test-result" [class.problem]="!result.passed">{{a.task}} · {{testSummary(result)}}</p>
+                }
                 @if(a.hint){<p class="hint">{{a.hint}}</p>}
               }
             } @else {<p>Work has not started.</p>}
+            @for(result of d.integration;track $index){
+              <p class="test-result" [class.problem]="!result.passed">Final verification · {{testSummary(result)}}</p>
+            }
             <task-graph [tasks]="d.tasks"/>
           }
           @case('Events'){

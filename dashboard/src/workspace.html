@@ -16,6 +16,13 @@
       <aside>
         <div class="between"><h3>{{p.name}}</h3><span class="role">Local Git</span></div>
         <p>Snapshot <code>{{p.base.slice(0,12)}}</code></p>
+        @if(p.origin;as origin){
+          <div class="origin">
+            <strong>Continued from {{origin.parent}}</strong>
+            <p>{{origin.mission}} · revision {{origin.revision}}<br><code>{{origin.job}}</code></p>
+            <button type="button" (click)="open.emit(origin.mission)">Review accepted mission</button>
+          </div>
+        }
         <h3>Inputs · {{p.files.length}}</h3>
         <p>Workers can read these files once you approve execution. Assign an input as an output to allow edits.</p>
         @for(file of p.files;track file){
@@ -62,16 +69,27 @@
                 </select></label>
                 <label>Check {{i+1}}<select aria-label="Check {{i+1}}" [value]="t.check" (change)="t.check=$any($event.target).value">
                   <option value="text">Nonempty UTF-8</option><option value="python">Python syntax</option>
+                  <option value="unittest">Python tests · execute in isolation</option>
                   <option value="json">Valid JSON</option><option value="csv">CSV column counts</option>
                 </select></label>
               </div>
+              @if(t.check==='unittest'){
+                <div class="test-choice">
+                  <label>Trusted suite {{i+1}}<select required aria-label="Trusted suite {{i+1}}" (change)="t.suite=$any($event.target).value">
+                    <option value="" [selected]="!suites(p).includes(t.suite)">Choose a test file</option>
+                    @for(file of suites(p);track file){<option [selected]="file===t.suite">{{file}}</option>}
+                  </select></label>
+                  <p>Use a trusted test_*.py input that exercises this .py output. Tests and generated code run in a read-only Bubblewrap checkout. Empty or skipped suites fail.</p>
+                  @if(!suites(p).length){<strong>Import a test file when creating the project and leave it unassigned.</strong>}
+                </div>
+              }
               <p>{{scope().workers[t.role]}}</p>
               @if(!live){<label>Instructions {{i+1}}<textarea rows="2" maxlength="16000" placeholder="Defaults to the objective"
                 [value]="t.prompt" (input)="t.prompt=$any($event.target).value"></textarea></label>}
             </div>
           }
           <button type="button" [disabled]="outputs.length>=12" (click)="assign('')">＋ Add output</button>
-          <p>Up to 12 individual files. Isolated checks validate format without running your code. A final check and independent review follow.</p>
+          <p>Up to 12 individual files. Only the Python tests option executes project code. A final check and independent review follow.</p>
           <h3>3 · Set resource limits</h3>
           <div class="studio-limits">
             <label>Parallel workers<select aria-label="Parallel workers" [value]="workers" (change)="workers=+$any($event.target).value"><option>1</option><option>2</option></select></label>

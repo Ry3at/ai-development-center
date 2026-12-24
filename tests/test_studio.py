@@ -9,7 +9,7 @@ import tempfile
 import unittest
 import zipfile
 
-from aidc import config, files, studio
+from aidc import config, files, studio, workspace
 
 try:
     import httpx
@@ -134,12 +134,32 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
                 break
         self.assertEqual(result["state"], "AWAITING_ACCEPTANCE")
         self.assertEqual((await self.client.get(path)).status_code, 409)
+        follow = dict(action="continue", project="math-next", mission="sum", revision=1, job=job)
+        await self.post(follow, 409)
         await self.post(dict(decision, action="accept", digest=result["digest"], job=job), path="/v1/management")
         with zipfile.ZipFile(io.BytesIO((await self.client.get(path)).content)) as archive:
             self.assertEqual(set(archive.namelist()), {"outputs/add.py", "result.patch"})
             self.assertIn(b"return a+b", archive.read("outputs/add.py"))
         self.assertEqual((self.root / "state-workspaces/math/add.py").read_text(), "pass\n")
+        for change in (dict(revision=2), dict(job="other"), dict(project="../other"), dict(project="math")):
+            await self.post(dict(follow, **change), 409)
+        await self.post(follow)
+        await self.post(follow, 409)
+        child = self.root / "state-workspaces/math-next"
+        self.assertEqual(workspace.git(child, "rev-parse", "HEAD^").decode().strip(), self.plan["base"])
+        self.assertEqual(workspace.git(child, "remote"), b"")
+        self.assertEqual((child / "notes.md").read_text(), "PRIVATE")
+        self.assertEqual((child / "add.py").read_text(), "def add(a,b): return a+b\n")
+        self.assertEqual((self.root / "state-workspaces/math/add.py").read_text(), "pass\n")
+        catalog = (await self.session().get("/v1/workspace")).json()
+        self.assertEqual(catalog[0]["origin"]["mission"], "sum")
+        self.assertEqual(catalog[0]["origin"]["parent"], "math")
+        self.assertEqual(catalog[0]["missions"], [])
+        await self.post(dict(self.plan, project="math-next", base=catalog[0]["base"], name="further"))
+        self.assertEqual((await self.client.get("/v1/management/further")).json()["state"], "DRAFT")
         (self.home / "jobs" / job / "result.patch").write_text("changed")
+        await self.post(dict(follow, project="tampered"), 409)
+        self.assertFalse((child.parent / "tampered").exists())
         self.assertEqual((await self.client.get(path)).status_code, 409)
 
     def test_checks_never_execute_code(self):

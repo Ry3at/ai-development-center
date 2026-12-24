@@ -2,7 +2,7 @@ import {ProjectWorkspace} from './workspace';
 import {OperationsPanel} from './operations';
 import {MissionManager, Policy, Scope, Change} from './management';
 import {PlanEditor} from './editor';
-import {Component, signal, computed, OnDestroy} from '@angular/core';
+import {Component, signal, computed, OnDestroy, viewChild} from '@angular/core';
 import {TaskGraph, Task} from './graph';
 import {bootstrapApplication} from '@angular/platform-browser';
 
@@ -17,10 +17,12 @@ interface Usage {
 interface Resources {
   configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
 }
-interface Attempt { model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface TestResult {total:number;problems:number;skipped:number;passed:boolean}
+interface Attempt { tests?:TestResult[]; model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
+  integration?:TestResult[];
   base:string; model:string; usage:Usage; attempts:Attempt[]; events:Entry[];
   registration:string|null; hold?:string; policy?:Policy; budget:number; tasks:Task[]; patch?:Patch;
 }
@@ -46,6 +48,7 @@ class Panel implements OnDestroy {
   manageApi = (path:string,body?:object,key='')=>this.api(path,!!body,key,body);
   missions = signal<Mission[]>([]);
   showWorkspace = signal(false);
+  workspace = viewChild(ProjectWorkspace);
   showOperations = signal(false);
   showMissions = signal(false);
   missionName = signal('');
@@ -207,6 +210,21 @@ class Panel implements OnDestroy {
       this.scope.set(scope);this.missions.set(missions);
       this.showManaged(name);
     }catch(e){this.error.set(String(e));}
+  }
+  async followUp(m:Mission,project:string){
+    if(this.busy())return;
+    this.busy.set(true);this.error.set('');
+    try{
+      await this.manageApi('workspace',{action:'continue',mission:m.name,revision:m.revision,job:m.job,project});
+      await this.workspace()?.load(project);
+      this.showMissions.set(false);
+      this.showWorkspace.set(true);
+      window.scrollTo({top:0});
+    }catch(e){this.error.set(String(e));window.scrollTo({top:0});}
+    finally{this.busy.set(false);}
+  }
+  testSummary(t:TestResult){
+    return (t.passed?'Passed':'Failed')+' · '+t.total+' tests run · '+t.problems+' problems · '+t.skipped+' skipped';
   }
   async download(name:string){
     this.busy.set(true);this.error.set('');

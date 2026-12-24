@@ -1,15 +1,15 @@
 import {Component, input, output, signal, OnChanges} from '@angular/core';
 import {Policy, Scope} from './management';
 
-interface Project { name:string; base:string; files:string[]; missions:string[] }
+interface Project { origin?:{parent:string;mission:string;revision:number;job:string}; name:string; base:string; files:string[]; missions:string[] }
 interface Preview { name:string; text:string; truncated:boolean }
-interface Target { name:string; role:string; check:string; prompt:string }
+interface Target { name:string; role:string; check:string; suite:string; prompt:string }
 
 function target(name=''):Target {
   const ext=name.split('.').pop()?.toLowerCase();
   const check=ext==='py'?'python':ext==='json'||ext==='csv'?ext:'text';
   const role=['txt','md','rst'].includes(ext||'')?'documents':['csv','json'].includes(check)?'data':'software';
-  return {name,role,check,prompt:''};
+  return {name,role,check,suite:'',prompt:''};
 }
 
 function encode(file:File):Promise<{name:string;data:string}> {
@@ -94,6 +94,9 @@ export class ProjectWorkspace implements OnChanges {
     else this.outputs.push(target(name));
   }
   assigned(name:string){return this.outputs.some(t=>t.name===name);}
+  suites(p:Project){
+    return p.files.filter(file=>/^test_[a-zA-Z0-9_]+\.py$/.test(file)&&!this.assigned(file));
+  }
   routes(){
     return [...new Set([...(this.live?['planner']:[]),...this.outputs.map(t=>t.role),'debug','review'])];
   }
@@ -108,7 +111,8 @@ export class ProjectWorkspace implements OnChanges {
       const name=this.name.trim();
       await this.request()('workspace',{action:'plan',project:p.name,base:p.base,name,title:this.title.trim(),
         goal:this.goal.trim(),mode:this.live?'live':'offline',policy,
-        outputs:this.outputs.map(t=>({...t,prompt:this.live?'':t.prompt.trim()}))});
+        outputs:this.outputs.map(({suite,...t})=>({...t,prompt:this.live?'':t.prompt.trim(),
+          ...(t.check==='unittest'?{suite}:{})}))});
       this.choose(p);
       this.created.emit(name);
     });

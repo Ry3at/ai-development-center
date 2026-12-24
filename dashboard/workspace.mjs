@@ -23,6 +23,7 @@ try{
   const config=join(state,'config.json'), exe=join(home,'worker');
   writeFileSync(exe,readFileSync('../tests/fixtures/management_worker.py'),{mode:0o700});
   writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:exe,model:'test/local',daily_token_limit:5000,daily_cost_limit_usd:1}));
+  writeFileSync(join(home,'retry'),'');
   const raw=join(home,'proposal.json');
   const {checks,...task}=JSON.parse(readFileSync('../examples/job.json')).tasks[0];
   writeFileSync(raw,JSON.stringify([task]));
@@ -51,6 +52,7 @@ try{
   await field('Project ID').fill('math');
   await field('Input files (optional)').setInputFiles([
     {name:'add.py',mimeType:'text/plain',buffer:Buffer.from('pass\n')},
+    {name:'test_add.py',mimeType:'text/plain',buffer:readFileSync('../examples/workspace/test_add.py')},
     {name:'notes.md',mimeType:'text/plain',buffer:Buffer.from('PRIVATE <b>literal</b>')}
   ]);
   await mobile();
@@ -68,7 +70,9 @@ try{
   await field('Mission ID').fill('sum');
   await field('Title').fill('Integer sums');
   await field('Objective').fill('Implement integer addition');
-  await field('Agent 1').selectOption('debug');
+  await field('Agent 1').selectOption('software');
+  await field('Check 1').selectOption('unittest');
+  await field('Trusted suite 1').selectOption('test_add.py');
   await field('Instructions 1').fill('Return the sum of two Python integers.');
   await field('Model for review').selectOption('test/reader');
   await field('Token threshold').fill('1500');
@@ -80,7 +84,7 @@ try{
   await button('Review plan').click();
   await manager.getByText('Return the sum of two Python integers.').waitFor();
   await manager.getByText(/Workers can read all inputs.*notes.md/).waitFor();
-  await manager.locator('summary').first().click();
+  await manager.getByText('add.py · Run test_add.py').first().click();
   await manager.locator('.argv').first().waitFor();
   const approve=button('Approve and queue');
   assert(await approve.isDisabled());
@@ -95,6 +99,9 @@ try{
   confirm();
   await button('Start live job').click();
   await page.locator('.summary [data-state=PASSED]').waitFor();
+  await page.getByText(/task1 · Failed · 3 tests run · 2 problems/).waitFor();
+  await page.getByText(/task1 · Passed · 3 tests run · 0 problems/).waitFor();
+  await page.getByText(/Final verification · Passed · 3 tests run/).waitFor();
   await button('Usage').click();
   await page.locator('.task').filter({hasText:'test/reader'}).waitFor();
   await button('Manage sum').click();
@@ -113,6 +120,18 @@ try{
   const path=await download.path();
   const output=execFileSync('unzip',['-p',path,'outputs/add.py'],{encoding:'utf8'});
   assert.equal(output,'def add(a,b): return a+b\n');
+  await page.getByText('Continue from accepted result').click();
+  await field('New project ID').fill('math-v2');
+  await mobile();
+  await button('Create follow-up project').click();
+  await workspace.getByText('Continued from math',{exact:true}).waitFor();
+  await button('add.py').click();
+  await workspace.locator('pre').getByText(/return a\+b/).waitFor();
+  await button('test_add.py').click();
+  await workspace.locator('pre').getByText(/class Addition/).waitFor();
+  assert.equal(await field('Mission ID').inputValue(),'');
+  await button('Review accepted mission').click();
+  await status('ACCEPTED');
   await button('Workspace').click();
   await button('＋ New project').click();
   await field('Project ID').fill('empty');
@@ -136,7 +155,7 @@ try{
   await status('ACCEPTED');
   await mobile();
   assert.deepEqual(errors,[]);
-  console.log('Workspace intake, preview, offline and generated plans, review, execution and verified ZIP passed');
+  console.log('Workspace intake, planning, functional failure and retry, verified ZIP and follow-up passed');
 } catch(error){
   if(page){
     console.error('UI alerts',await page.getByRole('alert').allTextContents());

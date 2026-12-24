@@ -90,6 +90,8 @@ class Studio(Management):
         names = []
         with missions.database(home, write=True) as db:
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
+                       "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
             projects = dict(db.execute("SELECT name,base FROM workspaces"))
             for name, saved in db.execute("SELECT name,policy FROM missions"):
                 policy = json.loads(saved)
@@ -104,7 +106,8 @@ class Studio(Management):
     def catalog(self):
         members = self.members
         with missions.database(self.home) as db:
-            return [dict(name=name, base=base, files=json.loads(saved),
+            parents = {r["project"]: dict(r) for r in db.execute("SELECT * FROM workspace_parents")}
+            return [dict(name=name, base=base, files=json.loads(saved), origin=parents.get(name),
                          missions=[k for k, v in members.items() if v["workspace"] == name])
                     for name, base, saved in db.execute("SELECT * FROM workspaces ORDER BY rowid DESC")]
 
@@ -133,26 +136,31 @@ class Studio(Management):
             data = workspace.git(source, "cat-file", "blob", row["base"] + ":" + names[index])
             return dict(text=data[:PREVIEW].decode("utf-8", errors="ignore"), truncated=len(data) > PREVIEW)
 
-    def import_project(self, db, body):
+    def new_project(self, db, body):
         name = body.get("project")
-        require(set(body) == {"action", "project", "files"} and isinstance(name, str)
+        require(isinstance(name, str)
                 and re.fullmatch("[a-z][a-z0-9_-]{0,39}", name), "Use a lowercase project ID up to 40 characters")
         dest = self.folder / name
         require(self.folder.resolve() == self.folder and not dest.exists() and not dest.is_symlink()
                 and not db.execute("SELECT 1 FROM workspaces WHERE name=?", (name,)).fetchone(),
                 "Project already exists or workspace unavailable")
-        selected = inputs(body["files"])
         with tempfile.TemporaryDirectory(dir=self.folder) as tmp:
             root = Path(tmp) / "project"
-            base = files.initialize(root, selected)
-            db.execute("INSERT INTO workspaces VALUES(?,?,?)", (name, base, json.dumps(list(selected))))
+            if body["action"] == "import":
+                require(set(body) == {"action", "project", "files"}, "Invalid import fields")
+                selected = inputs(body["files"])
+                base = files.initialize(root, selected)
+                names = list(selected)
+            else:
+                base, names = self.continue_project(db, body, root)
+            db.execute("INSERT INTO workspaces VALUES(?,?,?)", (name, base, json.dumps(names)))
             root.rename(dest)
         return dict(project=name)
 
     def command(self, body):
         with exclusive(self.home), missions.database(self.home, write=True) as db:
-            if body.get("action") == "import":
-                return self.import_project(db, body)
+            if body.get("action") in ("import", "continue"):
+                return self.new_project(db, body)
             require(body.get("action") == "plan" and set(body) == {"action", "project", "base", "name",
                     "title", "goal", "mode", "outputs", "policy"}, "Invalid workspace command")
             name = body["name"]
@@ -213,18 +221,46 @@ class Studio(Management):
         planner.prompt(brief)
         return brief, items
 
+    def accepted(self, db, row):
+        require(row["decision"] == "ACCEPTED", "Accept this mission before using its result")
+        with record(self.home, row["job"]) as run:
+            missions.verify(self.home, None, run.meta(), row["job"], delivery=True)
+            outputs, _, patch = files.verified_files(run)
+            require(hashlib.sha256(patch).hexdigest() == missions.outcome(db, row).get("patch_sha256"),
+                    "Replayed patch does not match the accepted result")
+            return outputs, patch
+
+    def continue_project(self, db, body, root):
+        require(set(body) == {"action", "project", "mission", "revision", "job"},
+                "Specify the accepted mission, revision and job")
+        row = self.current(db, body["mission"])
+        require(type(body["revision"]) is int and body["revision"] == row["n"] and body["job"] == row["job"],
+                "Stale mission revision or job")
+        parent = self.members[row["name"]]["workspace"]
+        source, project = self.project(db, parent)
+        _, patch = self.accepted(db, row)
+        # Keep the actual commit ancestry without sharing objects or retaining a remote.
+        workspace.git(root.parent, "clone", "--no-local", "--single-branch", "--no-tags",
+                      "--quiet", source.as_uri(), str(root))
+        root.chmod(0o700)
+        workspace.git(root, "remote", "remove", "origin")
+        require(workspace.revision(root) == project["base"], "Project changed during replay")
+        workspace.git(root, "apply", "--index", "-", data=patch)
+        require(workspace.difference(root) == patch, "Follow-up differs from the accepted result")
+        names = [filename(n.decode()) for n in workspace.git(root, "ls-files", "-z").split(b"\0") if n]
+        require(len(names) <= 64 and sum((root / n).stat().st_size for n in names) <= MAX_TOTAL,
+                "Follow-up exceeds 64 files or 16 MiB. Download the ZIP and select fewer inputs")
+        workspace.git(root, "commit", "-qm", f"Accepted {row['name']} r{row['n']} job {row['job']}")
+        db.execute("INSERT INTO workspace_parents VALUES(?,?,?,?,?)",
+                   (body["project"], parent, row["name"], row["n"], row["job"]))
+        return workspace.revision(root), names
+
     def archive(self, name):
         with missions.database(self.home) as db:
-            row = self.current(db, name)
-            require(row["decision"] == "ACCEPTED", "Accept the mission before downloading")
-            with record(self.home, row["job"]) as run:
-                missions.verify(self.home, None, run.meta(), row["job"], delivery=True)
-                outputs, _, patch = files.verified_files(run)
-                require(hashlib.sha256(patch).hexdigest() == missions.outcome(db, row).get("patch_sha256"),
-                        "Replayed patch does not match the accepted result")
-                data = BytesIO()
-                with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                    for path, contents in outputs.items():
-                        archive.writestr("outputs/" + filename(path), contents)
-                    archive.writestr("result.patch", patch)
-                return data.getvalue()
+            outputs, patch = self.accepted(db, self.current(db, name))
+        data = BytesIO()
+        with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for path, contents in outputs.items():
+                archive.writestr("outputs/" + filename(path), contents)
+            archive.writestr("result.patch", patch)
+        return data.getvalue()
