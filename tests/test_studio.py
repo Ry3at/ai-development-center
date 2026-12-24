@@ -356,3 +356,40 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
                                      transport=httpx.ASGITransport(app=restricted)) as client:
             self.assertEqual((await client.post("/v1/workspace", json=submission)).status_code, 409)
         await self.post(submission)
+
+    async def test_software_workflow_handoffs_through_delivery(self):
+        from aidc import engine, functional, isolation
+
+        (self.root / "software-team").touch()
+        await self.create()
+        template = (await self.client.get("/v1/workspace/templates/software/revisions/1")).json()
+        await self.post(dict(self.plan, workflow=dict(id="software", version=1),
+                             policy=template["policy"], outputs=template["outputs"]))
+        decision = dict(action="approve", mission="sum", revision=1, job=None)
+        job = (await self.post(decision, path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.1)
+            result = (await self.client.get("/v1/management/sum")).json()
+            if result["state"] in ("AWAITING_ACCEPTANCE", "FAILED"):
+                break
+        detail = (await self.client.get("/v1/jobs/" + job)).json()
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", detail["attempts"])
+        self.assertCountEqual([a["role"] for a in detail["attempts"]],
+                              ["architect", "software", "qa", "documents", "gate", "review"])
+        self.assertEqual(detail["passed"], 6)
+        await self.post(dict(decision, action="accept", digest=result["digest"], job=job), path="/v1/management")
+        payload = (await self.client.get("/v1/workspace/sum/delivery")).content
+        checkout = self.root / "replay"
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            names = ["docs/design.md", "src/feature.py", "tests/test_feature.py", "docs/usage.md"]
+            self.assertCountEqual(archive.namelist(), ["result.patch", *["outputs/"+name for name in names]])
+            for name in names:
+                path = checkout / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_bytes(archive.read("outputs/" + name))
+        # Starter checks compile generated tests. Independently run this trusted local fixture as well.
+        check = functional.command("tests/test_feature.py", "src/feature.py", names)
+        reason, detail = await engine.verify([check], checkout, 5, self.root, isolation.probe(self.root))
+        self.assertFalse(reason, detail)
+        self.assertEqual(functional.evidence(self.root, [check])[0]["total"], 1)

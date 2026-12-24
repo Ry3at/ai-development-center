@@ -20,6 +20,26 @@ if agent == "aidc-planner":
 elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+elif (root / "software-team").exists():
+    assert "Add integers" in prompt
+    files = {
+        "aidc-architect": ("docs/design.md", "The add function takes two integers."),
+        "aidc-software": ("src/feature.py", "def add(a,b): return a+b"),
+        "aidc-qa": ("tests/test_feature.py", "import unittest\nfrom src.feature import add\n"
+                    "class Sum(unittest.TestCase):\n def test_sum(self): self.assertEqual(add(-1,4), 3)"),
+        "aidc-documents": ("docs/usage.md", "Call add(-1, 4) to get 3."),
+    }
+    if agent != "aidc-architect":
+        assert "two integers" in Path("docs/design.md").read_text()
+    if agent in ("aidc-qa", "aidc-documents"):
+        assert "return a+b" in Path("src/feature.py").read_text()
+        assert not Path("tests/test_feature.py").exists() and not Path("docs/usage.md").exists()
+    filename, content = files[agent]
+    assert filename in prompt
+    path = Path(filename)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(content + "\n")
+    reply = "Done"
 else:
     assert agent in ("aidc-software", "aidc-debug")
     if (root / "hold").exists():
