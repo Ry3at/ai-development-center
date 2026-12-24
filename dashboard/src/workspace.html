@@ -1,0 +1,111 @@
+<section class="projects studio editor">
+  <div class="between">
+    <h2>Project workspace</h2>
+    <div class="actions">
+      @if(projects().length){
+        <select aria-label="Workspace project" [disabled]="!!busy()" (change)="choose(projects()[$any($event.target).selectedIndex])">
+          @for(p of projects();track p.name){<option [selected]="p.name===selected()?.name">{{p.name}}</option>}
+          @if(!selected()){<option disabled selected>Choose project</option>}
+        </select>
+        @if(selected()){<button [disabled]="!!busy()" (click)="choose(null)">＋ New project</button>}
+      }
+    </div>
+  </div>
+  @if(selected();as p){
+    <div class="studio-layout">
+      <aside>
+        <div class="between"><h3>{{p.name}}</h3><span class="role">Local Git</span></div>
+        <p>Snapshot <code>{{p.base.slice(0,12)}}</code></p>
+        <h3>Inputs · {{p.files.length}}</h3>
+        <p>Workers can read these files once you approve execution. Assign an input as an output to allow edits.</p>
+        @for(file of p.files;track file){
+          <div class="studio-file">
+            <button (click)="inspect(p,$index)" [disabled]="!!busy()" [attr.aria-pressed]="preview()?.name===file">{{file}}</button>
+            <button [attr.aria-label]="'Assign '+file" [disabled]="!!busy()||assigned(file)||outputs.length>=12"
+              (click)="assign(file)">{{assigned(file)?'Assigned':'Assign'}}</button>
+          </div>
+        }
+        @if(preview();as view){
+          <div class="between"><strong>{{view.name}}</strong><button (click)="preview.set(null)">Close preview</button></div>
+          <pre class="preview">{{view.text}}</pre>
+          @if(view.truncated){<p>Preview limited to the first 32 KiB.</p>}
+        }
+        <h3>Missions · {{p.missions.length}}</h3>
+        @for(m of p.missions;track m){
+          <button class="studio-link" [disabled]="!!busy()" (click)="open.emit(m)">{{m}} <small>{{status(m)}}</small></button>
+        } @empty {<p>Save a draft to start your first review.</p>}
+      </aside>
+      <form (submit)="$event.preventDefault();plan(p)">
+        <fieldset [disabled]="!!busy()">
+          <h3>1 · Define the mission</h3>
+          <div class="manager-grid">
+            <label>Mission ID<input required maxlength="40" pattern="[a-z][a-z0-9_\-]{0,39}" placeholder="release-notes" [value]="name" (input)="name=$any($event.target).value"></label>
+            <label>Title<input required maxlength="150" [value]="title" (input)="title=$any($event.target).value"></label>
+          </div>
+          <label>Objective<textarea rows="3" required maxlength="16000" [value]="goal" (input)="goal=$any($event.target).value"
+            placeholder="Describe the result and how to judge success. Reference inputs by name."></textarea></label>
+          <label>Planning method<select aria-label="Planning method" [value]="live?'live':'offline'" (change)="live=$any($event.target).value==='live'">
+            <option value="offline">Offline · one task per output</option>
+            <option value="live">OpenCode · generate tasks and dependencies</option>
+          </select></label>
+          <p>{{live?'The planner receives the objective, output names and roles.':'Edit dependencies and instructions in Revise plan after saving.'}}</p>
+          <h3>2 · Assign outputs</h3>
+          @for(t of outputs;track t;let i=$index){
+            <div class="task-form">
+              <div class="between"><strong>Output {{i+1}}</strong>
+                @if(outputs.length>1){<button type="button" (click)="outputs.splice(i,1)">Remove output {{i+1}}</button>}
+              </div>
+              <label>File name {{i+1}}<input required [value]="t.name" placeholder="report.md" (input)="t.name=$any($event.target).value"></label>
+              <div class="manager-grid">
+                <label>Agent {{i+1}}<select aria-label="Agent {{i+1}}" (change)="t.role=$any($event.target).value">
+                  @for(role of keys(scope().workers);track role){<option [selected]="role===t.role">{{role}}</option>}
+                </select></label>
+                <label>Check {{i+1}}<select aria-label="Check {{i+1}}" [value]="t.check" (change)="t.check=$any($event.target).value">
+                  <option value="text">Nonempty UTF-8</option><option value="python">Python syntax</option>
+                  <option value="json">Valid JSON</option><option value="csv">CSV column counts</option>
+                </select></label>
+              </div>
+              <p>{{scope().workers[t.role]}}</p>
+              @if(!live){<label>Instructions {{i+1}}<textarea rows="2" maxlength="16000" placeholder="Defaults to the objective"
+                [value]="t.prompt" (input)="t.prompt=$any($event.target).value"></textarea></label>}
+            </div>
+          }
+          <button type="button" [disabled]="outputs.length>=12" (click)="assign('')">＋ Add output</button>
+          <p>Up to 12 individual files. Isolated checks validate format without running your code. A final check and independent review follow.</p>
+          <h3>3 · Set resource limits</h3>
+          <div class="studio-limits">
+            <label>Parallel workers<select aria-label="Parallel workers" [value]="workers" (change)="workers=+$any($event.target).value"><option>1</option><option>2</option></select></label>
+            <label>Token threshold<input type="number" min="1" max="1000000000000" placeholder="Optional" [value]="tokens" (input)="tokens=$any($event.target).value"></label>
+            <label>Cost threshold (USD)<input type="number" min="0.000001" step="any" max="1000000" placeholder="Optional" [value]="cost" (input)="cost=$any($event.target).value"></label>
+          </div>
+          <p>Thresholds stop new job calls after reported usage reaches the limit. Planning is metered separately.</p>
+          @if(scope().models.length>1){
+            <div class="model-grid">
+              @for(role of routes();track role){
+                <label>Model for {{role}}<select aria-label="Model for {{role}}" (change)="models[role]=$any($event.target).value">
+                  @for(m of scope().models;track m){<option [selected]="(models[role]||scope().models[0])===m">{{m}}</option>}
+                </select></label>
+              }
+            </div>
+          } @else {<p>Model · {{scope().models[0]}}</p>}
+          <div class="actions"><button type="submit" class="primary">{{live?'Generate live draft':'Save offline draft'}}</button>
+            <small>Review required before queueing.</small></div>
+        </fieldset>
+      </form>
+    </div>
+  } @else {
+    <form class="studio-new" (submit)="$event.preventDefault();create(uploads.files)">
+      <fieldset [disabled]="!!busy()">
+        <h3>Create a local project</h3>
+        <p>Start empty or select individual files for a private Git snapshot. Originals stay unchanged.</p>
+        <label>Project ID<input required pattern="[a-z][a-z0-9_\-]{0,39}" maxlength="40" placeholder="my-project"
+          [value]="projectId" (input)="projectId=$any($event.target).value"></label>
+        <label>Input files (optional)<input #uploads type="file" multiple></label>
+        <p>UTF-8 text, source, DOCX, ODT or text PDF. Documents become plain text. Choose up to 64 files, 8 MiB each and 16 MiB total.</p>
+        <div class="actions"><button type="submit" class="primary">Create local project</button><small>No provider access</small></div>
+      </fieldset>
+    </form>
+  }
+  @if(busy()){<p role="status">{{busy()}}</p>}
+  @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+</section>

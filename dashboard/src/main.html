@@ -6,15 +6,24 @@
   <div class="heading"><div><h1>Run monitor</h1>
     <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
     @if (!offline) {<div class="actions">
+      @if(scope()?.workspace){
+        <button [attr.aria-expanded]="showWorkspace()" (click)="showWorkspace.set(!showWorkspace());showMissions.set(false)">Workspace</button>
+      }
       <button [attr.aria-expanded]="showOperations()" (click)="showOperations.set(!showOperations())">Operations</button>
       <button [disabled]="!roles()['build']" [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">Plan editor</button>
-      <button [attr.aria-expanded]="showMissions()" (click)="showMissions.set(!showMissions())">Missions ({{missions().length}})</button>
+      <button [attr.aria-expanded]="showMissions()" (click)="showWorkspace.set(false);showMissions.set(!showMissions())">Missions ({{missions().length}})</button>
       <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
       <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
       <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
     </div>} @else {<span class="readonly">Read only · {{data().jobs.length}} demos</span>}
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
+  @if(scope();as access){
+    @if(access.workspace){
+      <project-workspace [hidden]="!showWorkspace()" [scope]="access" [request]="manageApi" [missions]="missions()"
+        (created)="workspaceCreated($event)" (open)="showManaged($event)"/>
+    }
+  }
   @if(!offline && token && showOperations()){
     <operations-panel [request]="manageApi" [managed]="!!scope()" (openMission)="showManaged($event)" (openJob)="openMissionJob($event)"/>
   }
@@ -57,6 +66,12 @@
         </div>
         @if(scope();as access){
           @if(access.members[m.name]===m.revision){
+            @if(access.workspace && m.state==='ACCEPTED'){
+              <div class="actions">
+                <button class="primary" [disabled]="busy()" (click)="download(m.name)">Download accepted ZIP</button>
+                <small>Changed files and verified patch · original snapshot preserved</small>
+              </div>
+            }
             <mission-manager [scope]="access" [name]="m.name" [revision]="m.revision" [state]="m.state"
               [request]="manageApi" (changed)="managed($event)" (openJob)="openMissionJob($event)"/>
           }

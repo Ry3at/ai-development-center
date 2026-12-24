@@ -1,0 +1,151 @@
+// Test the privileged browser session in a disposable checkout with a local OpenCode stand-in.
+import {chromium} from 'playwright-core';
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+
+const listener=createServer().listen(0,'127.0.0.1');
+await once(listener,'listening');
+const port=listener.address().port;
+listener.close();
+await once(listener,'close');
+const home=mkdtempSync(join(tmpdir(),'aidc-workspace-'));
+const state=join(home,'state'), source=join(home,'state-workspaces','math');
+const prefix=['-m','aidc','--home',state];
+const cli=(...args)=>execFileSync('.venv/bin/python',[...prefix,...args],{cwd:'..',encoding:'utf8'});
+let server,exited,browser,page;
+try{
+  cli('init');
+  const config=join(state,'config.json'), exe=join(home,'worker');
+  writeFileSync(exe,readFileSync('../tests/fixtures/management_worker.py'),{mode:0o700});
+  writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:exe,model:'test/local',daily_token_limit:5000,daily_cost_limit_usd:1}));
+  const raw=join(home,'proposal.json');
+  const {checks,...task}=JSON.parse(readFileSync('../examples/job.json')).tasks[0];
+  writeFileSync(raw,JSON.stringify([task]));
+  server=spawn('.venv/bin/python',[...prefix,'dashboard','--workspace','--allow-model','test/reader','--port',String(port)],
+    {cwd:'..',stdio:['ignore','pipe','inherit']});
+  exited=once(server,'exit');
+  const url=await Promise.race([once(server.stdout,'data').then(([data])=>data.toString().trim().split(' ').at(-1)),
+    exited.then(()=>{throw Error('Dashboard failed to start')})]);
+  browser=await chromium.launch({executablePath:process.env.CHROME_BIN || undefined,chromiumSandbox:true});
+  page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(12000);
+  await page.goto(url);
+  const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+  const field=name=>page.getByLabel(name,{exact:true});
+  const manager=page.locator('mission-manager');
+  const status=state=>page.locator('.missions').getByText(state,{exact:true}).waitFor();
+  const confirm=()=>page.once('dialog',dialog=>dialog.accept());
+  const mobile=async()=>{
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({width:1280,height:910});
+  };
+  const workspace=page.locator('project-workspace');
+  await field('Project ID').fill('math');
+  await field('Input files (optional)').setInputFiles([
+    {name:'add.py',mimeType:'text/plain',buffer:Buffer.from('pass\n')},
+    {name:'notes.md',mimeType:'text/plain',buffer:Buffer.from('PRIVATE <b>literal</b>')}
+  ]);
+  await mobile();
+  await button('Create local project').click();
+  await button('notes.md').click();
+  await workspace.locator('pre').getByText('PRIVATE <b>literal</b>').waitFor();
+  await button('Assign add.py').click();
+  await workspace.getByText('Assigned',{exact:true}).waitFor();
+  assert.equal(await field('File name 1').inputValue(),'add.py');
+  assert.equal(await field('Check 1').inputValue(),'python');
+  await button('＋ Add output').click();
+  await field('File name 2').fill('report.md');
+  await field('Agent 2').selectOption('documents');
+  await button('Remove output 2').click();
+  await field('Mission ID').fill('sum');
+  await field('Title').fill('Integer sums');
+  await field('Objective').fill('Implement integer addition');
+  await field('Agent 1').selectOption('debug');
+  await field('Instructions 1').fill('Return the sum of two Python integers.');
+  await field('Model for review').selectOption('test/reader');
+  await field('Token threshold').fill('1500');
+  await field('Cost threshold (USD)').fill('0.2');
+  await mobile();
+  await button('Save offline draft').click();
+  await status('DRAFT');
+  assert(!existsSync(join(home,'planner-input')));
+  await button('Review plan').click();
+  await manager.getByText('Return the sum of two Python integers.').waitFor();
+  await manager.getByText(/Workers can read all inputs.*notes.md/).waitFor();
+  await manager.locator('summary').first().click();
+  await manager.locator('.argv').first().waitFor();
+  const approve=button('Approve and queue');
+  assert(await approve.isDisabled());
+  await manager.getByRole('checkbox').check();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await approve.click();
+  await status('DRAFT');
+  assert.equal(await page.locator('.row').count(),0);
+  confirm();
+  await approve.click();
+  await page.locator('.summary [data-state=QUEUED]').waitFor();
+  confirm();
+  await button('Start live job').click();
+  await page.locator('.summary [data-state=PASSED]').waitFor();
+  await button('Usage').click();
+  await page.locator('.task').filter({hasText:'test/reader'}).waitFor();
+  await button('Manage sum').click();
+  await button('Review result').click();
+  await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();
+  await mobile();
+  await manager.getByRole('checkbox').check();
+  confirm();
+  await button('Accept result').click();
+  await status('ACCEPTED');
+  assert(!readFileSync(join(source,'add.py'),'utf8').includes('return a+b'));
+  const waiting=page.waitForEvent('download');
+  await button('Download accepted ZIP').click();
+  const download=await waiting;
+  assert.equal(download.suggestedFilename(),'sum.zip');
+  const path=await download.path();
+  const output=execFileSync('unzip',['-p',path,'outputs/add.py'],{encoding:'utf8'});
+  assert.equal(output,'def add(a,b): return a+b\n');
+  await button('Workspace').click();
+  await button('＋ New project').click();
+  await field('Project ID').fill('empty');
+  await button('Create local project').click();
+  await workspace.getByText('Inputs · 0').waitFor();
+  await field('Workspace project').selectOption('math');
+  await button('Assign add.py').click();
+  await field('Mission ID').fill('live');
+  await field('Title').fill('Generated draft');
+  await field('Objective').fill('Implement addition');
+  await field('Planning method').selectOption('live');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await button('Generate live draft').click();
+  assert(!existsSync(join(home,'planner-input')));
+  confirm();
+  await button('Generate live draft').click();
+  await page.getByRole('heading',{name:'Generated draft'}).waitFor();
+  assert(!readFileSync(join(home,'planner-input'),'utf8').includes('PRIVATE'));
+  await button('Workspace').click();
+  await button(/sum ACCEPTED/).click();
+  await status('ACCEPTED');
+  await mobile();
+  assert.deepEqual(errors,[]);
+  console.log('Workspace intake, preview, offline and generated plans, review, execution and verified ZIP passed');
+} catch(error){
+  if(page){
+    console.error('UI alerts',await page.getByRole('alert').allTextContents());
+    console.error('Manager', (await page.locator('mission-manager').allTextContents()).join(' ').slice(0,1000));
+  }
+  throw error;
+} finally {
+  await browser?.close();
+  server?.kill();
+  if(exited)await exited;
+  rmSync(home,{recursive:true,force:true});
+}

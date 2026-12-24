@@ -6,13 +6,14 @@ export interface Policy {
   models?:Record<string,string>; workers?:number; token_limit?:number; cost_limit_usd?:number; recover_abandoned?:boolean;
 }
 export interface Scope {
-  root:string; model_options:Record<string,string[]>; members:Record<string,number>; models:string[]; workers:Record<string,string>;
+  workspace?:boolean;root:string; model_options:Record<string,string[]>; members:Record<string,number>; models:string[]; workers:Record<string,string>;
 }
 interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];
 }
 interface Review {
   name:string; revision:number; state:string; job:string|null; model:string; attempts:number;
+  project?:string;inputs?:string[];
   base:string; isolated:boolean; policy:Policy; lesson_ids:number[]; patch?:string; digest?:string;
   spec:{title:string; tasks:Stage[]; checks:string[][]};
 }

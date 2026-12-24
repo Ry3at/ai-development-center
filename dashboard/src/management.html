@@ -144,6 +144,13 @@
     } @else {
       <div class="review">
         <h2>Review {{r.name}} · revision {{r.revision}}</h2>
+        @if(r.project){
+          <div class="ops-notice">
+            <strong>Project · {{r.project}}</strong>
+            <p>Workers can read all inputs · {{r.inputs?.join(', ')||'Empty snapshot'}}</p>
+            <p>Only assigned outputs can change. Built-in checks validate format and syntax.</p>
+          </div>
+        }
         @if(r.lesson_ids.length){<p>Selected project lessons {{r.lesson_ids.join(', ')}} will reach workers. Inspect their text locally before approval.</p>}
         @for(t of r.spec.tasks;track t.id){
           <div class="review-stage">
@@ -153,11 +160,19 @@
             @if(t.files.length){<p>Editable files · {{t.files.join(', ')}}</p>}
             <p>Requires {{t.depends_on.join(', ')||'no other tasks'}}</p>
             <p class="instruction">{{t.prompt}}</p>
-            @for(check of t.checks;track $index){<code class="argv">{{json(check)}}</code>}
+            @if(r.project){
+              @for(check of t.checks;track $index){
+                <details><summary>{{check.at(-1)}} · {{check.at(-2)}} check</summary><code class="argv">{{json(check)}}</code></details>
+              }
+            } @else {@for(check of t.checks;track $index){<code class="argv">{{json(check)}}</code>}}
           </div>
         }
         <h3>Final integration checks</h3>
-        @for(check of r.spec.checks;track $index){<code class="argv">{{json(check)}}</code>}
+        @if(r.project){
+          @for(check of r.spec.checks;track $index){
+            <details><summary>{{check.at(-1)}} · {{check.at(-2)}} check</summary><code class="argv">{{json(check)}}</code></details>
+          }
+        } @else {@for(check of r.spec.checks;track $index){<code class="argv">{{json(check)}}</code>}}
         <p>Failed software and AI checks may retry with the debugger using {{r.policy.models?.['debug']||r.model}}.</p>
         @if(r.patch){
           <h3>Verified patch · {{r.job}}</h3>

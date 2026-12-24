@@ -1,3 +1,4 @@
+import {ProjectWorkspace} from './workspace';
 import {OperationsPanel} from './operations';
 import {MissionManager, Policy, Scope, Change} from './management';
 import {PlanEditor} from './editor';
@@ -33,7 +34,7 @@ interface Mission {
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
-@Component({imports:[OperationsPanel,TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
+@Component({imports:[ProjectWorkspace,OperationsPanel,TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
 class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
@@ -44,6 +45,7 @@ class Panel implements OnDestroy {
   scope = signal<Scope|null>(null);
   manageApi = (path:string,body?:object,key='')=>this.api(path,!!body,key,body);
   missions = signal<Mission[]>([]);
+  showWorkspace = signal(false);
   showOperations = signal(false);
   showMissions = signal(false);
   missionName = signal('');
@@ -104,7 +106,8 @@ class Panel implements OnDestroy {
       void this.api<Record<string,string>>('agents').then(r=>this.roles.set(r)).catch(e=>this.error.set(String(e)));
       void this.api<Scope|null>('management').then(scope=>{
         this.scope.set(scope);
-        if(scope){this.missionName.set(scope.root);this.showMissions.set(true);}
+        if(scope?.workspace)this.showWorkspace.set(true);
+        else if(scope){this.missionName.set(scope.root);this.showMissions.set(true);}
       }).catch(e=>this.error.set(String(e)));
       void this.refresh();
       this.timer=window.setInterval(()=>void this.refresh(),2000);
@@ -148,6 +151,7 @@ class Panel implements OnDestroy {
       if(r.status===401) throw Error('Open the private URL from the current dashboard session.');
       throw Error((await r.json().catch(()=>({}))).detail || 'Request failed ('+r.status+')');
     }
+    if(r.headers.get('content-type')==='application/zip')return await r.blob() as T;
     return r.json();
   }
   async refresh(){
@@ -197,13 +201,32 @@ class Panel implements OnDestroy {
       if(change.action==='approve'&&change.job)this.openMissionJob(change.job);
     }catch(e){this.error.set(String(e));}
   }
+  async workspaceCreated(name:string){
+    try{
+      const [scope,missions]=await Promise.all([this.api<Scope>('management'),this.api<Mission[]>('missions')]);
+      this.scope.set(scope);this.missions.set(missions);
+      this.showManaged(name);
+    }catch(e){this.error.set(String(e));}
+  }
+  async download(name:string){
+    this.busy.set(true);this.error.set('');
+    try{
+      const zip=await this.api<Blob>('workspace/'+name+'/delivery');
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(zip);a.download=name+'.zip';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    }catch(e){this.error.set(String(e));}
+    finally{this.busy.set(false);}
+  }
   showManaged(name:string){
+    this.showWorkspace.set(false);
     this.showOperations.set(false);
     this.missionName.set(name);
     this.showMissions.set(true);
     window.scrollTo({top:0});
   }
   openMissionJob(id:string){
+    this.showWorkspace.set(false);
     this.showOperations.set(false);
     this.showMissions.set(false);
     this.filter.set('All');
