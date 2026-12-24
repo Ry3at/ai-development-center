@@ -133,7 +133,7 @@ def launch_panel(home, args):
     token = secrets.token_urlsafe(32)
     addr = "127.0.0.1"
     app = create_app(home, token, args.port, live_project=args.live_project,
-                     manage=args.manage, allow_models=args.allow_model)
+                     manage=args.manage, allow_models=args.allow_model, workspace=args.workspace)
     try:
         listener = socket.socket()
         # Permit a prompt restart after the previous session left connections in TIME_WAIT.

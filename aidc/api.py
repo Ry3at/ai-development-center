@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import agents, missions, operations, planner, portfolio, projects
 from .management import Management
+from .studio import Studio
 from .config import Problem, capacity, load_config, resources
 from .dashboard import DIST, board, details, patch_view, record
 from .demo import sample
@@ -23,10 +24,12 @@ from .store import Run
 from .workspace import revision
 
 
-def create_app(home, token, port, *, live_project=None, manage=None, allow_models=()):
-    if (manage and live_project) or (allow_models and not manage):
+def create_app(home, token, port, *, live_project=None, manage=None, allow_models=(), workspace=False):
+    if sum(map(bool, (manage, live_project, workspace))) > 1 or (allow_models and not (manage or workspace)):
         raise Problem("Choose one dashboard authorization mode")
     manager = Management(home, manage, allow_models) if manage else None
+    if workspace:
+        manager = Studio(home, allow_models)
     approved = projects.read(home, live_project) if live_project else None
     allowed = approved["registration"] if approved else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -47,11 +50,14 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             response = Response((DIST / name).read_bytes(), media_type=mime)
         elif not hmac.compare_digest(headers.get("authorization", "").encode(), f"Bearer {token}".encode()):
             return Response(status_code=401)
-        elif (manager or approved) and request.method == "POST" and request.url.path == "/v1/management":
+        elif request.method == "POST" and (
+                ((manager or approved) and request.url.path == "/v1/management")
+                or (workspace and request.url.path == "/v1/workspace")):
+            limit = 24 * 1024 * 1024 if request.url.path == "/v1/workspace" else 524288
             size = headers.get("content-length", "")
-            if (request.url.query or "transfer-encoding" in headers or not re.fullmatch("[0-9]{1,6}", size)
-                    or not 1 <= int(size) <= 524288 or headers.get("content-type") != "application/json"):
-                return JSONResponse({"detail": "Expected a JSON command up to 512 KiB"}, status_code=400)
+            if (request.url.query or "transfer-encoding" in headers or not re.fullmatch("[0-9]{1,8}", size)
+                    or not 1 <= int(size) <= limit or headers.get("content-type") != "application/json"):
+                return JSONResponse({"detail": f"Expected a JSON command up to {limit // 1024} KiB"}, status_code=400)
             response = await call_next(request)
         elif request.method == "POST" and (headers.get("content-length", "0") != "0"
                                            or "transfer-encoding" in headers or request.url.query):
@@ -84,10 +90,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             raise HTTPException(403, "Mission is read-only")
         return manager.history(name, base)
 
-    @app.post("/v1/management")
-    async def manage_mission(request: Request):
-        if not manager and not approved:
-            raise HTTPException(403, "Read-only session")
+    async def command_body(request):
         try:
             raw = await request.body()
             if len(raw) != int(request.headers["content-length"]):
@@ -98,6 +101,35 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             json.dumps(body, ensure_ascii=False).encode()
         except (ValueError, RecursionError, Problem):
             raise HTTPException(400, "Invalid JSON command") from None
+        return body
+
+    def studio():
+        if not workspace:
+            raise HTTPException(403, "Workspace mode required")
+        return manager
+
+    @app.get("/v1/workspace")
+    def workspace_projects():
+        return studio().catalog()
+
+    @app.get("/v1/workspace/{name}/files/{index}")
+    def workspace_preview(name: str, index: int):
+        return studio().preview(name, index)
+
+    @app.get("/v1/workspace/{name}/delivery")
+    def delivery(name: str):
+        return Response(studio().archive(name), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})
+
+    @app.post("/v1/workspace")
+    async def workspace_command(request: Request):
+        return await run_in_threadpool(studio().command, await command_body(request))
+
+    @app.post("/v1/management")
+    async def manage_mission(request: Request):
+        if not manager and not approved:
+            raise HTTPException(403, "Read-only session")
+        body = await command_body(request)
         if approved:
             if body.get("registration") != allowed:
                 raise HTTPException(403, "Project outside this session")

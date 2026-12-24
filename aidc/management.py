@@ -1,4 +1,4 @@
-"""Session-scoped mission controls. Only the CLI supplies a checkout, targets and checks."""
+"""Session-scoped mission controls. Checkouts and executable checks come from trusted local policy."""
 import hashlib
 import json
 
@@ -29,7 +29,7 @@ class Management:
     def __init__(self, home, name, extra_models=()):
         self.home = home
         names = [name] if isinstance(name, str) else name
-        self.root = names[0]
+        self.root = names[0] if names else ""
         self.options = {}
         self.members = {}
         with missions.database(home) as db:
@@ -43,7 +43,7 @@ class Management:
 
     def settings(self):
         members = self.members
-        return dict(root=self.root, models=self.options[self.root], workers=agents.WORKERS,
+        return dict(root=self.root, models=self.options.get(self.root, []), workers=agents.WORKERS,
                     model_options={k: self.options[k] for k in members},
                     members={k: v["mission_revision"] for k, v in members.items()})
 
@@ -208,6 +208,8 @@ class Management:
                 "Recovery was not enabled for this template")
         policy = {k: parent[k] for k in ("source", "base", "mode", "attempts", "model", "opencode",
                                          "isolate_checks", "require_service")}
+        if "workspace" in parent:
+            policy["workspace"] = parent["workspace"]
         policy["policy"] = settings
 
         source = db.execute("SELECT brief FROM missions WHERE name=?", (parent["mission"],)).fetchone()

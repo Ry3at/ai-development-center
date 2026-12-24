@@ -1,0 +1,222 @@
+"""Private dashboard projects. Clients specify file contents, never host paths or commands."""
+import base64
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+import tempfile
+import zipfile
+
+from . import files, missions, planner, routing, workspace
+from .config import Problem, load_config
+from .dashboard import record
+from .management import Management
+from .spec import require
+from .store import exclusive
+
+MAX_TOTAL = 16 * 1024 * 1024
+PREVIEW = 32768
+CHECKS = ("text", "python", "json", "csv")
+# The interpreter ignores the working directory and environment. Never import or execute a target.
+VALIDATOR = r"""import csv, io, json, pathlib, sys
+kind, name = sys.argv[1:]
+path = pathlib.Path(name)
+if path.is_symlink() or not path.is_file() or path.stat().st_size > 8388608:
+    sys.exit('Expected a regular output up to 8 MiB')
+text = path.read_text(encoding='utf-8')
+if not text.strip() or '\0' in text:
+    sys.exit('Expected nonempty UTF-8 text')
+if kind == 'python':
+    compile(text, name, 'exec')
+elif kind == 'json':
+    def invalid(value):
+        raise ValueError('Non-JSON numeric constant')
+    json.loads(text, parse_constant=invalid)
+elif kind == 'csv':
+    rows = csv.reader(io.StringIO(text), strict=True)
+    width = len(next(rows))
+    if not width or any(len(row) != width for row in rows):
+        sys.exit('Expected consistent CSV column counts')
+"""
+
+
+def filename(value):
+    require(isinstance(value, str) and value and len(value.encode()) <= 200 and value.isprintable()
+            and value == value.strip() and not value.startswith((".", "-"))
+            and not any(c in value for c in "/\\:")
+            and value.casefold() not in ("opencode.json", "opencode.jsonc", "agents.md", "claude.md"),
+            "Use a visible filename without folders, leading dashes or agent configuration")
+    return value
+
+
+def inputs(items):
+    require(isinstance(items, list) and len(items) <= 64, "Choose up to 64 files")
+    total = extracted = 0
+    selected = {}
+    seen = set()
+    with tempfile.TemporaryDirectory() as tmp:
+        for item in items:
+            require(isinstance(item, dict) and set(item) == {"name", "data"}
+                    and isinstance(item["data"], str), "Expected a file name and base64 data")
+            name = filename(item["name"])
+            require(name.casefold() not in seen, "Duplicate file name")
+            seen.add(name.casefold())
+            try:
+                raw = base64.b64decode(item["data"], validate=True)
+            except ValueError:
+                raise Problem("Invalid base64 file") from None
+            total += len(raw)
+            require(len(raw) <= files.MAX_FILE and total <= MAX_TOTAL, "Limit files to 8 MiB each and 16 MiB total")
+            path = Path(tmp) / name
+            path.write_bytes(raw)
+            out, data = files.extract(path)
+            extracted += len(data)
+            require(extracted <= MAX_TOTAL and filename(out).casefold() not in map(str.casefold, selected),
+                    "Duplicate extracted name or more than 16 MiB of text")
+            selected[out] = data
+    return selected
+
+
+class Studio(Management):
+    def __init__(self, home, extra_models):
+        cfg = load_config(home)
+        self.models = list(dict.fromkeys([cfg["model"], *extra_models]))
+        for model in extra_models:
+            routing.validate({"models": {"review": model}}, cfg["model"])
+        self.folder = home.with_name(home.name + "-workspaces")
+        require(not self.folder.is_symlink(), "Invalid workspace directory")
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        names = []
+        with missions.database(home, write=True) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
+            projects = dict(db.execute("SELECT name,base FROM workspaces"))
+            for name, saved in db.execute("SELECT name,policy FROM missions"):
+                policy = json.loads(saved)
+                project = policy.get("workspace")
+                if project in projects and policy["source"] == str(self.folder / project) and policy["base"] == projects[project]:
+                    names.append(name)
+        super().__init__(home, names, extra_models)
+
+    def settings(self):
+        return dict(super().settings(), workspace=True, models=self.models, root="")
+
+    def catalog(self):
+        members = self.members
+        with missions.database(self.home) as db:
+            return [dict(name=name, base=base, files=json.loads(saved),
+                         missions=[k for k, v in members.items() if v["workspace"] == name])
+                    for name, base, saved in db.execute("SELECT * FROM workspaces ORDER BY rowid DESC")]
+
+    def project(self, db, name):
+        require(isinstance(name, str), "Choose a workspace project")
+        row = db.execute("SELECT * FROM workspaces WHERE name=?", (name,)).fetchone()
+        require(row, "Unknown workspace project")
+        source = self.folder / name
+        require(source.resolve() == source and workspace.revision(source) == row["base"],
+                "Restore the original project snapshot")
+        return source, row
+
+    def inspect(self, name):
+        result = super().inspect(name)
+        project = self.members[name]["workspace"]
+        with missions.database(self.home) as db:
+            row = db.execute("SELECT files FROM workspaces WHERE name=?", (project,)).fetchone()
+            result.update(project=project, inputs=json.loads(row["files"]))
+        return result
+
+    def preview(self, name, index):
+        with missions.database(self.home) as db:
+            source, row = self.project(db, name)
+            names = json.loads(row["files"])
+            require(0 <= index < len(names), "Unknown project file")
+            data = workspace.git(source, "cat-file", "blob", row["base"] + ":" + names[index])
+            return dict(text=data[:PREVIEW].decode("utf-8", errors="ignore"), truncated=len(data) > PREVIEW)
+
+    def import_project(self, db, body):
+        name = body.get("project")
+        require(set(body) == {"action", "project", "files"} and isinstance(name, str)
+                and re.fullmatch("[a-z][a-z0-9_-]{0,39}", name), "Use a lowercase project ID up to 40 characters")
+        dest = self.folder / name
+        require(self.folder.resolve() == self.folder and not dest.exists() and not dest.is_symlink()
+                and not db.execute("SELECT 1 FROM workspaces WHERE name=?", (name,)).fetchone(),
+                "Project already exists or workspace unavailable")
+        selected = inputs(body["files"])
+        with tempfile.TemporaryDirectory(dir=self.folder) as tmp:
+            root = Path(tmp) / "project"
+            base = files.initialize(root, selected)
+            db.execute("INSERT INTO workspaces VALUES(?,?,?)", (name, base, json.dumps(list(selected))))
+            root.rename(dest)
+        return dict(project=name)
+
+    def command(self, body):
+        with exclusive(self.home), missions.database(self.home, write=True) as db:
+            if body.get("action") == "import":
+                return self.import_project(db, body)
+            require(body.get("action") == "plan" and set(body) == {"action", "project", "base", "name",
+                    "title", "goal", "mode", "outputs", "policy"}, "Invalid workspace command")
+            name = body["name"]
+            missions.new_name(db, name)
+            source, row = self.project(db, body["project"])
+            require(row["base"] == body["base"], "Stale project revision")
+            cfg = load_config(self.home)
+            settings = routing.validate(body["policy"], cfg["model"])
+            require(cfg["model"] == self.models[0] and not settings.get("recover_abandoned")
+                    and all(m in self.models for m in settings.get("models", {}).values()),
+                    "Use the configured model list and manual recovery")
+            policy = dict(source=str(source), base=row["base"], mode="run", attempts=cfg["attempts"],
+                          model=cfg["model"], opencode=cfg["opencode"], isolate_checks=True, require_service=False,
+                          workspace=row["name"], policy=settings)
+            brief, items = self.brief(body, json.loads(row["files"]))
+            if body["mode"] == "live":
+                spec, origin = missions.generated(self.home, cfg, policy, brief)
+            else:
+                spec, origin = planner.assemble(brief, items), "workspace"
+            missions.add_review(brief, spec)
+            db.execute("INSERT INTO missions VALUES(?,?,?)", (name, json.dumps(brief), json.dumps(policy)))
+            missions.save_draft(db, name, 1, spec, origin)
+            snapshot = missions.snapshot(db, missions.latest(db, name))
+            db.commit()
+            self.options[name] = self.models
+            self.members = {**self.members, name: snapshot}
+            return dict(name=name)
+
+    @staticmethod
+    def brief(body, imports):
+        outputs = body["outputs"]
+        require(body["mode"] in ("offline", "live") and isinstance(outputs, list) and 1 <= len(outputs) <= 12,
+                "Choose a planning mode and 1 to 12 outputs")
+        targets, roles, items, checks = {}, {}, [], []
+        existing = {n.casefold(): n for n in imports}
+        for i, out in enumerate(outputs, 1):
+            require(isinstance(out, dict) and set(out) == {"name", "role", "check", "prompt"}
+                    and out["check"] in CHECKS, "Choose a built-in check for each output")
+            path = filename(out["name"])
+            require(existing.get(path.casefold(), path) == path and path.casefold() not in map(str.casefold, targets),
+                    "Use distinct outputs and match the original capitalization")
+            check = ["/usr/bin/python3", "-I", "-S", "-c", VALIDATOR, out["check"], path]
+            targets[path] = [check]
+            checks.append(check)
+            roles[path] = out["role"]
+            require(isinstance(out["prompt"], str) and (body["mode"] == "offline" or out["prompt"] == ""),
+                    "Live planning takes the objective and assignments only")
+            items.append(dict(id=f"task{i}", files=[path], depends_on=[], prompt=out["prompt"] or body["goal"]))
+        brief = dict(title=body["title"], goal=body["goal"], targets=targets, roles=roles, checks=checks)
+        planner.prompt(brief)
+        return brief, items
+
+    def archive(self, name):
+        with missions.database(self.home) as db:
+            row = self.current(db, name)
+            require(row["decision"] == "ACCEPTED", "Accept the mission before downloading")
+            with record(self.home, row["job"]) as run:
+                missions.verify(self.home, None, run.meta(), row["job"], delivery=True)
+                outputs, _, patch = files.verified_files(run)
+                require(hashlib.sha256(patch).hexdigest() == missions.outcome(db, row).get("patch_sha256"),
+                        "Replayed patch does not match the accepted result")
+                data = BytesIO()
+                with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    for path, contents in outputs.items():
+                        archive.writestr("outputs/" + filename(path), contents)
+                    archive.writestr("result.patch", patch)
+                return data.getvalue()

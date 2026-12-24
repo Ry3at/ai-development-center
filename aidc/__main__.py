@@ -86,10 +86,11 @@ def arguments(argv):
     panel = sub.add_parser("dashboard", help="start the local UI or export a demo snapshot")
     access = panel.add_mutually_exclusive_group()
     access.add_argument("--live-project", metavar="NAME", help="allow live controls for one registered plan")
+    access.add_argument("--workspace", action="store_true", help="create and manage local dashboard projects")
     access.add_argument("--manage", metavar="MISSION", action="append",
                         help="manage this mission and derived drafts (repeatable)")
     panel.add_argument("--allow-model", action="append", default=[], metavar="PROVIDER/MODEL",
-                       help="also allow this model for new drafts with --manage (repeatable)")
+                       help="also allow this model for new drafts with --manage or --workspace (repeatable)")
     access.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
     panel.add_argument("--port", type=int, default=8765)
     missions.arguments(sub)
@@ -128,8 +129,8 @@ def arguments(argv):
     stop.add_argument("job")
     sub.add_parser("reconcile", help="mark abandoned jobs interrupted under the supervisor lock")
     args = parser.parse_args(argv)
-    if args.action == "dashboard" and args.allow_model and not args.manage:
-        parser.error("--allow-model requires --manage")
+    if args.action == "dashboard" and args.allow_model and not (args.manage or args.workspace):
+        parser.error("--allow-model requires --manage or --workspace")
     if getattr(args, "limit", None) is not None and args.limit < 1:
         parser.error("--limit must be positive")
     return args

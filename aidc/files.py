@@ -80,30 +80,31 @@ def intake(home, destination, inputs):
         require(total <= 32 * 1024 * 1024, "Limit the selected text to 32 MiB")
         require(name not in selected, "Duplicate input names")
         selected[name] = data
-    root.mkdir(mode=0o700)
-    for name, data in selected.items():
-        with (root/name).open("xb") as file:
-            file.write(data)
-    ws.git(root, "init", "-q", "-b", "main")
-    ws.git(root, "add", "--", ".")
-    ws.git(root, "commit", "-qm", "Selected local inputs")
-    print("Local Git workspace", root, ws.revision(root))
+    base = initialize(root, selected)
+    print("Local Git workspace", root, base)
     for name in selected:
         print(" ", name)
     print("Inspect extracted text before authorizing any model access.")
     return 0
 
 
-def deliver(run, destination, checkout=None):
-    """Replay verified DB patches and copy only changed regular Git blobs."""
+def initialize(root, selected):
+    root.mkdir(mode=0o700)
+    for name, data in selected.items():
+        with (root/name).open("xb") as file:
+            file.write(data)
+    ws.git(root, "init", "-q", "-b", "main")
+    ws.git(root, "add", "--", ".")
+    ws.git(root, "commit", "--allow-empty", "-qm", "Selected local inputs")
+    return ws.revision(root)
+
+
+def verified_files(run, checkout=None):
+    """Replay the published patch and collect only declared regular Git blobs."""
     require(run.state() == "PASSED", "Delivery requires a passed job")
-    root = destination.expanduser().absolute()
-    require(not root.exists() and not root.is_symlink() and root.parent.is_dir(), "Use a new folder")
     meta = run.meta()
     original = Path(meta["source"])
     source = checkout.expanduser().resolve() if checkout else original
-    require(not any(root.resolve().is_relative_to(p.resolve()) for p in (original, source)),
-            "Deliver outside the original and replay checkouts")
     require(source.is_dir(), "Use --source with a clean copy of the recorded revision")
     require(ws.revision(source) == meta["base"], "Restore the recorded clean checkout before delivery")
     tasks = validate(meta["spec"])
@@ -115,7 +116,8 @@ def deliver(run, destination, checkout=None):
     with tempfile.TemporaryDirectory(dir=run.path) as tmp:
         repo = ws.snapshot(Path(tmp), source, meta["base"])
         with ws.tree(repo, meta["base"], patches) as tree:
-            require(ws.difference(tree) == published.read_bytes(), "Published result differs from verified patches")
+            patch = ws.difference(tree)
+            require(patch == published.read_bytes(), "Published result differs from verified patches")
             names = ws.git(tree, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD").split(b"\0")
             changed = {name.decode() for name in names if name}
             require(changed <= allowed, "Unexpected output path")
@@ -129,6 +131,19 @@ def deliver(run, destination, checkout=None):
                     mode, blob, stage = attrs.split()
                     require(mode in {b"100644", b"100755"} and stage == b"0", "Expected regular output files")
                     files[path] = ws.git(tree, "cat-file", "blob", blob.decode())
+    return files, changed - files.keys(), patch
+
+
+def deliver(run, destination, checkout=None):
+    """Replay verified DB patches and copy only changed regular Git blobs."""
+    root = destination.expanduser().absolute()
+    require(not root.exists() and not root.is_symlink() and root.parent.is_dir(), "Use a new folder")
+    meta = run.meta()
+    original = Path(meta["source"])
+    source = checkout.expanduser().resolve() if checkout else original
+    require(not any(root.resolve().is_relative_to(p.resolve()) for p in (original, source)),
+            "Deliver outside the original and replay checkouts")
+    files, deleted, _ = verified_files(run, checkout)
     root.mkdir(mode=0o700)
     for path, data in files.items():
         target = root / path
@@ -136,7 +151,7 @@ def deliver(run, destination, checkout=None):
         with target.open("xb") as stream:
             stream.write(data)
         print("Delivered", target)
-    for path in sorted(changed - files.keys()):
+    for path in sorted(deleted):
         print("Deletion recorded in patch only", path)
     return 0
 
