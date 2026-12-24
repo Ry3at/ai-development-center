@@ -12,7 +12,7 @@ from . import agents, usage as meters
 from .planner import Proposal
 from .spec import ancestors, validate
 from .store import save
-from . import isolation, quota, routing, workspace as ws
+from . import functional, isolation, quota, routing, workspace as ws
 
 FATAL = {"AUTH_OR_PERMISSION", "RATE_LIMIT", "LAUNCH_ERROR", "SCOPE_VIOLATION",
          "PROFILE_READ_ONLY", "STANDALONE_FAILED", "NETWORK_UNAVAILABLE"}
@@ -37,16 +37,20 @@ def command(executable, model, task, n, feedback, handoff=None):
     return [executable, "run", "--standalone", "--format", "json", "--model", model, "--agent", profile, prompt]
 
 
-def record(path, outcome):
-    save(path, (json.dumps(asdict(outcome), indent=2) + "\n").encode())
+def record(path, outcome, **extra):
+    save(path, (json.dumps(dict(asdict(outcome), **extra), indent=2) + "\n").encode())
 
 
 async def verify(checks, path, seconds, folder, sandbox=None, pass_fds=()):
     for i, argv in enumerate(checks, 1):
+        suite = functional.is_suite(argv)
+        if suite and not sandbox:
+            raise Problem("Python test suites require isolated verification")
         if sandbox:
-            argv = isolation.check_command(sandbox, path, argv)
+            argv = isolation.check_command(sandbox, path, argv, readonly=suite)
         outcome = await execute(argv, path, seconds, pass_fds=pass_fds)
-        record(folder / f"check-{i}.json", outcome)
+        extra = {"tests": functional.summarize(outcome)} if suite else {}
+        record(folder / f"check-{i}.json", outcome, **extra)
         if outcome.reason:
             return ("LAUNCH_ERROR" if outcome.reason == "LAUNCH_ERROR" else "CHECK_FAILED",
                     f"Check {i} failed ({outcome.reason}, exit {outcome.code}).\n{outcome.tail[-1000:]}")

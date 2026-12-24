@@ -7,7 +7,7 @@ import secrets
 import socket
 import time
 
-from . import __version__, projects
+from . import __version__, functional, projects
 from .config import Problem
 from .diagnostics import HINTS
 from .store import Run, save
@@ -66,16 +66,20 @@ def details(run, after=0):
         "SELECT task,n,start,end,reason,event_count FROM attempts ORDER BY start")]
     metering = run.metering()
     assignments = run.assignments()
-    roles = {t["id"]: t.get("role") for t in meta["spec"]["tasks"]}
+    stages = {t["id"]: t for t in meta["spec"]["tasks"]}
     for item in attempts:
-        item["role"] = assignments.get((item["task"], item["n"]), roles[item["task"]])
+        item["role"] = assignments.get((item["task"], item["n"]), stages[item["task"]].get("role"))
         item["model"] = model_for(meta, item["role"])
+        if meta.get("workspace"):
+            folder = run.path / item["task"] / str(item["n"])
+            item["tests"] = functional.evidence(folder, stages[item["task"]]["checks"])
         usage = metering.get((item["task"], item["n"]))
         item["usage"] = vars(usage) if usage else None
         item["hint"] = HINTS.get(item["reason"], "")
     events = [dict(row) for row in run.db.execute(
         "SELECT seq,ts,task,state,note FROM events WHERE seq>? ORDER BY seq LIMIT 500", (after,))]
-    return dict(**summary(run), base=meta["base"], model=meta["model"] if meta["mode"] != "demo" else "",
+    integration = functional.evidence(run.path, meta["spec"]["checks"]) if meta.get("workspace") else []
+    return dict(**summary(run), integration=integration, base=meta["base"], model=meta["model"] if meta["mode"] != "demo" else "",
                 tasks=projects.graph(meta["spec"], tasks), registration=meta.get("registration"),
                 budget=meta.get("attempts", 0), policy=meta.get("policy", {}),
                 attempts=attempts, usage=vars(run.total_usage()), events=events)

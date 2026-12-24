@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 
-from . import files, missions, planner, routing, workspace
+from . import files, functional, missions, planner, routing, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -188,19 +188,27 @@ class Studio(Management):
                 "Choose a planning mode and 1 to 12 outputs")
         targets, roles, items, checks = {}, {}, [], []
         existing = {n.casefold(): n for n in imports}
+        suites = set()
         for i, out in enumerate(outputs, 1):
-            require(isinstance(out, dict) and set(out) == {"name", "role", "check", "prompt"}
-                    and out["check"] in CHECKS, "Choose a built-in check for each output")
+            fields = {"name", "role", "check", "prompt"}
+            require(isinstance(out, dict) and (set(out) == fields and out["check"] in CHECKS or
+                    set(out) == fields | {"suite"} and out["check"] == "unittest"),
+                    "Choose a built-in check for each output")
             path = filename(out["name"])
             require(existing.get(path.casefold(), path) == path and path.casefold() not in map(str.casefold, targets),
                     "Use distinct outputs and match the original capitalization")
-            check = ["/usr/bin/python3", "-I", "-S", "-c", VALIDATOR, out["check"], path]
+            if out["check"] == "unittest":
+                check = functional.command(out["suite"], path, imports)
+                suites.add(out["suite"])
+            else:
+                check = ["/usr/bin/python3", "-I", "-S", "-c", VALIDATOR, out["check"], path]
             targets[path] = [check]
             checks.append(check)
             roles[path] = out["role"]
             require(isinstance(out["prompt"], str) and (body["mode"] == "offline" or out["prompt"] == ""),
                     "Live planning takes the objective and assignments only")
             items.append(dict(id=f"task{i}", files=[path], depends_on=[], prompt=out["prompt"] or body["goal"]))
+        require(suites.isdisjoint(targets), "A trusted test suite cannot be an editable output")
         brief = dict(title=body["title"], goal=body["goal"], targets=targets, roles=roles, checks=checks)
         planner.prompt(brief)
         return brief, items

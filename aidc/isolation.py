@@ -9,7 +9,7 @@ from .config import Problem
 from .process import environment
 
 
-def check_command(executable, worktree, argv):
+def check_command(executable, worktree, argv, *, readonly=False):
     # Ubuntu's merged /usr layout supplies the system toolchain. Do not mount
     # the user's home, credentials, host /tmp, runtime sockets or AIDC state.
     return [
@@ -20,7 +20,7 @@ def check_command(executable, worktree, argv):
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/home/check",
         "--setenv", "HOME", "/home/check", "--setenv", "PATH", "/usr/bin:/bin",
         "--setenv", "LC_ALL", "C.UTF-8", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
-        "--bind", str(worktree), "/work", "--chdir", "/work", "--", *argv,
+        "--ro-bind" if readonly else "--bind", str(worktree), "/work", "--chdir", "/work", "--", *argv,
     ]
 
 

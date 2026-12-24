@@ -151,3 +151,48 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
                 proc = subprocess.run(["/usr/bin/python3", "-I", "-S", "-c", studio.VALIDATOR, kind, file.name],
                                       cwd=self.root, capture_output=True)
                 self.assertEqual(proc.returncode == 0, valid)
+
+    async def test_unittest_scope_and_draft_inheritance(self):
+        self.project["files"].append(upload("test_add.py", b"raise RuntimeError('never during planning')"))
+        await self.create()
+        out = dict(self.output, check="unittest", suite="test_add.py")
+        for change in (dict(suite="add.py"), dict(suite="../test_add.py"), dict(suite="test_other.py"),
+                       dict(suite=None), dict(name="target.md"), dict(check="python")):
+            await self.post(dict(self.plan, outputs=[dict(out, **change)], mode="live"), 409)
+        await self.post(dict(self.plan, outputs=[out, dict(self.output, name="test_add.py")]), 409)
+        self.assertFalse((self.root / "planner-input").exists())
+        await self.post(dict(self.plan, outputs=[out]))
+        before = (await self.client.get("/v1/management/sum")).json()
+        check, = before["spec"]["checks"]
+        self.assertEqual(check[-3:], ["test_add.py", "unittest", "add.py"])
+        await self.post(dict(action="revise", mission="sum", revision=1, job=None, mode="offline",
+                             updates=dict(task1=dict(prompt="Add signed integers", depends_on=[]))),
+                        path="/v1/management")
+        after = (await self.client.get("/v1/management/sum")).json()
+        self.assertEqual(after["revision"], 2)
+        for stage in after["spec"]["tasks"]:
+            self.assertEqual(stage["checks"], [check])
+
+    async def test_functional_failure_retries_with_debugger(self):
+        suite = Path(__file__).parents[1] / "examples/workspace/test_add.py"
+        self.project["files"].append(upload("test_add.py", suite.read_bytes()))
+        await self.create()
+        (self.root / "retry").touch()
+        await self.post(dict(self.plan, outputs=[dict(self.output, check="unittest", suite="test_add.py")]))
+        job = (await self.post(dict(action="approve", mission="sum", revision=1, job=None),
+                               path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.1)
+            data = (await self.client.get("/v1/jobs/" + job)).json()
+            if data["state"] in ("PASSED", "FAILED"):
+                break
+        self.assertEqual(data["state"], "PASSED", data["attempts"])
+        first, retry, gate, reviewer = data["attempts"]
+        self.assertEqual((first["role"], first["reason"]), ("software", "CHECK_FAILED"))
+        self.assertEqual(first["tests"], [dict(total=3, problems=2, skipped=0, passed=False)])
+        self.assertEqual(retry["role"], "debug")
+        for results in (retry["tests"], gate["tests"], reviewer["tests"], data["integration"]):
+            self.assertEqual(results, [dict(total=3, problems=0, skipped=0, passed=True)])
+        self.assertNotIn("PRIVATE", json.dumps(data))
+        self.assertEqual((self.root / "state-workspaces/math/add.py").read_text(), "pass\n")
