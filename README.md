@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev6
+# AI Development Center · 0.3.0.dev7
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -20,6 +20,18 @@ You need Python 3.11 or newer with SQLite and a modern Git (2.31 or newer recomm
 The start.sh script creates a private profile if absent, runs a local demonstration and checks the OpenCode command via its help output. It does not install software, change your OpenCode configuration, access a model or require a key. Run `python3 -m aidc demo` alone to skip the OpenCode probe.
 
 **Expected outcome.** The addition worker prints a fake tool call. The multiplication worker writes an incorrect function and claims success. Both are retried automatically. The dependent task starts after both fixes pass their tests. You should see `JOB PASSED`, three tasks and five attempts. A single worker is normal on a smaller laptop. [This example report](examples/sample-report.html) shows an offline run under a simulated two-slot resource policy. Open the HTML file locally to see its timeline.
+
+## Start a project in the browser
+
+Run `./local dashboard --workspace` and open the private URL printed in your terminal. See [dashboard setup](#open-the-dashboard) if you need to build the UI.
+
+1. Choose a lowercase project ID. Start empty or select individual source, data and document files. **Create local project** makes a private Git snapshot. Click an input to preview it.
+2. Enter a unique mission ID, title and objective. Use **Assign** to edit an existing input or enter a new output name. Choose a specialist and a format check for each output. Set worker and usage limits.
+3. Choose **Save offline draft** to plan locally. Alternatively, confirm **Generate live draft** to send the objective, output names and roles to the configured OpenCode planner. Project files stay local during planning.
+4. Choose **Revise plan** to edit instructions and dependencies. **Review plan** shows the inputs, assigned outputs, models and commands. Only approve projects whose entire contents may be shared with those models. Approval makes the job eligible for a live batch. **Start live job** runs it directly.
+5. After a successful run, use **Manage** and **Review result** to inspect the patch. Accept it to enable **Download accepted ZIP**. The ZIP contains changed files under `outputs/` and the verified `result.patch`.
+
+The workspace session grants access to all dashboard-created projects in this state directory. Keep its URL private. See [workspace limits and permissions](TEAMS.md#dashboard-projects) for document conversion, execution boundaries and custom tests.
 
 ## Start a mission
 
@@ -62,6 +74,7 @@ The optional Angular 22 dashboard supports offline export and several local sess
 |---|---|
 | `./local dashboard --export` | Prints the path to a standalone HTML file. Open it in your browser. The newest 30 offline demos include searchable runs, timelines, event logs and verified patch previews. |
 | `./local dashboard` | Prints a private URL. Open the complete URL in your browser while the process runs. This mode lists all local jobs and allows offline demo controls. |
+| `./local dashboard --workspace` | Opens the project workspace for local file intake, mission creation, execution controls and accepted downloads. |
 | `./local dashboard --manage lab` | Opens mission management for the saved **lab** mission and new missions derived during this session. |
 | `./local dashboard --live-project NAME` | Allows live job controls and finite recurring schedules for one registered project. |
 

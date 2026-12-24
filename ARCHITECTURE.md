@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev6
+## Software architecture · laptop edition 0.3.0.dev7
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -40,6 +40,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | Module | Responsibility | Main invariant |
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
+| `studio.py` | Store dashboard projects, construct fixed checks, preview inputs and package accepted outputs | No client-selected filesystem roots or executable commands. |
 | `management.py` | Scope browser actions to named missions and their session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
 | `diagnostics.py` | Optional runtime checks, error guidance and event summaries | Runtime probes make no model request. Event summaries allow only fixed labels and numeric metrics. |
@@ -243,7 +244,7 @@ A live isolated invocation receives its writable working directory, read-only ge
 
 ## Mission coordination
 
-The optional mission layer sits above the existing queue. The private state directory contains `missions.db`. Its three tables store the initial brief and pinned policy, numbered plan snapshots with optional job IDs and decisions, and a chronological memory of notes and outcomes. Each job retains its own authoritative attempt log and artifacts. The mission state follows that job until an explicit decision. Dashboard projections omit the objective, notes, raw prompts, check arguments and absolute paths.
+The optional mission layer sits above the existing queue. The private state directory contains `missions.db`. Its three core tables store the initial brief and pinned policy, numbered plan snapshots with optional job IDs and decisions, and a chronological memory of notes and outcomes. Each job retains its own authoritative attempt log and artifacts. The mission state follows that job until an explicit decision. Dashboard projections omit the objective, notes, raw prompts, check arguments and absolute paths.
 
 Mission writes use the supervisor lock. Approval reserves one job ID in SQLite before publishing the queued job directory. A crash in this gap leaves a missing job that requires a new revision. Dispatch and resume compare the job identity and metadata with the approved snapshot, including the clean Git commit, OpenCode setting, model, attempt limit and verification isolation. The existing managed service option may strengthen execution requirements. Changes to live host capacity and resource thresholds continue to apply.
 
@@ -273,6 +274,10 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 
 | Implemented endpoint | Behavior |
 |---|---|
+| `GET /v1/workspace` | List workspace project IDs, pinned revisions, filenames and managed mission names. |
+| `POST /v1/workspace` | Create a private Git snapshot from selected files or plan a mission against its pinned base. |
+| `GET /v1/workspace/{project}/files/{index}` | Return a bounded text preview using a stored filename and Git blob. |
+| `GET /v1/workspace/{mission}/delivery` | Reverify acceptance and replay patches to return changed files and the diff in a ZIP. |
 | `GET /v1/operations` | Show daily usage, task counts, open jobs, holds, schedules, pending decisions and authorized controls. |
 | `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
 | `GET /v1/management/{name}` | Inspect an authorized revision, including the full task manifest and the complete verified patch and digest when awaiting acceptance. |
@@ -293,9 +298,13 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | `POST /v1/work` | Launch one background queue batch with a one-job limit and live dispatch disabled. |
 | `POST /v1/jobs/{id}/cancel` or `/stop` | Cancel or stop a demo or a job in the authorized project or mission scope. |
 
-POST commands reject query parameters. Only the management command accepts a body, bounded to 512 KiB of UTF-8 JSON with duplicate keys rejected. Other commands still take no input. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. They cannot provide checkout paths, editable file lists, check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
+POST commands reject query parameters. Management accepts up to 512 KiB of UTF-8 JSON. Workspace commands allow 24 MiB on the wire for base64 uploads. These two endpoints reject duplicate JSON keys. Other commands take no body. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. Management inherits editable files. Workspace planning permits flat output names. Neither endpoint accepts checkout paths, arbitrary check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
-The `--manage` flag is mutually exclusive with live registration control and offline export. Each occurrence captures a named mission snapshot. The server keeps an in-memory authorization list for those snapshots and drafts created through the session. Model menus and validation use the originating template's choices. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
+The dedicated `--workspace` mode adds the `workspaces` table to `missions.db`. Its rows bind project IDs to Git base hashes and ordered input names. Imports initialize a temporary checkout in a sibling of the state directory and rename it into place under the supervisor lock. The workspace token covers all projects created in this mode. Mission membership requires a workspace tag, exact source and base match. Derived drafts inherit the tag. Plan templates, unrelated CLI missions and registrations do not gain controls by sharing a filename or commit hash.
+
+New workspace drafts use the existing planner validation and mission review stages. The server supplies fixed Python check programs with filenames as separate arguments and requires isolated verification. The planner has no checkout and receives no uploaded text. Execution is subject to the same explicit job authorization as managed missions. On download the server checks mission ownership, acceptance and digest, replays the job in a temporary Git checkout, checks the replayed digest and packages regular changed blobs and the exact patch in memory.
+
+The `--manage` flag is mutually exclusive with workspace mode, live registration control and offline export. Each occurrence captures a named mission snapshot. The server keeps an in-memory authorization list for those snapshots and drafts created through the session. Model menus and validation use the originating template's choices. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
 
 Mission scheduling requires the current mission, revision, waiting job and schedule version. Project series creation requires the exact registration captured by `--live-project`, a bounded run count, an interval, an earliest time and a priority. The server deduplicates series requests by session idempotency key and rejects overlapping unfinished series for the same registration. Pause and resume check schedule identity and version. Saved schedules outlive the session and need an explicit live runner for automatic execution.
 

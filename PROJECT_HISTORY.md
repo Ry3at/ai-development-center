@@ -122,3 +122,11 @@ The [Operations panel](TEAMS.md#review-scheduled-work) shows pending decisions a
 A Chromium restart test uncovered a queued event stream that kept the server open and a tab that retained the old session after a new private URL was opened. Both cases are covered by regression tests. The original classifier draft and public arithmetic result remain at revision 1. No schedules were created in the user's state directory.
 
 Open work includes long-running laptop suspend and recovery tests, provider compatibility inside worker namespaces, restricted outbound traffic and usage retention.
+
+## Dashboard project workspace · 0.3.0.dev7
+
+The [project workspace](README.md#start-a-project-in-the-browser) lets the operator start with an empty project or selected files, preview local inputs, define outputs and assign specialists. Offline drafting is the default. The OpenCode planning option requires separate confirmation. Drafts continue through the existing mission graph, revision history, approval, scheduling and acceptance workflow.
+
+Private Git snapshots live alongside the state directory. Workspace missions use fixed format checks in Bubblewrap. Accepted ZIP downloads include the verified patch and changed files. The original checkout stays at its pinned revision. The CLI remains the entry point for repository trees and custom executable tests.
+
+The [verification record](VERIFICATION.md) covers 162 Python tests and four Chromium suites with disposable fixtures. Remaining work includes trusted project-specific test presets, multi-directory imports and creating a follow-up snapshot from accepted outputs. Live provider compatibility inside worker namespaces remains unverified.

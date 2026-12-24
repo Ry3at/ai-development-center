@@ -277,3 +277,24 @@ The supervised execution tests used local OpenCode stand-ins. No external infere
 .venv/bin/python -m unittest discover -s tests -v
 (cd dashboard && npm run build && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.3.0.dev7 · December 24, 2026
+
+| Area | Observed result |
+|---|---|
+| Runtime | The installed CLI passed compatibility checks. Loopback and OpenRouter DNS probes passed. OpenCode discovered ten profiles in a disposable home and in offline Bubblewrap. |
+| Python | All 162 tests passed in 123.588 seconds. The five new tests cover workspace authorization, persistence, offline and generated plans, document intake, malformed inputs, fixed checks, accepted delivery and patch tampering. |
+| Workspace | Chromium created a project from two files and a separate empty project. It previewed markup as literal text, selected a debugger and a review model, set usage thresholds, reviewed the plan, cancelled an approval and then approved and dispatched the job. The accepted ZIP contained the expected addition implementation. The input snapshot stayed unchanged. |
+| Planning | Dismissing the live planner dialog made no call. A confirmed call reached a local stand-in. The planner input excluded the private fixture text and unassigned input name. The API refused invalid targets, roles, routes and command fields before planning. |
+| Dashboard | The Angular build and all four browser suites passed. Workspace checks covered a 390-pixel viewport, draft and accepted mission navigation, and the downloaded file contents. Existing suites exercised offline export, graph editing, event streaming, scoped execution, revision comparison, batch scheduling and session restart. |
+| Local state | The classifier mission stayed at draft revision 1. The public arithmetic mission stayed at revision 1 awaiting acceptance. No schedules were added. |
+
+These workspace tests used local OpenCode stand-ins with real Git, supervisor processes and Bubblewrap checks. No external inference was requested for this build. Built-in format checks do not test runtime behavior. The previous public live arithmetic smoke is recorded under 0.3.0.dev2.
+
+```bash
+./local doctor --runtime
+./local agents --check
+./local agents --isolated
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
+```
