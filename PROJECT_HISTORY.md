@@ -130,3 +130,13 @@ The [project workspace](README.md#start-a-project-in-the-browser) lets the opera
 Private Git snapshots live alongside the state directory. Workspace missions use fixed format checks in Bubblewrap. Accepted ZIP downloads include the verified patch and changed files. The original checkout stays at its pinned revision. The CLI remains the entry point for repository trees and custom executable tests.
 
 The [verification record](VERIFICATION.md) covers 162 Python tests and four Chromium suites with disposable fixtures. Remaining work includes trusted project-specific test presets, multi-directory imports and creating a follow-up snapshot from accepted outputs. Live provider compatibility inside worker namespaces remains unverified.
+
+## Advanced project engineering · 0.4.0.dev1
+
+The [December 24 situation report](output/pdf/aidc-situation-2026-12-24.pdf) and [editable HTML](output/pdf/aidc-situation-2026-12-24.html) record the preceding 0.3.0.dev7 baseline. The first 0.4 development build addresses three gaps identified in that assessment.
+
+The [workspace](README.md#start-a-project-in-the-browser) preserves selected relative paths from a folder. A trusted Python test module can verify behavior at each editing attempt and during combined verification. The job timeline shows test counts. In a disposable project the correct syntax of a subtraction implementation passed compilation, but two arithmetic tests failed. The debugger's correction passed all three tests.
+
+An operator can continue from an accepted result in a new local project. AIDC verifies the delivery, commits the patch in a separate clone and records the originating mission and job. No old approval carries forward.
+
+Further work includes reusable team configurations, evaluation of AI models against held-out data, richer office document workflows and long-duration recovery testing. Live provider operation inside isolated worker namespaces remains unverified.

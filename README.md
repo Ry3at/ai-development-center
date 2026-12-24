@@ -1,4 +1,4 @@
-# AI Development Center · 0.3.0.dev7
+# AI Development Center · 0.4.0.dev1
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -25,13 +25,20 @@ The start.sh script creates a private profile if absent, runs a local demonstrat
 
 Run `./local dashboard --workspace` and open the private URL printed in your terminal. See [dashboard setup](#open-the-dashboard) if you need to build the UI.
 
-1. Choose a lowercase project ID. Start empty or select individual source, data and document files. **Create local project** makes a private Git snapshot. Click an input to preview it.
-2. Enter a unique mission ID, title and objective. Use **Assign** to edit an existing input or enter a new output name. Choose a specialist and a format check for each output. Set worker and usage limits.
+1. Choose a lowercase project ID. Start empty, add individual files or choose a project folder. Tick the files you want from the folder to preserve their relative paths. **Create local project** makes a private Git snapshot. Click an input to preview it.
+2. Enter a unique mission ID, title and objective. Use **Assign** to edit an existing input or enter a new output name. Choose a specialist and a check for each output. Select **Python tests** to run a trusted suite against a Python output. Set worker and usage limits.
 3. Choose **Save offline draft** to plan locally. Alternatively, confirm **Generate live draft** to send the objective, output names and roles to the configured OpenCode planner. Project files stay local during planning.
 4. Choose **Revise plan** to edit instructions and dependencies. **Review plan** shows the inputs, assigned outputs, models and commands. Only approve projects whose entire contents may be shared with those models. Approval makes the job eligible for a live batch. **Start live job** runs it directly.
 5. After a successful run, use **Manage** and **Review result** to inspect the patch. Accept it to enable **Download accepted ZIP**. The ZIP contains changed files under `outputs/` and the verified `result.patch`.
+6. Choose **Continue from accepted result** and enter a new project ID. The new Git snapshot includes the original inputs and the accepted patch. It links back to the parent mission and starts without any approved work.
 
 The workspace session grants access to all dashboard-created projects in this state directory. Keep its URL private. See [workspace limits and permissions](TEAMS.md#dashboard-projects) for document conversion, execution boundaries and custom tests.
+
+### Try a functional test
+
+Use **Input files** to select [add.py](examples/arithmetic/add.py) and [test_add.py](examples/workspace/test_add.py) individually. Assign only `add.py` to **software**. Choose **Python tests** and select `test_add.py` as the trusted suite. Ask the worker to return the sum of two integers. Save an offline draft and inspect the check before approving any model access.
+
+During execution, **Timeline** reports the number of tests, problems and skips per attempt and at final verification. The supplied suite checks positive, negative and zero inputs. A subtraction implementation fails two cases. If budget remains, AIDC routes a failed software check to the debugger.
 
 ## Start a mission
 
@@ -80,7 +87,7 @@ The optional Angular 22 dashboard supports offline export and several local sess
 
 The connected dashboard uses FastAPI on `127.0.0.1:8765`. Change the port with `--port 8877` if needed. Keep the printed URL private. Its random fragment authorizes that server session. The page removes the fragment from the address bar and keeps the token in memory. Use the original terminal URL again after reloading. Stop the server with Ctrl+C. A previously launched background batch may continue after the server exits.
 
-Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register repositories, upload manifests, edit approved checks or apply changes. The selected active or waiting job streams events. The UI also polls every two seconds for recovery, usage and host capacity. An interrupted mission can be resumed from its management session. Jobs requiring the systemd user service still use the CLI.
+Choose **Queue demo** to submit a disposable arithmetic job. **Run next demo** starts one eligible offline job in submission order, even if a different job is selected. Use **Cancel job** on a waiting demo or **Stop job** on an active one. Provider jobs are read-only by default. The browser cannot register arbitrary host repositories, upload executable manifests or change approved checks. Workspace continuation applies a verified patch only to a new local copy. The selected active or waiting job streams events. The UI also polls every two seconds for recovery, usage and host capacity. An interrupted mission can be resumed from its management session. Jobs requiring the systemd user service still use the CLI.
 
 ### Monitor several missions
 

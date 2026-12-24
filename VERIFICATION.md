@@ -298,3 +298,21 @@ These workspace tests used local OpenCode stand-ins with real Git, supervisor pr
 .venv/bin/python -m unittest discover -s tests -v
 (cd dashboard && npm run build && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.4.0.dev1 · December 24, 2026
+
+| Area | Observed result |
+|---|---|
+| Regression | All 168 Python tests passed in 138.357 seconds. The Angular build and all four Chromium suites passed. |
+| Functional verification | A fixture wrote valid Python that subtracted the inputs. Two of three tests failed. The supervisor assigned the retry to the debugger. Its addition implementation passed all three cases during retry, combined gate, review and final integration. Chromium displayed the failed attempt and subsequent passes. |
+| Test isolation | Read-only Bubblewrap prevented a write to the candidate. Missing isolation, early exit, zero tests, skipped tests and a raising module failed verification. Raw fixture output stayed out of the stored check record and retry feedback. A revision retained its trusted check. |
+| Folder intake | Chromium selected two nested files across a path filter. An unselected document and a hidden file stayed outside the Git snapshot. API tests covered traversal, conflicting file and directory names, case conflicts, nested suite execution, ZIP paths and project continuation. |
+| Follow-up | A fresh project retained the original base as its Git parent, the accepted output, untouched inputs and a link to the accepted mission. It had no remote or inherited jobs. The API rejected duplicate destinations, stale identities, unaccepted results and altered patches. A new draft used the new base. |
+| Existing state | The public arithmetic mission remained at revision 1 awaiting acceptance. The classifier mission stayed at draft revision 1. No schedules were created. |
+
+These tests used disposable repositories, real Git, Chromium, Bubblewrap and local OpenCode stand-ins. They did not contact external model providers. Functional checks establish only what the selected tests assert. The runner uses Python's standard library. General dependency installation and arbitrary browser command submission are outside this preset.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+(cd dashboard && npm run build && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
+```

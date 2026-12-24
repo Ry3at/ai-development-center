@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.3.0.dev7
+## Software architecture · laptop edition 0.4.0.dev1
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -40,6 +40,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | Module | Responsibility | Main invariant |
 |---|---|---|
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
+| `functional.py` | Construct pinned Python suite commands and summarize test outcomes | Require an isolated read-only checkout, a completion record and a nonempty passing suite. |
 | `studio.py` | Store dashboard projects, construct fixed checks, preview inputs and package accepted outputs | No client-selected filesystem roots or executable commands. |
 | `management.py` | Scope browser actions to named missions and their session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
@@ -275,7 +276,7 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | Implemented endpoint | Behavior |
 |---|---|
 | `GET /v1/workspace` | List workspace project IDs, pinned revisions, filenames and managed mission names. |
-| `POST /v1/workspace` | Create a private Git snapshot from selected files or plan a mission against its pinned base. |
+| `POST /v1/workspace` | Import selected files, plan a mission on a pinned base or continue from an accepted job. |
 | `GET /v1/workspace/{project}/files/{index}` | Return a bounded text preview using a stored filename and Git blob. |
 | `GET /v1/workspace/{mission}/delivery` | Reverify acceptance and replay patches to return changed files and the diff in a ZIP. |
 | `GET /v1/operations` | Show daily usage, task counts, open jobs, holds, schedules, pending decisions and authorized controls. |
@@ -298,11 +299,15 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | `POST /v1/work` | Launch one background queue batch with a one-job limit and live dispatch disabled. |
 | `POST /v1/jobs/{id}/cancel` or `/stop` | Cancel or stop a demo or a job in the authorized project or mission scope. |
 
-POST commands reject query parameters. Management accepts up to 512 KiB of UTF-8 JSON. Workspace commands allow 24 MiB on the wire for base64 uploads. These two endpoints reject duplicate JSON keys. Other commands take no body. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. Management inherits editable files. Workspace planning permits flat output names. Neither endpoint accepts checkout paths, arbitrary check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. The API never writes a patch into a source repository. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
+POST commands reject query parameters. Management accepts up to 512 KiB of UTF-8 JSON. Workspace commands allow 24 MiB on the wire for base64 uploads. These two endpoints reject duplicate JSON keys. Other commands take no body. The manager reconstructs the plan from the trusted brief. Clients supply text, role selections and bounded policy values. Management inherits editable files. Workspace planning permits validated relative paths. Intake checks path components before extracting each file separately. Tree validation rejects file and directory collisions, conflicting capitalization and overlapping targets before model access. Neither endpoint accepts checkout paths, arbitrary check commands or provider credentials. Live planning uses the existing OpenCode adapter on a worker thread. The CLI owns worker dispatch and recovery. Only the continuation command writes a verified patch to a new project clone. The source checkout stays unchanged. A successful launch acknowledges a worker session. Inspect the database-backed job status for actual execution and completion.
 
 The dedicated `--workspace` mode adds the `workspaces` table to `missions.db`. Its rows bind project IDs to Git base hashes and ordered input names. Imports initialize a temporary checkout in a sibling of the state directory and rename it into place under the supervisor lock. The workspace token covers all projects created in this mode. Mission membership requires a workspace tag, exact source and base match. Derived drafts inherit the tag. Plan templates, unrelated CLI missions and registrations do not gain controls by sharing a filename or commit hash.
 
 New workspace drafts use the existing planner validation and mission review stages. The server supplies fixed Python check programs with filenames as separate arguments and requires isolated verification. The planner has no checkout and receives no uploaded text. Execution is subject to the same explicit job authorization as managed missions. On download the server checks mission ownership, acceptance and digest, replays the job in a temporary Git checkout, checks the replayed digest and packages regular changed blobs and the exact patch in memory.
+
+The `unittest` output preset takes an imported test module path. The server builds a fixed interpreter command and pins it in the worker, gate, review and final checks. The module cannot also be a target. Bubblewrap mounts the worktree read-only for this command. The supervisor checks the exit status and completion record, records counts in the per-check JSON and omits the raw test stream from feedback. Job detail returns bounded counts per attempt and for final verification. These results concern individual executions and should not be added together as distinct test coverage.
+
+The `continue` command requires an accepted mission in the current workspace session, its exact revision and job, and an unused project ID. It repeats delivery verification under the supervisor lock. A separate local clone with no shared objects or configured remote receives the exact patch. AIDC compares the staged diff with the replay before committing. The new base has the original base as its Git parent. The `workspace_parents` table records parent project, mission, revision and job for navigation. Each new mission needs independent approval.
 
 The `--manage` flag is mutually exclusive with workspace mode, live registration control and offline export. Each occurrence captures a named mission snapshot. The server keeps an in-memory authorization list for those snapshots and drafts created through the session. Model menus and validation use the originating template's choices. An external revision or metadata change invalidates the corresponding controls. Model choices are limited to the configured default, existing launch routes and same-provider options explicitly allowed at launch. Child missions inherit trusted checkout and verification settings and cannot raise the parent's limits. The UI defaults to offline drafting. New missions omit inherited lessons.
 
