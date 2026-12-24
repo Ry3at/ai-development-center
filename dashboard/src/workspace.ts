@@ -1,3 +1,4 @@
+import {ExperimentCenter} from './experiments';
 import {Component, input, output, signal, OnChanges, viewChild} from '@angular/core';
 import {WorkflowLibrary, Workflow, TemplateRef} from './workflows';
 import {Policy, Scope} from './management';
@@ -22,7 +23,7 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
   });
 }
 
-@Component({imports:[WorkflowLibrary],selector:'project-workspace',templateUrl:'./workspace.html'})
+@Component({imports:[WorkflowLibrary,ExperimentCenter],selector:'project-workspace',templateUrl:'./workspace.html'})
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
@@ -31,6 +32,7 @@ export class ProjectWorkspace implements OnChanges {
   created=output<string>();
   projects=signal<Project[]>([]);
   selected=signal<Project|null>(null);
+  experiments=signal(false);
   preview=signal<Preview|null>(null);
   busy=signal('');
   error=signal('');
@@ -66,6 +68,7 @@ export class ProjectWorkspace implements OnChanges {
     }catch(e){this.error.set(String(e));}
   }
   choose(project:Project|null){
+    this.experiments.set(false);
     this.selected.set(project);
     this.error.set('');this.preview.set(null);
     this.projectId=this.name=this.title=this.goal=this.tokens=this.cost='';

@@ -7,12 +7,15 @@
           @for(p of projects();track p.name){<option [selected]="p.name===selected()?.name">{{p.name}}</option>}
           @if(!selected()){<option disabled selected>Choose project</option>}
         </select>
-        @if(selected()){<button [disabled]="!!busy()" (click)="choose(null)">＋ New project</button>}
+        @if(selected()){
+          <button [disabled]="!!busy()" (click)="experiments.set(!experiments())">{{experiments()?'Back to mission':'Experiments'}}</button>
+          <button [disabled]="!!busy()" (click)="choose(null)">＋ New project</button>}
       }
     </div>
   </div>
   @if(selected();as p){
-    <div class="studio-layout">
+    @if(experiments()){<experiment-center [project]="p" [request]="request()"/>}
+    <div class="studio-layout" [hidden]="experiments()">
       <aside>
         <div class="between"><h3>{{p.name}}</h3><span class="role">Local Git</span></div>
         <p>Snapshot <code>{{p.base.slice(0,12)}}</code></p>

@@ -1,0 +1,144 @@
+<div class="ops lab">
+  <div class="between">
+    <h3>Local experiments · {{project().name}}</h3>
+    <button (click)="refresh()" [disabled]="!!busy()">Refresh resources</button>
+  </div>
+  @if(hardware();as h){
+    <div class="facts">
+      <span><b>{{h.cpu}}</b> CPUs</span><span><b>{{h.available_mib}}</b> MiB available</span>
+      <span><b>{{h.disk_gib}}</b> GiB free</span>
+      @if(h.gpu;as g){
+        <span><b>{{g.name}}</b> · {{g.free_mib}} / {{g.total_mib}} MiB free · {{g.utilization}}% busy</span>
+      }@else{<span>GPU unavailable</span>}
+    </div>
+  }
+  <fieldset [disabled]="!!busy()">
+    <div class="studio-layout">
+      <aside>
+        <h3>Classification setup</h3>
+        @if(files.length){
+          <p>Use numeric features and a class column. Each CSV can contain up to 10,000 rows and 2 MiB.</p>
+          <label>Training CSV
+            <select [value]="dataset" (change)="dataset=$any($event.target).value;holdout='';reset()">
+              @for(file of files;track file){<option [value]="file" [selected]="file===dataset">{{file}}</option>}
+            </select>
+          </label>
+          <label>Class column<input [value]="target" maxlength="80" (input)="target=$any($event.target).value;reset()"></label>
+          <label>Holdout
+            <select [value]="holdout" (change)="holdout=$any($event.target).value;reset()">
+              <option value="">Stratified split</option>
+              @for(file of files;track file){@if(file!==dataset){<option [value]="file">{{file}}</option>}}
+            </select>
+          </label>
+          @if(!holdout){
+            <label>Holdout share<select [value]="percent" (change)="percent=+$any($event.target).value;reset()">
+              @for(n of [20,30,40];track n){<option [value]="n">{{n}}%</option>}
+            </select></label>
+            <label>Seed<input type="number" min="0" max="2147483647" [value]="seed" (input)="seed=$any($event.target).valueAsNumber;reset()"></label>
+          }
+          <button (click)="validate()" [disabled]="!target">Validate data</button>
+          @if(profile();as v){
+            <h3>{{v.training}} training · {{v.holdout}} holdout</h3>
+            <p>Features · {{v.features.join(', ')}}</p>
+            <table aria-label="Class distribution">
+              <thead><tr><th>Class</th><th>Train</th><th>Holdout</th></tr></thead>
+              <tbody>@for(c of v.distribution;track c.label){
+                <tr><th>{{c.label}}</th><td>{{c.training}}</td><td>{{c.holdout}}</td></tr>
+              }</tbody>
+            </table>
+            <p>Validated split <code>{{v.split.slice(0,12)}}</code></p>
+            <label>Experiment ID<input placeholder="trial-1" maxlength="40" [value]="name" (input)="name=$any($event.target).value"></label>
+            <label>Gaussian variance floor<select [value]="floor" (change)="floor=+$any($event.target).value">
+              @for(n of [1e-9,0.0001,0.01,0.1,1];track n){<option [value]="n">{{n}}</option>}
+            </select></label>
+            <label>Scoring device<select [value]="device" (change)="device=$any($event.target).value">
+              <option value="cpu">CPU</option>
+              <option value="gpu" [disabled]="!hardware()?.gpu">GPU + CPU check</option>
+            </select></label>
+            <button class="primary" [disabled]="!name" (click)="run()">Train and evaluate</button>
+          }
+        }@else{
+          <p>Create a project with CSV files to begin. Try train.csv and holdout.csv from examples/evaluation.</p>
+        }
+        <p>CPU training · local data only · no provider calls</p>
+      </aside>
+      <section>
+        @if(report();as r){
+          <div class="between">
+            <h2>{{r.name}}</h2>
+            <button (click)="download(r.name)">Download model and evidence</button>
+          </div>
+          <p>{{date(r.created)}} · Git <code>{{r.base.slice(0,12)}}</code> · split <code>{{r.profile.split.slice(0,12)}}</code></p>
+          <div class="facts">
+            <span><b>{{r.dataset}}</b> → {{r.profile.target}}</span>
+            <span>{{r.profile.training}} training · {{r.profile.holdout}} holdout ({{r.test_file || 'seed '+r.profile.seed}})</span>
+            <span>Variance floor {{r.variance_floor}}</span>
+          </div>
+          @if(peers(r).length){
+            <label>Compare accuracy on this split
+              <select [value]="compare" (change)="compare=$any($event.target).value">
+                <option value="">Choose a run</option>
+                @for(other of peers(r);track other.name){
+                  <option [value]="other.name">{{other.name}} · {{other.device}} · floor {{other.variance_floor}}</option>
+                }
+              </select>
+            </label>
+          }
+          <div class="scroller">
+            <table aria-label="Holdout measurements">
+              <thead><tr><th>Model</th><th>Correct</th><th>Accuracy</th><th>Macro F1</th><th>vs majority</th>@if(compare){<th>vs {{compare}}</th>}</tr></thead>
+              <tbody>@for(k of keys;track k){
+                @let score=r.scores[k];
+                <tr><th>{{models[k]}}<div class="meter"><i [style.width.%]="score.accuracy*100"></i></div></th>
+                  <td>{{score.correct}}/{{score.count}}</td><td>{{pct(score.accuracy)}}</td><td>{{score.macro_f1.toFixed(3)}}</td>
+                  <td>{{k==='majority'?'—':delta(score.accuracy-r.scores.majority.accuracy)}}</td>
+                  @if(compare){<td>{{difference(r,k)}}</td>}
+                </tr>
+              }</tbody>
+            </table>
+          </div>
+          <p>Accuracy differences are in percentage points. Repeated tuning on a holdout can overstate performance.</p>
+          <div class="facts">
+            <b>{{r.device==='gpu'?r.hardware.gpu?.name+' + CPU check':'CPU'}}</b>
+            <span>{{r.usage.seconds}} s elapsed</span><span>{{r.usage.cpu_seconds}} CPU s</span><span>{{r.usage.peak_mib}} MiB peak RAM</span>
+          </div>
+          <h3>Class performance</h3>
+          <div class="actions">
+            @for(k of keys;track k){<button [attr.aria-pressed]="model===k" (click)="model=k">{{models[k]}}</button>}
+          </div>
+          <div class="ops-grid">
+            <div class="scroller">
+              <table aria-label="Per-class scores">
+                <thead><tr><th>Class</th><th>Count</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead>
+                <tbody>@for(c of r.scores[model].per_class;track c.label){
+                  <tr><th>{{c.label}}</th><td>{{c.support}}</td><td>{{pct(c.precision)}}</td><td>{{pct(c.recall)}}</td><td>{{c.f1.toFixed(3)}}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+            <div class="scroller">
+              <table aria-label="Confusion matrix">
+                <thead><tr><th>Actual ↓ / Predicted →</th>@for(label of r.profile.labels;track label){<th>{{label}}</th>}</tr></thead>
+                <tbody>@for(row of r.scores[model].confusion;track $index;let idx=$index){
+                  <tr><th>{{r.profile.labels[idx]}}</th>@for(count of row;track $index){<td [class.working]="idx===$index">{{count}}</td>}</tr>
+                }</tbody>
+              </table>
+            </div>
+          </div>
+        }@else{
+          <h3>Evaluate three models on one holdout</h3>
+          <p>Validate your data, then compare nearest centroid and Gaussian naive Bayes against the majority class.</p>
+          <p>Use a separate holdout CSV with the same columns, or let AIDC group identical examples before splitting each class.</p>
+        }
+        <h3>Experiment history · {{history().length}}</h3>
+        @for(x of history();track x.name){
+          <button class="studio-link" [attr.aria-pressed]="x.name===report()?.name" (click)="open(x.name)">
+            <b>{{x.name}} · {{x.device}}</b><span>{{x.dataset}} · {{x.split.slice(0,8)}}</span>
+            <span>Centroid {{pct(x.accuracy.centroid)}} · Gaussian {{pct(x.accuracy.gaussian)}}</span>
+          </button>
+        }@empty{<p>Completed experiments appear here with their model cards and fitted parameters.</p>}
+      </section>
+    </div>
+  </fieldset>
+  @if(busy()){<p role="status">{{busy()}}</p>}
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+</div>

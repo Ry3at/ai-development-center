@@ -5,6 +5,7 @@
     "build": "ngc -p tsconfig.json && node bundle.mjs",
     "test": "node smoke.mjs",
     "test:connected": "node connected.mjs",
+    "test:experiments": "node experiments.mjs",
     "test:workspace": "node workspace.mjs",
     "test:management": "node management.mjs"
   },
