@@ -97,7 +97,7 @@ def scale(vector, center, spread):
     return [(v-c)/s for v, c, s in zip(vector, center, spread, strict=True)]
 
 
-def fit(train):
+def fit(train, variance_floor=1e-9):
     """Both candidates minimize offset + sum(weight * (x - mean)^2) per class."""
     center, spread = [], []
     for column in zip(*(v for v, _ in train)):
@@ -112,12 +112,12 @@ def fit(train):
     for label in labels:
         columns = list(zip(*groups[label]))
         means = list(map(fmean, columns))
-        variances = [max(pstdev(col)**2, 1e-9) for col in columns]
+        variances = [max(pstdev(col)**2, variance_floor) for col in columns]
         prior = len(groups[label]) / len(train)
         centroid.append(dict(mean=means, weight=[1.0]*len(means), offset=0.0))
         gaussian.append(dict(mean=means, weight=[1/v for v in variances],
                              offset=sum(map(math.log, variances))-2*math.log(prior)))
-    return dict(center=center, spread=spread, labels=labels, majority=majority,
+    return dict(center=center, spread=spread, labels=labels, majority=majority, variance_floor=variance_floor,
                 candidates=dict(centroid=centroid, gaussian=gaussian))
 
 
@@ -150,8 +150,8 @@ def metrics(labels, truth, predicted):
                 macro_f1=fmean(c["f1"] for c in per_class), per_class=per_class, confusion=matrix)
 
 
-def evaluate(train, test, accelerator=None):
-    model = fit(train)
+def evaluate(train, test, accelerator=None, variance_floor=1e-9):
+    model = fit(train, variance_floor)
     labels = model["labels"]
     truth = [labels.index(label) for _, label in test]
     vectors = [scale(x, model["center"], model["spread"]) for x, _ in test]

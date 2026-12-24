@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 
-from . import files, functional, missions, planner, routing, workflows, workspace
+from . import experiments, files, functional, missions, planner, routing, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -107,6 +107,7 @@ class Studio(Management):
         names = []
         with missions.database(home, write=True) as db:
             workflows.initialize(db)
+            experiments.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
@@ -187,6 +188,8 @@ class Studio(Management):
         return dict(project=name)
 
     def command(self, body):
+        if body.get("action") in ("validate_experiment", "run_experiment"):
+            return experiments.command(self, body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
             if body.get("action") in ("import", "continue"):
                 return self.new_project(db, body)

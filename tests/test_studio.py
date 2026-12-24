@@ -393,3 +393,75 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         reason, detail = await engine.verify([check], checkout, 5, self.root, isolation.probe(self.root))
         self.assertFalse(reason, detail)
         self.assertEqual(functional.evidence(self.root, [check])[0]["total"], 1)
+
+    async def experiment_data(self):
+        folder = Path(__file__).parents[1] / "examples/evaluation"
+        self.project["files"] += [upload(f"data/{f}", (folder / f).read_bytes()) for f in ("train.csv", "holdout.csv")]
+        await self.create()
+        return dict(project="math", base=self.plan["base"], action="validate_experiment",
+                    dataset="data/train.csv", holdout="data/holdout.csv", seed=None, percent=None, target="label")
+
+    async def test_local_experiment_history_and_evidence(self):
+        import hashlib
+        from aidc import missions
+
+        body = await self.experiment_data()
+        api = "/v1/experiments/math"
+        preview = await self.post(body)
+        self.assertEqual(preview["profile"]["training"], 4)
+        self.assertEqual((await self.client.get(api)).json()["history"], [])
+        run = dict(body, action="run_experiment", name="first", split=preview["profile"]["split"],
+                   device="cpu", variance_floor=1e-9)
+        result = await self.post(run)
+        await self.post(run, 409)
+        self.assertEqual(result["scores"]["majority"]["correct"], 2)
+        self.assertEqual(result["scores"]["centroid"]["correct"], 4)
+        self.assertGreater(result["usage"]["peak_mib"], 0)
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        second = await self.post(dict(run, name="second", variance_floor=0.1))
+        self.assertEqual(second["profile"]["split"], result["profile"]["split"])
+        client = self.session()
+        self.assertEqual([r["name"] for r in (await client.get(api)).json()["history"]], ["second", "first"])
+        self.assertEqual((await client.get(api+"/first")).json(), result)
+        self.assertEqual((await client.get("/v1/missions")).json(), [])
+        self.assertFalse((self.root / "planner-input").exists())
+        response = await client.get(api+"/first/bundle")
+        self.assertEqual(response.headers["content-type"], "application/zip")
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            self.assertEqual(set(archive.namelist()), {"metrics.json", "model.json", "model-card.md", "SHA256SUMS"})
+            self.assertEqual(json.loads(archive.read("metrics.json")), result)
+            self.assertIn(b"4/4", archive.read("model-card.md"))
+            self.assertIn(b"2/4", archive.read("model-card.md"))
+            self.assertEqual(json.loads(archive.read("model.json"))["center"], [5])
+            for line in archive.read("SHA256SUMS").decode().splitlines():
+                digest, name = line.split()
+                self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
+        with missions.database(self.home, write=True) as db:
+            db.execute("UPDATE workspace_experiments SET report='{}' WHERE name='first'")
+        self.assertEqual((await client.get(api+"/first/bundle")).status_code, 409)
+
+    async def test_experiment_permissions_and_revalidation(self):
+        from unittest.mock import patch
+        from aidc.store import exclusive
+
+        body = await self.experiment_data()
+        ordinary = self.session(False)
+        for path in ("/v1/experiments/math", "/v1/experiments/math/test", "/v1/experiments/math/test/bundle"):
+            self.assertEqual((await ordinary.get(path)).status_code, 403)
+        self.assertNotEqual((await ordinary.post("/v1/workspace", json=body)).status_code, 200)
+        for change in (dict(dataset="add.py"), dict(holdout="../test.csv"), dict(project="unknown"),
+                       dict(target="absent"), dict(base="stale"), dict(holdout=body["dataset"]),
+                       dict(command=["true"]), dict(seed=0)):
+            await self.post(dict(body, **change), 409)
+        with exclusive(self.home):
+            await self.post(body, 409)
+        preview = await self.post(body)
+        run = dict(body, action="run_experiment", name="abc", split=preview["profile"]["split"],
+                   device="cpu", variance_floor=1e-9)
+        for change in (dict(split="0"*64), dict(device="auto"), dict(name="../x"), dict(variance_floor=True)):
+            await self.post(dict(run, **change), 409)
+        with patch("aidc.experiments.gpu.status", return_value=None):
+            await self.post(dict(run, device="gpu"), 409)
+        self.assertEqual((await self.client.get("/v1/experiments/math")).json()["history"], [])
+        (self.root / "state-workspaces/math/data/train.csv").write_text("dirty")
+        await self.post(run, 409)

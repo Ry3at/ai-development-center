@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import agents, missions, operations, planner, portfolio, projects
+from . import agents, experiments, missions, operations, planner, portfolio, projects
 from .management import Management
 from .studio import Studio
 from .config import Problem, capacity, load_config, resources
@@ -119,6 +119,20 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     @app.get("/v1/workspace/templates/{key}/revisions/{version}")
     def workflow_template(key: str, version: int):
         return studio().template(key, version)
+
+    @app.get("/v1/experiments/{project}")
+    def experiments_for(project: str):
+        return experiments.catalog(studio().home, project)
+
+    @app.get("/v1/experiments/{project}/{name}")
+    def experiment(project: str, name: str):
+        return experiments.read(studio().home, project, name)
+
+    @app.get("/v1/experiments/{project}/{name}/bundle")
+    def experiment_download(project: str, name: str):
+        data = experiments.read(studio().home, project, name, download=True)
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}-evaluation.zip"'})
 
     @app.get("/v1/workspace/{name}/files/{index}")
     def workspace_preview(name: str, index: int):

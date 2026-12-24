@@ -74,3 +74,36 @@ class EvaluationTests(unittest.TestCase):
         _, train, test = ev.prepare(TRAIN, TEST, "label")
         with self.assertRaisesRegex(Problem, "disagree"):
             ev.evaluate(train, test, lambda params, vectors: [0]*len(vectors))
+
+    def test_device_admission(self):
+        from aidc.experiments import admit
+        host = dict(cpu=1, available_mib=1024, disk_gib=1, gpu=None)
+        admit(host, "cpu")
+        for changed in (dict(cpu=0), dict(available_mib=767), dict(disk_gib=0)):
+            with self.assertRaises(Problem):
+                admit(dict(host, **changed), "cpu")
+        for card in (None, dict(free_mib=200, utilization=1), dict(free_mib=2048, utilization=99)):
+            with self.assertRaises(Problem):
+                admit(dict(host, gpu=card), "gpu")
+        admit(dict(host, gpu=dict(free_mib=1024, utilization=12)), "gpu")
+
+    def test_cli_import_run_list_export(self):
+        from contextlib import redirect_stdout
+        import io
+        import tempfile
+        import zipfile
+        from aidc.__main__ import main
+
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as log:
+            root = Path(tmp)
+            cli = ["--home", str(root / "state"), "experiment"]
+            self.assertEqual(main([*cli, "import", "lab", str(EXAMPLE/"train.csv"), str(EXAMPLE/"holdout.csv")]), 0)
+            self.assertEqual(main([*cli, "run", "lab", "trial", "train.csv", "--holdout", "holdout.csv"]), 0)
+            self.assertIn("Nearest centroid 4/4", log.getvalue())
+            self.assertEqual(main([*cli, "list", "lab"]), 0)
+            self.assertIn('"name": "trial"', log.getvalue())
+            args = [*cli, "export", "lab", "trial", str(root/"result.zip")]
+            self.assertEqual(main(args), 0)
+            self.assertTrue(zipfile.is_zipfile(root/"result.zip"))
+            with self.assertRaises(FileExistsError):
+                main(args)

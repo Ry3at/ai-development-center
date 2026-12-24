@@ -26,7 +26,7 @@ def main():
         if request["split"] is not None:
             require(profile["split"] == request["split"], "The split changed. Validate the dataset again")
             scorer = gpu.Scorer() if request["device"] == "gpu" else None
-            report["model"], report["scores"] = evaluation.evaluate(train, test, scorer)
+            report["model"], report["scores"] = evaluation.evaluate(train, test, scorer, request["variance_floor"])
         stats = resource.getrusage(resource.RUSAGE_SELF)
         report["usage"] = dict(seconds=round(time.monotonic()-started, 5), cpu_seconds=round(
             stats.ru_utime+stats.ru_stime, 5), peak_mib=round(stats.ru_maxrss/1024, 2))

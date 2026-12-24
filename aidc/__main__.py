@@ -16,7 +16,7 @@ from .demo import sample
 from .engine import Supervisor
 from .spec import validate
 from .store import exclusive, Run
-from . import background, isolation, missions, portfolio, projects, queue, quota, report, service, usage
+from . import background, experiments, isolation, missions, portfolio, projects, queue, quota, report, service, usage
 from .diagnostics import check_runtime
 from .workspace import revision
 
@@ -93,6 +93,7 @@ def arguments(argv):
                        help="also allow this model for new drafts with --manage or --workspace (repeatable)")
     access.add_argument("--export", action="store_true", help="write a self-contained offline demo dashboard")
     panel.add_argument("--port", type=int, default=8765)
+    experiments.arguments(sub)
     missions.arguments(sub)
     portfolio.arguments(sub)
     project = sub.add_parser("project", help="manage reviewed Git checkouts and task plans")
@@ -260,6 +261,8 @@ def main(argv=None, *, worker=False):
         from .dashboard import launch_panel
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         return launch_panel(home, args)
+    if args.action == "experiment":
+        return experiments.cli(home, args)
     if args.action == "render":
         from .files import render
         return render(args.source, args.destination)
