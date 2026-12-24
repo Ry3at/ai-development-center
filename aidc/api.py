@@ -112,6 +112,14 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     def workspace_projects():
         return studio().catalog()
 
+    @app.get("/v1/workspace/templates")
+    def workflow_catalog():
+        return studio().templates()
+
+    @app.get("/v1/workspace/templates/{key}/revisions/{version}")
+    def workflow_template(key: str, version: int):
+        return studio().template(key, version)
+
     @app.get("/v1/workspace/{name}/files/{index}")
     def workspace_preview(name: str, index: int):
         return studio().preview(name, index)

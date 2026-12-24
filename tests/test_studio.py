@@ -253,3 +253,106 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         catalog = (await self.client.get("/v1/workspace")).json()
         self.assertEqual(catalog[0]["files"], ["docs/reference.md", "src/add.py", "tests/test_add.py"])
         self.assertIn("return a+b", (await self.client.get("/v1/workspace/next/files/1")).json()["text"])
+
+    def template_command(self, **changes):
+        return dict(dict(action="save_template", project="math", base=self.plan["base"], id="release",
+                         description="Review a change and update the guide", version=0,
+                         outputs=[dict(self.output, prompt="{{objective}}\nImplement public behavior.", depends_on=[]),
+                                  dict(name="guide.md", role="documents", check="text", prompt="Use the diff",
+                                       depends_on=["task1"])],
+                         policy=dict(workers=2, token_limit=7500, cost_limit_usd=1.5, models={"review": "test/reader"})),
+                    **changes)
+
+    async def test_starters_build_reviewable_offline_graphs(self):
+        await self.create()
+        path = "/v1/workspace/templates"
+        unprivileged = self.session(False)
+        for endpoint in [path, path+"/ai/revisions/1"]:
+            self.assertEqual((await unprivileged.get(endpoint)).status_code, 403)
+        catalog = (await self.client.get(path)).json()
+        self.assertEqual({t["id"] for t in catalog}, {"ai", "analysis", "software", "qa", "documentation"})
+        self.assertTrue(all(t["builtin"] and "outputs" not in t for t in catalog))
+        roles = set()
+        for item in catalog:
+            key = item["id"]
+            workflow = (await self.client.get(path+"/"+key+"/revisions/1")).json()
+            reference = dict(id=key, version=1)
+            await self.post(dict(self.plan, name=key, outputs=workflow["outputs"], policy=workflow["policy"],
+                                 workflow=reference))
+            draft = (await self.client.get("/v1/management/"+key)).json()
+            self.assertEqual(draft["workflow"], reference)
+            self.assertEqual(draft["state"], "DRAFT")
+            self.assertIsNone(draft["job"])
+            self.assertTrue(draft["isolated"])
+            tasks = draft["spec"]["tasks"]
+            self.assertEqual([t["role"] for t in tasks[-2:]], ["gate", "review"])
+            for out, task in zip(workflow["outputs"], tasks[:-2], strict=True):
+                roles.add(task["role"])
+                self.assertEqual(task["depends_on"], out["depends_on"])
+                self.assertIn(self.plan["goal"], task["prompt"])
+                self.assertNotIn("{{objective}}", task["prompt"])
+            if key == "software":
+                self.assertEqual(tasks[-2]["depends_on"], ["task3", "task4"])
+        self.assertEqual(roles, {"architect", "software", "qa", "ai", "data", "documents", "operations"})
+        self.assertFalse((self.root / "planner-input").exists())
+
+    async def test_template_revision_persistence_reuse_and_stale_writes(self):
+        await self.create()
+        ref = await self.post(self.template_command())
+        self.assertEqual(ref, {"id":"release", "version":1})
+        self.assertEqual((await self.client.get("/v1/missions")).json(), [])
+        await self.post(self.template_command(), 409)
+        other = self.session()
+        path = "/v1/workspace/templates/release/revisions/"
+        first = (await other.get(path+"1")).json()
+        self.assertEqual(first["outputs"], self.template_command()["outputs"])
+        for excluded in ("project", "base", "goal", "title", "job", "approval"):
+            self.assertNotIn(excluded, first)
+        self.assertNotIn("PRIVATE", json.dumps(first))
+        await self.post(dict(self.project, project="different", files=[]))
+        base = (await self.client.get("/v1/workspace")).json()[0]["base"]
+        await self.post(dict(self.plan, project="different", base=base, goal="Use decimals", workflow=ref,
+                             outputs=first["outputs"], policy=first["policy"]))
+        plan = (await self.client.get("/v1/management/sum")).json()
+        self.assertEqual(plan["project"], "different")
+        self.assertEqual(plan["inputs"], [])
+        self.assertEqual(plan["policy"], first["policy"])
+        self.assertIn("Use decimals", plan["spec"]["tasks"][0]["prompt"])
+        version = await self.post(self.template_command(version=1, outputs=[self.output]))
+        self.assertEqual(version["version"], 2)
+        await self.post(self.template_command(version=1), 409)
+        self.assertEqual((await other.get(path+"1")).json(), first)
+        self.assertEqual(len((await other.get(path+"2")).json()["outputs"]), 1)
+        self.assertEqual((await other.get(path+"3")).status_code, 409)
+        self.assertEqual((await self.session().get("/v1/management/sum")).json(), plan)
+
+    async def test_invalid_workflows_are_rejected_before_planning(self):
+        await self.create()
+        for change in (dict(id="software"), dict(id="../flow"), dict(version=False), dict(goal="private"),
+                       dict(description="bad\nline"), dict(base="stale"), dict(policy={"workers":3}),
+                       dict(policy={"models":{"review":"test/unlisted"}}), dict(policy={"recover_abandoned":True}),
+                       dict(action="save_template", mode="live")):
+            await self.post(self.template_command(**change), 409)
+        for edit in (dict(depends_on=["task2"]), dict(depends_on=[{}]), dict(depends_on="task1"),
+                     dict(check="shell"), dict(role="review"), dict(prompt="{{objective}}"*2),
+                     dict(commands=[["true"]]), dict(name="../outside")):
+            await self.post(self.template_command(outputs=[dict(self.output, **edit)]), 409)
+        await self.post(dict(self.plan, mode="live", workflow={"id":"unknown","version":1}), 409)
+        await self.post(dict(self.plan, mode="live", outputs=[dict(self.output, depends_on=["task1"])]), 409)
+        self.assertFalse((self.root / "planner-input").exists())
+        self.assertEqual(len((await self.client.get("/v1/workspace/templates")).json()), 5)
+
+    async def test_template_suites_and_routes_rechecked_in_destination(self):
+        self.project["files"].append(upload("test_add.py", b"pass"))
+        await self.create()
+        command = self.template_command(outputs=[dict(self.output, check="unittest", suite="test_add.py")])
+        reference = await self.post(command)
+        submission = dict(self.plan, workflow=reference, outputs=command["outputs"], policy=command["policy"])
+        await self.post(dict(self.project, project="without", files=[]))
+        base = (await self.client.get("/v1/workspace")).json()[0]["base"]
+        await self.post(dict(submission, project="without", base=base), 409)
+        restricted = create_app(self.home, "test", 8888, workspace=True)
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:8888", headers={"Authorization":"Bearer test"},
+                                     transport=httpx.ASGITransport(app=restricted)) as client:
+            self.assertEqual((await client.post("/v1/workspace", json=submission)).status_code, 409)
+        await self.post(submission)

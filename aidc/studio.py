@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 
-from . import files, functional, missions, planner, routing, workspace
+from . import files, functional, missions, planner, routing, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -106,6 +106,7 @@ class Studio(Management):
         self.folder.mkdir(mode=0o700, exist_ok=True)
         names = []
         with missions.database(home, write=True) as db:
+            workflows.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
@@ -128,6 +129,14 @@ class Studio(Management):
                          missions=[k for k, v in members.items() if v["workspace"] == name])
                     for name, base, saved in db.execute("SELECT * FROM workspaces ORDER BY rowid DESC")]
 
+    def templates(self):
+        with missions.database(self.home) as db:
+            return workflows.catalog(db)
+
+    def template(self, key, version):
+        with missions.database(self.home) as db:
+            return workflows.read(db, key, version)
+
     def project(self, db, name):
         require(isinstance(name, str), "Choose a workspace project")
         row = db.execute("SELECT * FROM workspaces WHERE name=?", (name,)).fetchone()
@@ -143,6 +152,9 @@ class Studio(Management):
         with missions.database(self.home) as db:
             row = db.execute("SELECT files FROM workspaces WHERE name=?", (project,)).fetchone()
             result.update(project=project, inputs=json.loads(row["files"]))
+            origin = db.execute("SELECT detail FROM memory WHERE name=? AND n=1 AND action='WORKFLOW'", (name,)).fetchone()
+            if origin:
+                result["workflow"] = json.loads(origin[0])
         return result
 
     def preview(self, name, index):
@@ -178,10 +190,22 @@ class Studio(Management):
         with exclusive(self.home), missions.database(self.home, write=True) as db:
             if body.get("action") in ("import", "continue"):
                 return self.new_project(db, body)
-            require(body.get("action") == "plan" and set(body) == {"action", "project", "base", "name",
-                    "title", "goal", "mode", "outputs", "policy"}, "Invalid workspace command")
-            name = body["name"]
-            missions.new_name(db, name)
+            shared = {"action", "project", "base", "outputs", "policy"}
+            saving = body.get("action") == "save_template"
+            reference = None
+            if saving:
+                require(set(body) == shared | {"id", "description", "version"}, "Invalid workflow fields")
+            else:
+                fields = shared | {"title", "goal", "mode", "name"}
+                require(body.get("action") == "plan" and set(body) in (fields, fields | {"workflow"}),
+                        "Invalid workspace command")
+                name = body["name"]
+                missions.new_name(db, name)
+                if "workflow" in body:
+                    reference = body["workflow"]
+                    require(isinstance(reference, dict) and set(reference) == {"id", "version"},
+                            "Invalid workflow reference")
+                    workflows.read(db, reference["id"], reference["version"])
             source, row = self.project(db, body["project"])
             require(row["base"] == body["base"], "Stale project revision")
             cfg = load_config(self.home)
@@ -189,6 +213,11 @@ class Studio(Management):
             require(cfg["model"] == self.models[0] and not settings.get("recover_abandoned")
                     and all(m in self.models for m in settings.get("models", {}).values()),
                     "Use the configured model list and manual recovery")
+            if saving:
+                sample = dict(body, mode="offline", goal="Review the objective", title="Workflow")
+                brief, items = self.brief(sample, json.loads(row["files"]))
+                planner.assemble(brief, items)
+                return workflows.save(db, body)
             policy = dict(source=str(source), base=row["base"], mode="run", attempts=cfg["attempts"],
                           model=cfg["model"], opencode=cfg["opencode"], isolate_checks=True, require_service=False,
                           workspace=row["name"], policy=settings)
@@ -200,6 +229,8 @@ class Studio(Management):
             missions.add_review(brief, spec)
             db.execute("INSERT INTO missions VALUES(?,?,?)", (name, json.dumps(brief), json.dumps(policy)))
             missions.save_draft(db, name, 1, spec, origin)
+            if reference:
+                missions.remember(db, name, 1, "WORKFLOW", json.dumps(reference))
             snapshot = missions.snapshot(db, missions.latest(db, name))
             db.commit()
             self.options[name] = self.models
@@ -211,11 +242,14 @@ class Studio(Management):
         outputs = body["outputs"]
         require(body["mode"] in ("offline", "live") and isinstance(outputs, list) and 1 <= len(outputs) <= 12,
                 "Choose a planning mode and 1 to 12 outputs")
+        require(isinstance(body["goal"], str) and 0 < len(body["goal"]) <= 16000, "Invalid objective")
         targets, roles, items, checks = {}, {}, [], []
         existing = {n.casefold(): n for n in imports}
         suites = set()
         for i, out in enumerate(outputs, 1):
             fields = {"name", "role", "check", "prompt"}
+            if isinstance(out, dict) and "depends_on" in out:
+                fields.add("depends_on")
             require(isinstance(out, dict) and (set(out) == fields and out["check"] in CHECKS or
                     set(out) == fields | {"suite"} and out["check"] == "unittest"),
                     "Choose a built-in check for each output")
@@ -232,7 +266,18 @@ class Studio(Management):
             roles[path] = out["role"]
             require(isinstance(out["prompt"], str) and (body["mode"] == "offline" or out["prompt"] == ""),
                     "Live planning takes the objective and assignments only")
-            items.append(dict(id=f"task{i}", files=[path], depends_on=[], prompt=out["prompt"] or body["goal"]))
+            deps = out.get("depends_on", [])
+            previous = {item["id"] for item in items}
+            require(isinstance(deps, list) and len(deps) < i
+                    and all(isinstance(d, str) and d in previous for d in deps)
+                    and len(set(deps)) == len(deps) and (body["mode"] == "offline" or not deps),
+                    "Select distinct earlier outputs as offline prerequisites")
+            instructions = out["prompt"]
+            if instructions:
+                require(len(instructions) <= 16000 and instructions.count("{{objective}}") <= 1,
+                        "Use up to 16000 characters and one objective placeholder per instruction")
+                instructions = instructions.replace("{{objective}}", body["goal"])
+            items.append(dict(id=f"task{i}", files=[path], depends_on=deps, prompt=instructions or body["goal"]))
         validate_tree([*imports, *targets])
         require(suites.isdisjoint(targets), "A trusted test suite cannot be an editable output")
         brief = dict(title=body["title"], goal=body["goal"], targets=targets, roles=roles, checks=checks)
