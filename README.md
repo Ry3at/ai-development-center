@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev2
+# AI Development Center · 0.4.0.dev3
 
 A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
 
@@ -33,6 +33,30 @@ Run `./local dashboard --workspace` and open the private URL printed in your ter
 6. Choose **Continue from accepted result** and enter a new project ID. The new Git snapshot includes the original inputs and the accepted patch. It links back to the parent mission and starts without any approved work.
 
 The workspace session grants access to all dashboard-created projects in this state directory. Keep its URL private. See [workspace limits and permissions](TEAMS.md#dashboard-projects) for document conversion, execution boundaries and custom tests.
+
+### Run a local classification experiment
+
+1. Create a workspace project with [train.csv](examples/evaluation/train.csv) and [holdout.csv](examples/evaluation/holdout.csv). Choose **Experiments**, select `train.csv` for training, leave the class column at `label` and select `holdout.csv` as the holdout. This example needs both files.
+2. Select **Validate data**. Check the features, class counts and split ID. Enter a lowercase experiment ID such as `trial-1` and select **Train and evaluate**. Training runs locally on one CPU. GPU scoring is optional.
+3. Inspect accuracy, macro F1 and each model's confusion matrix. The majority baseline gets two of four examples right. Both candidates get all four right on this tiny example. Use a larger representative sample to assess performance.
+4. Change the Gaussian variance floor and use a new ID. **Compare accuracy on this split** shows differences in percentage points against a run using the same data partition. Save independent test data for a final check after tuning.
+5. **Download model and evidence** exports the fitted parameters, metrics, model card and checksums. Treat these as sensitive. They include class names, feature names and statistics learned from your data. The ZIP omits the input CSVs.
+
+The CLI can also create a project and run the same protocol. Use a new project ID for import. For an existing workspace, skip import and use its project ID and snapshot-relative paths.
+
+```bash
+./local experiment import lab examples/evaluation/train.csv examples/evaluation/holdout.csv
+./local experiment run lab trial-1 train.csv --holdout holdout.csv
+./local experiment run lab trial-2 train.csv --holdout holdout.csv --variance-floor 0.1
+./local experiment list lab
+./local experiment export lab trial-2 trial-2.zip
+```
+
+Use UTF-8 CSVs with one header row, 1–32 numeric features and a class column (`--target`, default `label`). Each file allows 2 MiB and 10,000 data rows. Use 2–16 classes and at least two training examples per class. Both files need the same ordered headers and classes, with no identical feature vectors across files.
+
+For a single CSV, omit `--holdout`. AIDC groups identical vectors and uses a deterministic stratified split. Supply at least three distinct vectors per class. The default `--seed 42 --percent 20` targets 20% of distinct vectors per class. Other percentages are 30 and 40. Check the resulting row counts when examples repeat.
+
+For optional GPU scoring add `--gpu`. This requires one NVIDIA GPU with a working OpenCL double-precision runtime. Each prediction must match the CPU result. AIDC stops on missing support or disagreement. See [resource limits](ARCHITECTURE.md#local-classification-experiments). The evaluator runs built-in algorithms without invoking OpenCode, executing project scripts or making provider requests.
 
 ### Reuse a team workflow
 

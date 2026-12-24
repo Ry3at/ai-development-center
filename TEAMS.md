@@ -78,6 +78,8 @@ Open a project in `./local dashboard --workspace`. The library suggests a team u
 
 **Test coverage.** The default teams can write code and tests. They do not automatically execute newly generated test files, train models or establish empirical results. Choose a trusted suite for functional verification. Review generated tests before using them as trusted inputs in a later project.
 
+**Measured AI results.** For numeric classification, open [Experiments](README.md#run-a-local-classification-experiment) on the workspace snapshot. This runs the built-in majority, nearest centroid and Gaussian naive Bayes models. The resulting card describes only those runs. A team-written training script still needs separate execution and verification before you can claim results for it. To evaluate CSVs produced by a team, first continue from its accepted result into a new workspace.
+
 ### Verify behavior in the workspace
 
 Use a trusted input named `test_*.py`, for example `tests/test_math.py`. The suffix after `test_` may contain letters, numbers and underscores. Choose **Python tests** on the output under test. Leave the suite unassigned. The plan pins the check to that output and disallows making its suite editable, even by another task. The [example walkthrough](README.md#try-a-functional-test) uses three arithmetic cases.

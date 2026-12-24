@@ -335,3 +335,25 @@ These checks used temporary projects and local OpenCode stand-ins. The software 
 .venv/bin/python -m unittest discover -s tests -p 'test_[n-z]*.py' -v
 (cd dashboard && npm run build && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.4.0.dev3 · December 24, 2026
+
+All **183 Python tests** passed in two discovery groups of 90 and 93. The Angular build and all **five Chromium suites** passed. The experiment suite ran in both CPU-only and GPU-enabled configurations. The browser tests use disposable state, local fixtures and a sandboxed Chromium installation. Experiment download verification uses the system `unzip` command.
+
+| Check | Observation |
+|---|---|
+| Data and fitting | Tests covered grouped stratification, repeatability, class coverage, invalid or nonfinite values, constant features, multiclass inputs and overlap. Changing holdout examples changed scores while leaving fitted parameters identical. |
+| Supervisor | Tests rejected invalid options, stale snapshots, changed split hashes, duplicate IDs, concurrent supervisor access, missing GPU capacity and mismatched CPU and accelerator predictions. Ordinary sessions could not access the workspace experiment routes. |
+| History and evidence | A second session read the original measurements. ZIP contents and SHA-256 checksums matched. A modified database report blocked export. The CLI refused to overwrite an existing ZIP. |
+| Browser | Chromium exercised validation failure and recovery, changing the Gaussian variance floor, retaining it after revalidation, matching two runs and excluding a third split, persisted history, ZIP download and a 390-pixel viewport. JavaScript independently scored the public holdout from the downloaded JSON parameters and reproduced both candidate confusion matrices. |
+| Hardware | On the GeForce GTX 960M, the CLI produced identical CPU and OpenCL profiles and scores. The worker checked every GPU prediction against the CPU. Training used one CPU in both modes. |
+
+The public fixture used four training rows and four held-out rows. The majority baseline scored 2/4 with macro F1 of 0.3333. Nearest centroid and Gaussian naive Bayes each scored 4/4 with macro F1 of 1.0000. These known answers verify the evaluation path. The sample is too small to estimate real-world performance or GPU speedup. This phase made no external model calls.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_[a-m]*.py' -q
+.venv/bin/python -m unittest discover -s tests -p 'test_[n-z]*.py' -q
+(cd dashboard && npm run build && npm run test:experiments && npm run test:workspace && npm run test:management && npm test && npm run test:connected)
+# Optional on supported NVIDIA OpenCL hardware
+(cd dashboard && AIDC_TEST_GPU=1 npm run test:experiments)
+```

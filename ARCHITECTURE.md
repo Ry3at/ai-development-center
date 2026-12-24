@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev2
+## Software architecture · laptop edition 0.4.0.dev3
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -331,6 +331,18 @@ History reads the authorized mission in a SQLite read transaction. It compares t
 Management writes use the same supervisor lock and decision logic as CLI operations. Unique mission names prevent successful duplicate creation. State and revision checks prevent repeated approval or a second dispatch. Approval queues a job without starting it. The existing background launcher rechecks its binding and policy before execution. Acceptance requires the passed job ID and the digest from the result view. AIDC verifies the saved patch again. A truncated or modified patch cannot be accepted in the interface. These controls belong to the session bearer token. Browser confirmation dialogs remind the operator about data sharing and cost.
 
 The Angular client opens a bearer-authenticated fetch stream for the selected waiting or active job. Each frame triggers an incremental detail refresh by sequence number. The server releases SQLite transactions before streaming and closes after replaying terminal events. Two-second polling refreshes resources and summaries and recovers after a disconnect. It drops stale detail responses when selection changes. The event view uses recorded supervisor transitions. Raw agent streams, prompts, checks and environment variables stay out of the event projection. Authorized mission inspection separately includes prompts and command arguments. Patch contents can still reveal source code. Offline export inlines the compiled application, styles and escaped demo-only data with network access disabled. The browser receives a read-only snapshot of at most 30 demos.
+
+## Local classification experiments
+
+The CLI and the workspace dashboard share `aidc.experiments`. Workspace sessions can validate and run experiments through `POST /v1/workspace`. Three GET routes under `/v1/experiments/{project}` expose history, an individual run and its evidence bundle. The experiment path creates no mission, planner invocation, scheduled work or external model usage.
+
+**Inputs and identity.** The supervisor takes its exclusive lock, verifies the clean workspace revision and reads only selected CSV blobs at that Git base. Validation produces a profile and a SHA-256 digest covering the protocol version, ordered columns, target, training rows and held-out rows. The synchronous run repeats validation and checks that digest before fitting. History comparisons require identical split digests. Both source digests and the normalized split digest are available in the report.
+
+**Execution.** A single-use Python process runs in an empty temporary directory with an explicit environment, isolated interpreter mode and the installed evaluator code. Only selected CSV text and evaluation settings cross stdin. Project code and arbitrary model imports are outside this protocol. The process uses one CPU, a 20-second soft CPU limit and a 35-second wall timeout. Admission requires at least 768 MiB available RAM and 1 GiB free disk. CPU mode limits virtual address space to 512 MiB.
+
+**GPU scoring.** Admission checks one NVIDIA device via `nvidia-smi`, at least 512 MiB free device memory and utilization below 90%. The trusted OpenCL kernel scores standardized holdout vectors using double precision. Buffer dimensions follow the row, column and class limits. The worker checks every candidate prediction against the CPU before returning metrics. Driver address reservations preclude the CPU-mode address cap. GPU mode reports peak process RSS and a device snapshot at admission. It provides no hard RAM or VRAM quota.
+
+**Evidence.** A successful run inserts one report under a unique project and experiment ID in `workspace_experiments` in the missions database. It includes training statistics, candidate parameters, per-class results, hardware and measured worker usage. Read and export paths check the report digest and its binding to the requested project and ID. ZIP checksums support local integrity checks. They provide no signature or protection against someone who can replace the data and recompute its hashes. The exported card limits its claims to these fixed algorithms and this split.
 
 ## Planned service extensions
 

@@ -148,3 +148,11 @@ The [workflow library](TEAMS.md#reusable-workflows) adds team configurations for
 Custom configurations have numbered revisions. They preserve role assignments, instructions, checks, output paths, dependencies and resource settings. Project files, mission objectives and approvals remain separate. AIDC checks paths, test inputs and allowed models again when creating the destination mission. A saved revision cannot change an existing plan.
 
 A disposable software project exercised design, implementation, independent QA and documentation, combined verification and review through accepted delivery. A separate local check ran the delivered fixture test. The next open area is reproducible AI evaluation against held-out data, including baseline comparisons and verified measurements for model cards.
+
+## Local experimentation and model evaluation · 0.4.0.dev3
+
+The [experiment workspace](README.md#run-a-local-classification-experiment) now validates numeric CSVs from a project snapshot, fits two classifiers and measures them against a majority baseline. Operators can supply a separate holdout or use reproducible stratified splits. Runs record their settings, split, source digests, hardware, runtime, memory use and per-class measurements. The dashboard compares compatible runs and exports model parameters, a generated model card and supporting evidence.
+
+The public example ran through the CLI and Chromium with CPU and NVIDIA OpenCL scoring. The CPU and GPU predictions agreed. An independent JavaScript replay of the downloaded parameters matched the saved confusion matrices. The [verification record](VERIFICATION.md) describes the small sample and its limits.
+
+The evaluator supports fixed numeric classification models. Further work includes independent evaluation of reviewed team-generated training programs, richer office document workflows and long-duration recovery testing.
