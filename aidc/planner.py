@@ -124,7 +124,13 @@ def imported(brief, path):
 
 
 async def generate(home, cfg, brief, context=""):
-    message = prompt(brief) + context
+    reply, folder = await ask(home, cfg, prompt(brief) + context, specialist="roles" in brief)
+    return assemble(brief, reply), folder
+
+
+async def ask(home, cfg, message, *, specialist=True):
+    """Run one metered, JSON-only planning turn from an empty directory."""
+    require(len(message.encode()) < 128000 and "\0" not in message, "Planning request too large or invalid")
     if resources(home)["disk"] < 1:
         raise Problem("Free at least 1 GiB on the state volume")
     model = cfg["model"]
@@ -133,7 +139,7 @@ async def generate(home, cfg, brief, context=""):
     isolated = cfg.get("isolate_workers", False)
     if isolated:
         isolation.probe_worker(home)
-    profile = "aidc-planner" if "roles" in brief else "plan"
+    profile = "aidc-planner" if specialist else "plan"
     cmd = [live_executable(cfg, home), "run", "--standalone", "--format", "json",
            "--model", model, "--agent", profile, message]
     folder = home / "plans" / uuid.uuid4().hex
@@ -152,12 +158,12 @@ async def generate(home, cfg, brief, context=""):
     try:
         with tempfile.TemporaryDirectory(prefix="aidc-plan-") as tmp:
             work = Path(tmp)
-            if "roles" in brief:
+            if specialist:
                 agents.install(work, ["planner"])
                 work = work / "workspace"
                 work.mkdir()
             if isolated:
-                profiles = Path(tmp) / ".opencode/agents" if "roles" in brief else None
+                profiles = Path(tmp) / ".opencode/agents" if specialist else None
                 cmd = isolation.worker_command(work, cmd, profiles=profiles)
             result = await execute(cmd, work, cfg["task_seconds"], idle=cfg["idle_seconds"],
                                    live=not isolated, agent=True, capture=capture)
@@ -172,7 +178,7 @@ async def generate(home, cfg, brief, context=""):
         if result.reason == "RATE_LIMIT" and result.retry_at:
             quota.remember(home, model, result.retry_at)
         raise Problem("Planner failed — " + result.reason)
-    return assemble(brief, capture.decode()), folder
+    return capture.decode(), folder
 
 
 async def propose(home, cfg, brief_path, output=None):

@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 
-from . import experiments, files, functional, missions, planner, routing, workflows, workspace
+from . import development, experiments, files, functional, missions, planner, routing, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -108,6 +108,7 @@ class Studio(Management):
         with missions.database(home, write=True) as db:
             workflows.initialize(db)
             experiments.initialize(db)
+            development.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
@@ -129,6 +130,10 @@ class Studio(Management):
             return [dict(name=name, base=base, files=json.loads(saved), origin=parents.get(name),
                          missions=[k for k, v in members.items() if v["workspace"] == name])
                     for name, base, saved in db.execute("SELECT * FROM workspaces ORDER BY rowid DESC")]
+
+    def conversation(self, name):
+        with missions.database(self.home) as db:
+            return development.history(db, name)
 
     def templates(self):
         with missions.database(self.home) as db:
@@ -191,6 +196,8 @@ class Studio(Management):
         if body.get("action") in ("validate_experiment", "run_experiment"):
             return experiments.command(self, body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
+            if body.get("action") == "develop":
+                return development.develop(self, db, body)
             if body.get("action") in ("import", "continue"):
                 return self.new_project(db, body)
             shared = {"action", "project", "base", "outputs", "policy"}
@@ -221,24 +228,35 @@ class Studio(Management):
                 brief, items = self.brief(sample, json.loads(row["files"]))
                 planner.assemble(brief, items)
                 return workflows.save(db, body)
-            policy = dict(source=str(source), base=row["base"], mode="run", attempts=cfg["attempts"],
-                          model=cfg["model"], opencode=cfg["opencode"], isolate_checks=True, require_service=False,
-                          workspace=row["name"], policy=settings)
+            policy = self.policy(cfg, row, settings, source)
             brief, items = self.brief(body, json.loads(row["files"]))
             if body["mode"] == "live":
                 spec, origin = missions.generated(self.home, cfg, policy, brief)
             else:
                 spec, origin = planner.assemble(brief, items), "workspace"
             missions.add_review(brief, spec)
-            db.execute("INSERT INTO missions VALUES(?,?,?)", (name, json.dumps(brief), json.dumps(policy)))
-            missions.save_draft(db, name, 1, spec, origin)
+            self.insert_draft(db, name, brief, policy, spec, origin)
             if reference:
                 missions.remember(db, name, 1, "WORKFLOW", json.dumps(reference))
-            snapshot = missions.snapshot(db, missions.latest(db, name))
-            db.commit()
-            self.options[name] = self.models
-            self.members = {**self.members, name: snapshot}
+            self.publish_draft(db, name)
             return dict(name=name)
+
+    @staticmethod
+    def policy(cfg, row, settings, source):
+        return dict(source=str(source), base=row["base"], mode="run", attempts=cfg["attempts"],
+                    model=cfg["model"], opencode=cfg["opencode"], isolate_checks=True, require_service=False,
+                    workspace=row["name"], policy=settings)
+
+    @staticmethod
+    def insert_draft(db, name, brief, policy, spec, origin):
+        db.execute("INSERT INTO missions VALUES(?,?,?)", (name, json.dumps(brief), json.dumps(policy)))
+        missions.save_draft(db, name, 1, spec, origin)
+
+    def publish_draft(self, db, name):
+        snapshot = missions.snapshot(db, missions.latest(db, name))
+        db.commit()
+        self.options[name] = self.models
+        self.members = {**self.members, name: snapshot}
 
     @staticmethod
     def brief(body, imports):

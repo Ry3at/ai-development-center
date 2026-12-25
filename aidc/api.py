@@ -134,6 +134,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
         return Response(data, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="{name}-evaluation.zip"'})
 
+    @app.get("/v1/workspace/{name}/conversation")
+    def conversation(name: str):
+        return studio().conversation(name)
+
     @app.get("/v1/workspace/{name}/files/{index}")
     def workspace_preview(name: str, index: int):
         return studio().preview(name, index)

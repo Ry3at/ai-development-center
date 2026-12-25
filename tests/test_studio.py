@@ -465,3 +465,55 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/v1/experiments/math")).json()["history"], [])
         (self.root / "state-workspaces/math/data/train.csv").write_text("dirty")
         await self.post(run, 409)
+
+    def development_request(self):
+        return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
+                    model="test/local", request="Build a command line calculator")
+
+    async def test_development_conversation_and_draft(self):
+        await self.create()
+        body = self.development_request()
+        path = "/v1/workspace/math/conversation"
+        self.assertEqual((await self.session(False).get(path)).status_code, 403)
+        fixture = self.root / "proposal.json"
+        fixture.write_text(json.dumps(dict(question="What operation should it support?")))
+        first = await self.post(body)
+        self.assertIsNone(first["mission"])
+        self.assertEqual((await self.client.get("/v1/missions")).json(), [])
+        await self.post(body, 409)
+        tasks = [dict(file="add.py", role="software", prompt="Add integers", after=[]),
+                 dict(file="usage.md", role="documents", prompt="Document the command", after=["add.py"])]
+        fixture.write_text(json.dumps(dict(title="Addition", summary="Try two integers", tasks=tasks)))
+        second = await self.post(dict(body, turn=1, request="Addition"))
+        prompt = (self.root / "planner-input").read_text()
+        self.assertIn("What operation", prompt)
+        self.assertIn("notes.md", prompt)
+        self.assertNotIn("PRIVATE", prompt)
+        client = self.session()
+        self.assertEqual((await client.get(path)).json()["turns"], [first, second])
+        result = (await client.get("/v1/management/" + second["mission"])).json()
+        self.assertEqual(result["state"], "DRAFT")
+        self.assertIsNone(result["job"])
+        spec = result["spec"]
+        self.assertEqual([t["role"] for t in spec["tasks"]], ["software", "documents", "gate", "review"])
+        self.assertEqual(spec["tasks"][1]["depends_on"], ["task1"])
+        self.assertEqual([argv[-2] for argv in spec["checks"]], ["python", "text"])
+        await self.post(dict(body, turn=2, request="Different task", context=False))
+        self.assertNotIn("What operation", (self.root / "planner-input").read_text())
+
+    async def test_development_rejects_untrusted_plans(self):
+        self.project["files"].append(upload("test_add.py"))
+        await self.create()
+        body = self.development_request()
+        for change in (dict(turn=True), dict(project="other"), dict(request=" "), dict(context=1),
+                       dict(model="test/reader"), dict(base="stale"), dict(outputs=[])):
+            await self.post(dict(body, **change), 409)
+        self.assertFalse((self.root / "planner-input").exists())
+        item = dict(file="main.py", role="software", prompt="Build the calculator", after=[])
+        for change in (dict(file="test_add.py"), dict(file="../app.py"), dict(file="opencode.json"),
+                       dict(role="review"), dict(after=["main.py"]), dict(command=["true"]), dict(role=[])):
+            data = dict(title="Math", summary="Simple calculator", tasks=[dict(item, **change)])
+            (self.root / "proposal.json").write_text(json.dumps(data))
+            await self.post(body, 409)
+        self.assertEqual((await self.client.get("/v1/missions")).json(), [])
+        self.assertEqual((await self.client.get("/v1/workspace/math/conversation")).json()["turns"], [])
