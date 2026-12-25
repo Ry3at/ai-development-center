@@ -513,6 +513,8 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         second = await self.post(dict(body, turn=1, request="Addition"))
         prompt = (self.root / "planner-input").read_text()
         self.assertIn("What operation", prompt)
+        for target in ("relative data files", "FastAPI", "src/main.ts", "app-root", "test_*.py"):
+            self.assertIn(target, prompt)
         self.assertIn("notes.md", prompt)
         self.assertNotIn("PRIVATE", prompt)
         client = self.session()
