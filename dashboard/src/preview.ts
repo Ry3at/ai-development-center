@@ -1,27 +1,69 @@
-import {Component, computed, input, signal} from '@angular/core';
+import {Component, computed, input, signal, OnInit} from '@angular/core';
 
-interface Result {output:string; code:number; reason:string; seconds:number}
+interface DataState {
+  version:number; files:{name:string;size:number}[]; pytest:boolean; api:boolean;
+}
+interface Result {output:string; code:number; reason:string; seconds:number; data?:DataState}
+type Mode='script'|'tests'|'pytest'|'data'|'api';
 
 @Component({selector:'application-preview',templateUrl:'./preview.html'})
-export class ApplicationPreview {
+export class ApplicationPreview implements OnInit {
   mission=input.required<{name:string;revision:number;job:string|null;tasks:{files:string[]}[]}>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
   files=computed(()=>this.mission().tasks.flatMap(t=>t.files).filter(f=>f.endsWith('.py')));
   selected='';
   args='';
+  method='GET';
+  path='/';
+  body='';
+  data=signal<DataState|null>(null);
   result=signal<Result|null>(null);
-  busy=signal(false);
+  busy=signal('');
   error=signal('');
-  entry(){return this.selected||this.files().find(f=>/(^|\/)main\.py$/.test(f))||this.files()[0];}
+  ngOnInit(){if(this.files().length)void this.refresh();}
+  entry(){
+    return this.selected||this.files().find(f=>/(^|\/)(main|cli|__main__)\.py$/.test(f))
+      ||this.files().find(f=>!f.endsWith('__init__.py'))||this.files()[0];
+  }
   suite(){return /(^|\/)test_[a-zA-Z0-9_]+\.py$/.test(this.entry());}
+  endpoint(){return 'workspace/'+this.mission().name+'/runtime/'+this.mission().job;}
   clear(){this.error.set('');this.result.set(null);}
-  async run(tests:boolean){
+  async work(status:string,action:()=>Promise<void>){
+    if(this.busy())return;
+    this.error.set('');this.busy.set(status);
+    try{await action();}catch(e){this.error.set(String(e));}finally{this.busy.set('');}
+  }
+  async refresh(){
+    await this.work('Checking local runtime…',async()=>{
+      this.data.set(await this.request()(this.endpoint()) as DataState);
+    });
+  }
+  async download(){
+    await this.work('Preparing data archive…',async()=>{
+      const blob=await this.request()(this.endpoint()+'/download') as Blob;
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(blob);
+      link.download=this.mission().name+'-data.zip';link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    });
+  }
+  run(mode:Mode){
     const m=this.mission(),entry=this.entry();
-    if(this.busy()||!confirm('Run '+entry+' in a temporary read-only Python sandbox? The program can read all project files. Review its code first.'))return;
-    this.clear();this.busy.set(true);
-    try{
-      this.result.set(await this.request()('workspace',{action:'preview_python',mission:m.name,revision:m.revision,
-        job:m.job,entry,tests,args:tests||!this.args?[]:this.args.split('\n')}) as Result);
-    }catch(e){this.error.set(String(e));}finally{this.busy.set(false);}
+    const scope=mode==='data'?'This program can read and replace saved data for this delivery.':
+      'Saved runtime data is excluded.';
+    if(this.busy()||!confirm('Run '+entry+' in an isolated Python sandbox? The program can read the entire project. '+scope+' Review its code first.'))return;
+    this.clear();
+    void this.work('Verifying delivery and running Python…',async()=>{
+      const ref={mission:m.name,revision:m.revision,job:m.job,entry};
+      const args=this.args?this.args.split('\n'):[];
+      const options=mode==='api'?{method:this.method,path:this.path,body:this.body.trim()?JSON.parse(this.body):null}:
+        mode==='pytest'?[]:args;
+      const payload=mode==='script'||mode==='tests'
+        ?{...ref,action:'preview_python',args:mode==='tests'?[]:args,tests:mode==='tests'}
+        :{...ref,action:'run_app',mode,options,version:this.data()?.version};
+      const result=await this.request()('workspace',payload) as Result;
+      if(result.data)this.data.set(result.data);
+      this.result.set(result);
+    });
   }
 }

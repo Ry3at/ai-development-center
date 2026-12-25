@@ -1,21 +1,62 @@
 @if(files().length){
   <div class="editor app-preview">
-    <h3>Try the accepted application</h3>
-    <p>Python standard library · read-only project · no network or interactive input · 10 seconds maximum</p>
-    <fieldset [disabled]="busy()">
+    <div class="between">
+      <h3>Try the accepted application</h3>
+      <button [disabled]="!!busy()" (click)="refresh()">Refresh runtime</button>
+    </div>
+    <p>Read-only source · no network or interactive input · up to 12 seconds per command</p>
+    <fieldset [disabled]="!!busy()">
       <div class="manager-grid">
-        <label>Python output<select (change)="selected=$any($event.target).value;clear()">
+        <label>Python output<select (change)="selected=$any($event.target).value;args='';clear()">
           @for(file of files();track file){<option [value]="file" [selected]="entry()===file">{{file}}</option>}
         </select></label>
-        <label>Arguments · one per line<textarea rows="2" placeholder="Optional" [value]="args"
+        <label>Arguments · one per line<textarea rows="3" placeholder="Optional" [value]="args"
           (input)="args=$any($event.target).value;clear()"></textarea></label>
       </div>
       <div class="actions">
-        <button class="primary" (click)="run(false)">Run Python</button>
-        @if(suite()){<button (click)="run(true)">Run tests without arguments</button>}
+        <button (click)="run('script')">Run Python</button>
+        @if(suite()){
+          <button (click)="run('tests')">Run tests without arguments</button>
+          <button class="primary" [disabled]="!data()?.pytest" (click)="run('pytest')">Run pytest</button>
+        } @else {
+          <button class="primary" [disabled]="!data()" (click)="run('data')">Run with saved data</button>
+        }
       </div>
+      @if(suite()){
+        <p>Choose pytest for fixtures and function tests. Both test runners use a fresh sandbox.</p>
+      } @else {
+        <p>For SQLite and CSV files, use <b>Run with saved data</b> for each command. Use relative file names. Successful commands save changes for this delivery only.</p>
+      }
+      @if(data();as d){
+        @if(!d.api||!d.pytest){<p>Optional Python tools are missing. See requirements-runtime.txt in the setup guide.</p>}
+        @if(d.files.length){
+          <div class="runtime-files">
+            <div class="between">
+              <strong>Saved data · version {{d.version}}</strong>
+              <button (click)="download()">Download data ZIP</button>
+            </div>
+            @for(file of d.files;track file.name){
+              <div class="between"><code>{{file.name}}</code><small>{{file.size.toLocaleString()}} bytes</small></div>
+            }
+          </div>
+        }
+        @if(!suite()&&d.api){
+          <details class="runtime-http">
+            <summary>Test a FastAPI endpoint</summary>
+            <p>Use a module exposing <code>app</code>. One in-process request runs with no saved data or server port.</p>
+            <div class="manager-grid">
+              <label>HTTP method<select [value]="method" (change)="method=$any($event.target).value;clear()">
+                @for(v of ['GET','POST','PUT','PATCH','DELETE'];track v){<option>{{v}}</option>}
+              </select></label>
+              <label>Request path<input [value]="path" maxlength="1024" (input)="path=$any($event.target).value;clear()"></label>
+            </div>
+            <label>JSON body (optional)<textarea [value]="body" maxlength="8192" rows="2" (input)="body=$any($event.target).value;clear()"></textarea></label>
+            <button (click)="run('api')">Send local request</button>
+          </details>
+        }
+      }
     </fieldset>
-    @if(busy()){<p role="status">Replaying the verified changes and running Python…</p>}
+    @if(busy()){<p role="status">{{busy()}}</p>}
     @if(error()){<p role="alert" class="alert">{{error()}}</p>}
     @if(result();as r){
       <p role="status">{{r.reason||'Completed'}} · Exit {{r.code}} · {{r.seconds}} s · last 4,000 characters</p>

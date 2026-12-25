@@ -59,7 +59,8 @@ try{
   assert.equal(await page.locator('.row').count(),0);
   const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',tasks:[
     {role:'software',file:'add.py',prompt:'Build a CLI taking two integer arguments',after:[]},
-    {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']}
+    {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']},
+    {role:'software',file:'api.py',prompt:'Build a FastAPI endpoint',after:[]}
   ]};
   writeFileSync(raw,JSON.stringify(design));
   await request.fill('Addition with signed integers');
@@ -98,10 +99,37 @@ try{
   await button('Run Python').click();
   await page.locator('pre.console').waitFor();
   assert.equal((await page.locator('pre.console').textContent()).trim(),'3');
+  await field('Arguments · one per line').fill('-5\n8\n--save');
+  for(const [version,total] of [[1,'3'],[2,'6']]){
+    confirm();
+    await button('Run with saved data').click();
+    await page.getByText('Saved data · version '+version).waitFor();
+    assert.equal((await page.locator('pre.console').textContent()).trim(),total);
+  }
+  const pending=page.waitForEvent('download');
+  await button('Download data ZIP').click();
+  const data=await pending;
+  const bytes=execFileSync('unzip',['-p',await data.path(),'saved.db']);
+  assert.equal(bytes.subarray(0,15).toString(),'SQLite format 3');
+  if(existsSync('../.venv/aidc-runtime/fastapi')){
+    await page.getByRole('combobox',{name:'Python output'}).selectOption('api.py');
+    await page.getByText('Test a FastAPI endpoint').click();
+    await page.getByRole('combobox',{name:'HTTP method'}).selectOption('POST');
+    await field('Request path').fill('/sum');
+    await field('JSON body (optional)').fill('[12,14]');
+    confirm();
+    await button('Send local request').click();
+    await page.locator('pre.console').filter({hasText:'"total":26'}).waitFor();
+  }
   await page.getByRole('combobox',{name:'Python output'}).selectOption('test_add.py');
   confirm();
   await button('Run tests without arguments').click();
   await page.locator('pre.console').filter({hasText:'1, failures or errors 0'}).waitFor();
+  if(existsSync('../.venv/aidc-runtime/pytest')){
+    confirm();
+    await button('Run pytest').click();
+    await page.locator('pre.console').filter({hasText:'1 passed'}).waitFor();
+  }
   await mobile();
   await button('Request another change').click();
   await workspace.getByText(/Previous delivery · /).waitFor();

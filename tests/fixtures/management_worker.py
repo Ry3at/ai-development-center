@@ -21,9 +21,27 @@ elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
 elif (root / "cli-team").exists():
-    if agent == "aidc-software":
-        Path("add.py").write_text("import sys\ndef add(a,b): return a+b\n"
-                                  "if __name__ == '__main__': print(add(int(sys.argv[1]), int(sys.argv[2])))\n")
+    if agent == "aidc-software" and "api.py" in prompt:
+        Path("api.py").write_text("""from fastapi import FastAPI
+app=FastAPI()
+@app.post('/sum')
+def total(numbers:list[int]):
+    return {'total':sum(numbers)}
+""")
+    elif agent == "aidc-software":
+        Path("add.py").write_text("""import sys, sqlite3
+def add(a,b): return a+b
+if __name__ == '__main__':
+    total = add(int(sys.argv[1]), int(sys.argv[2]))
+    if '--save' in sys.argv:
+        conn = sqlite3.connect('saved.db')
+        conn.execute('CREATE TABLE IF NOT EXISTS sums(n INTEGER)')
+        conn.execute('INSERT INTO sums VALUES (?)', (total,))
+        conn.commit()
+        total = conn.execute('SELECT sum(n) FROM sums').fetchone()[0]
+        conn.close()
+    print(total)
+""")
     else:
         assert agent == "aidc-qa" and Path("add.py").exists()
         Path("test_add.py").write_text("import unittest, add\nclass Test(unittest.TestCase):\n"
