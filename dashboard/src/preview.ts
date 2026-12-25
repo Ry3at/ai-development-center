@@ -11,6 +11,7 @@ export class ApplicationPreview implements OnInit {
   mission=input.required<{name:string;revision:number;job:string|null;tasks:{files:string[]}[]}>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
   files=computed(()=>this.mission().tasks.flatMap(t=>t.files).filter(f=>f.endsWith('.py')));
+  angular=computed(()=>this.mission().tasks.some(t=>t.files.some(f=>f.startsWith('src/')&&f.endsWith('.ts'))));
   selected='';
   args='';
   method='GET';
@@ -38,13 +39,25 @@ export class ApplicationPreview implements OnInit {
       this.data.set(await this.request()(this.endpoint()) as DataState);
     });
   }
+  save(blob:Blob,suffix:string){
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(blob);
+    link.download=this.mission().name+suffix;link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  }
+  build(){
+    if(!confirm('Compile src/main.ts with the local Angular toolchain in isolation? Review the source before opening the downloaded app.'))return;
+    const m=this.mission();
+    this.clear();
+    void this.work('Building the Angular application…',async()=>{
+      const blob=await this.request()('workspace',{action:'build_angular',mission:m.name,revision:m.revision,job:m.job}) as Blob;
+      this.save(blob,'-angular.zip');
+    });
+  }
   async download(){
     await this.work('Preparing data archive…',async()=>{
       const blob=await this.request()(this.endpoint()+'/download') as Blob;
-      const link=document.createElement('a');
-      link.href=URL.createObjectURL(blob);
-      link.download=this.mission().name+'-data.zip';link.click();
-      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      this.save(blob,'-data.zip');
     });
   }
   run(mode:Mode){

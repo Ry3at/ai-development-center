@@ -159,7 +159,11 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
 
     @app.post("/v1/workspace")
     async def workspace_command(request: Request):
-        return await run_in_threadpool(studio().command, await command_body(request))
+        result = await run_in_threadpool(studio().command, await command_body(request))
+        if isinstance(result, bytes):
+            return Response(result, media_type="application/zip",
+                            headers={"Content-Disposition": 'attachment; filename="angular-app.zip"'})
+        return result
 
     @app.post("/v1/management")
     async def manage_mission(request: Request):

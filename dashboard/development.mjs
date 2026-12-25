@@ -6,6 +6,7 @@ import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {once} from 'node:events';
 
 const listener=createServer().listen(0,'127.0.0.1');
@@ -60,7 +61,8 @@ try{
   const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',tasks:[
     {role:'software',file:'add.py',prompt:'Build a CLI taking two integer arguments',after:[]},
     {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']},
-    {role:'software',file:'api.py',prompt:'Build a FastAPI endpoint',after:[]}
+    {role:'software',file:'api.py',prompt:'Build a FastAPI endpoint',after:[]},
+    {role:'software',file:'src/main.ts',prompt:'Build an Angular total counter',after:[]}
   ]};
   writeFileSync(raw,JSON.stringify(design));
   await request.fill('Addition with signed integers');
@@ -96,6 +98,19 @@ try{
   confirm();
   await button('Accept result').click();
   await status('ACCEPTED');
+  const download=page.waitForEvent('download',{timeout:45000});
+  confirm();
+  await button('Build Angular ZIP').click();
+  const archive=await download;
+  const site=join(home,'site');
+  execFileSync('unzip',['-q',await archive.path(),'-d',site]);
+  const view=await browser.newPage({offline:true});
+  view.setDefaultTimeout(6000);
+  view.on('pageerror',e=>errors.push(e.message));
+  await view.goto(pathToFileURL(join(site,'index.html')).href);
+  await view.getByRole('button',{name:'Total 3'}).click();
+  await view.getByRole('button',{name:'Total 4'}).waitFor();
+  await view.close();
   await field('Arguments · one per line').fill('-5\n8');
   confirm();
   await button('Run Python').click();

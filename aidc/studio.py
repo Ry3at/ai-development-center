@@ -201,7 +201,7 @@ class Studio(Management):
         if body.get("action") in ("validate_experiment", "run_experiment"):
             return experiments.command(self, body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
-            if body.get("action") in ("preview_python", "run_app"):
+            if body.get("action") in ("preview_python", "run_app", "build_angular"):
                 return preview.run(self, db, body)
             if body.get("action") == "develop":
                 return development.develop(self, db, body)

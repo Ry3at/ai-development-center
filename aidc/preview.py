@@ -1,10 +1,10 @@
-"""One short, explicitly requested Python invocation on an accepted workspace delivery."""
+"""Isolated application checks and builds on verified workspace deliveries."""
 import asyncio
 import json
 from pathlib import Path
 import tempfile
 
-from . import functional, isolation, process, runtime, workspace
+from . import angular, functional, isolation, process, runtime, workspace
 from .spec import require
 
 
@@ -36,24 +36,28 @@ def launch(home, root, entry, args, tests):
 
 
 def run(studio, db, body):
+    building = body["action"] == "build_angular"
     extended = body["action"] == "run_app"
-    fields = {"action", "mission", "revision", "job", "entry"}
-    fields.update({"version", "mode", "options"} if extended else {"args", "tests"})
-    require(set(body) == fields, "Specify an accepted delivery and Python entry point")
-    entry = body["entry"]
-    require(isinstance(entry, str) and entry.endswith(".py"), "Select a Python output")
-    if extended:
-        runtime.validate(body["mode"], entry, body["options"])
-    else:
-        args, tests = body["args"], body["tests"]
-        require(type(tests) is bool, "Choose script or tests")
-        runtime.validate("pytest" if tests else "data", entry, args)
+    fields = {"action", "mission", "revision", "job"}
+    if not building:
+        fields.add("entry")
+        fields.update({"version", "mode", "options"} if extended else {"args", "tests"})
+    require(set(body) == fields, "Specify an accepted delivery and valid runtime options")
+    if not building:
+        entry = body["entry"]
+        require(isinstance(entry, str) and entry.endswith(".py"), "Select a Python output")
+        if extended:
+            runtime.validate(body["mode"], entry, body["options"])
+        else:
+            args, tests = body["args"], body["tests"]
+            require(type(tests) is bool, "Choose script or tests")
+            runtime.validate("pytest" if tests else "data", entry, args)
     row = studio.current(db, body["mission"])
     require(type(body["revision"]) is int and body["revision"] == row["n"] and body["job"] == row["job"],
             "Stale mission revision or job")
     source, project = studio.project(db, studio.members[row["name"]]["workspace"])
     outputs, removed, _ = studio.accepted(db, row)
-    require(entry in outputs, "Choose a changed Python file in the accepted delivery")
+    require(building or entry in outputs, "Choose a changed Python file in the accepted delivery")
     names = (set(json.loads(project["files"])) - removed) | outputs.keys()
     require(len(names) <= 64, "Preview supports up to 64 files")
     with tempfile.TemporaryDirectory(dir=studio.home) as tmp:
@@ -70,6 +74,8 @@ def run(studio, db, body):
                     "Invalid preview path")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
+        if building:
+            return angular.build(studio.home, root)
         if extended:
             return runtime.execute(db, studio.home, root, entry, body)
         return launch(studio.home, root, entry, args, tests)

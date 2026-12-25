@@ -1,9 +1,17 @@
-@if(files().length){
+@if(files().length||angular()){
   <div class="editor app-preview">
     <div class="between">
       <h3>Try the accepted application</h3>
-      <button [disabled]="!!busy()" (click)="refresh()">Refresh runtime</button>
+      @if(files().length){<button [disabled]="!!busy()" (click)="refresh()">Refresh runtime</button>}
     </div>
+    @if(angular()){
+      <div class="actions">
+        <button [disabled]="!!busy()" (click)="build()">Build Angular ZIP</button>
+        <small>Standalone Angular 22 · src/main.ts · app-root</small>
+      </div>
+      <p>Review the source, then extract the ZIP and open index.html in your browser.</p>
+    }
+    @if(files().length){
     <p>Read-only source · no network or interactive input · up to 12 seconds per command</p>
     <fieldset [disabled]="!!busy()">
       <div class="manager-grid">
@@ -56,6 +64,7 @@
         }
       }
     </fieldset>
+    }
     @if(busy()){<p role="status">{{busy()}}</p>}
     @if(error()){<p role="alert" class="alert">{{error()}}</p>}
     @if(result();as r){

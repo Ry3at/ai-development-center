@@ -21,7 +21,15 @@ elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
 elif (root / "cli-team").exists():
-    if agent == "aidc-software" and "api.py" in prompt:
+    if agent == "aidc-software" and "src/main.ts" in prompt:
+        Path("src").mkdir(exist_ok=True)
+        Path("src/main.ts").write_text("""import {Component} from '@angular/core';
+import {bootstrapApplication} from '@angular/platform-browser';
+@Component({selector:'app-root',template:'<button (click)="n=n+1">Total {{n}}</button>'})
+class Panel {n=3}
+bootstrapApplication(Panel);
+""")
+    elif agent == "aidc-software" and "api.py" in prompt:
         Path("api.py").write_text("""from fastapi import FastAPI
 app=FastAPI()
 @app.post('/sum')
