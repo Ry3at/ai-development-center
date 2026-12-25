@@ -1,6 +1,7 @@
 """Session-scoped mission controls. Checkouts and executable checks come from trusted local policy."""
 import hashlib
 import json
+import time
 
 from . import agents, missions, planner, portfolio, queue, quota, routing, usage
 from .config import Problem, load_config
@@ -89,7 +90,15 @@ class Management:
                     with path.open("rb") as stream:
                         data = stream.read(PATCH_LIMIT + 1)
                     digest = hashlib.sha256(data).hexdigest()
-                    require(len(data) <= PATCH_LIMIT and digest == missions.outcome(db, row).get("patch_sha256"),
+                    # The job DB can report PASSED just before the supervisor records the
+                    # digest in missions.db. Never return an unchecked patch during this gap.
+                    evidence = missions.outcome(db, row)
+                    for _ in range(5):
+                        if evidence:
+                            break
+                        time.sleep(.025)
+                        evidence = missions.outcome(db, row)
+                    require(len(data) <= PATCH_LIMIT and digest == evidence.get("patch_sha256"),
                             "Patch incomplete or changed. Inspect the job locally")
                     result.update(patch=data.decode("utf-8"), digest=digest)
             return result

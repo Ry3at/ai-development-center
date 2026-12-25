@@ -175,6 +175,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         else:
             self.fail(str(detail))
         self.assertEqual(len(detail["attempts"]),5)
+        self.assertTrue(all("last_activity" in a for a in detail["attempts"]))
         self.assertEqual(detail["passed"],3)
         self.assertEqual((await self.client.get("/v1/jobs/"+b)).json()["state"],"QUEUED")
         patch = (await self.client.get(route+"/patch")).json()

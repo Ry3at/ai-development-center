@@ -63,7 +63,7 @@ def details(run, after=0):
     meta = run.meta()
     tasks = run.rows()
     attempts = [dict(row) for row in run.db.execute(
-        "SELECT task,n,start,end,reason,event_count FROM attempts ORDER BY start")]
+        "SELECT task,n,start,end,reason,event_count,last_activity FROM attempts ORDER BY start")]
     metering = run.metering()
     assignments = run.assignments()
     stages = {t["id"]: t for t in meta["spec"]["tasks"]}

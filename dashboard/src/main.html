@@ -166,6 +166,19 @@
             <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
           </div>
           @if(streaming()){<p class="stream"><i></i> Streaming job events</p>}
+          @for(w of working();track w.id){
+            <div class="worker-progress" [class.quiet]="w.waiting&&!w.verifying">
+              <strong>{{w.files||w.id}} · {{w.role}}</strong>
+              <p>Attempt {{w.n}} of {{d.budget}} ·
+                @if(w.verifying){Running checks}
+                @else if(w.quiet===null){Waiting for the first activity update}
+                @else {
+                  {{w.events}} events · {{w.quiet}} s since last activity
+                  @if(d.idle_seconds){ · {{d.idle_seconds}} s configured idle limit}
+                }
+              </p>
+            </div>
+          }
           @if(managedJob();as m){
             <button class="start" (click)="showManaged(m.name)">Manage {{m.name}}</button>
             @if(d.state==='INTERRUPTED'){

@@ -19,10 +19,11 @@ interface Resources {
   configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
 }
 interface TestResult {total:number;problems:number;skipped:number;passed:boolean}
-interface Attempt { tests?:TestResult[]; model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface Attempt { last_activity?:number|null; tests?:TestResult[]; model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
+  idle_seconds?:number;
   integration?:TestResult[];
   base:string; model:string; usage:Usage; attempts:Attempt[]; events:Entry[];
   registration:string|null; hold?:string; policy?:Policy; budget:number; tasks:Task[]; patch?:Patch;
@@ -74,6 +75,17 @@ class Panel implements OnDestroy {
   patch = signal<Patch|null>(null);
   filters = ['All','Active','Queued','Passed','Failed','Interrupted','Cancelled'];
   active = (j:Job)=>['PENDING','RUNNING','VERIFYING'].includes(j.state);
+  working = computed(()=>{
+    const d=this.detail();
+    if(!d||!this.active(d)||d.mode==='demo')return [];
+    return d.attempts.filter(a=>!a.end).map(a=>{
+      const task=d.tasks.find(t=>t.id===a.task);
+      const quiet=a.last_activity?Math.max(0,Math.floor(this.data().generated-a.last_activity)):null;
+      return {id:a.task,role:a.role,files:task?.files.join(', '),n:a.n,events:a.event_count,quiet,
+        verifying:task?.state==='VERIFYING'||a.role==='gate',
+        waiting:!!d.idle_seconds&&quiet!==null&&quiet>=d.idle_seconds*.75};
+    });
+  });
   counts = computed(()=>{
     const jobs=this.data().jobs;
     return [

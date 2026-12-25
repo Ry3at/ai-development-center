@@ -85,6 +85,8 @@ try{
   await page.locator('.summary [data-state=QUEUED]').waitFor();
   confirm();
   await button('Start live job').click();
+  await page.locator('.worker-progress').filter({hasText:'add.py'}).filter({hasText:'configured idle limit'}).waitFor();
+  writeFileSync(join(home,'monitor-ready'),'');
   await page.locator('.summary [data-state=PASSED]').waitFor({timeout:30000});
   await button(/^Manage app-/).click();
   await button('Review result').click();

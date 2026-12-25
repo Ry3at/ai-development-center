@@ -29,6 +29,11 @@ def total(numbers:list[int]):
     return {'total':sum(numbers)}
 """)
     elif agent == "aidc-software":
+        import time
+        for _ in range(150):
+            if (root/"monitor-ready").exists():
+                break
+            time.sleep(.1)
         Path("add.py").write_text("""import sys, sqlite3
 def add(a,b): return a+b
 if __name__ == '__main__':

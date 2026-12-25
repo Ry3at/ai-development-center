@@ -251,6 +251,8 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
             raise HTTPException(400, "Invalid event cursor")
         with record(home, key) as run:
             data = details(run, after)
+            if data["state"] == "RUNNING" and data["mode"] != "demo":
+                data["idle_seconds"] = load_config(home)["idle_seconds"]
             if data["state"] == "QUEUED":
                 data["hold"] = portfolio.hold(home, key)
             return data

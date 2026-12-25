@@ -315,3 +315,5 @@ progress{display:block;width:100%;accent-color:var(--green);margin:8px 0 18px}
 .app-preview .runtime-files .between+.between{padding:8px 0;border-top:1px solid var(--edge)}
 .app-preview .runtime-http{margin:14px 0 4px}
 .app-preview summary{cursor:pointer;font-weight:600;color:var(--green)}
+.worker-progress{margin:12px 0;padding:10px 12px;border-left:3px solid var(--green);background:var(--soft);border-radius:4px;overflow-wrap:anywhere}
+.worker-progress.quiet{border-color:#b4641a;background:#fff3dd}
