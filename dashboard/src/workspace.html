@@ -31,9 +31,16 @@
               <strong>You</strong><p>{{t.request}}</p>
               <strong>Project manager</strong><p>{{t.reply}}</p>
               @if(t.mission;as id){
+                @for(task of changes(id);track task.id){
+                  <div class="proposed">
+                    <code>{{task.files.join(', ')}}</code>
+                    <span>{{task.id}} · {{task.role}} · {{task.depends.length?'after '+task.depends.join(', '):'first stage'}}</span>
+                  </div>
+                }
                 <div class="actions">
                   <button type="button" class="primary" [disabled]="!!busy()" (click)="created.emit(id)">{{status(id)==='DRAFT'?'Open draft':'Open mission'}} · {{id}}</button>
                   <span class="role">{{status(id)||'DRAFT'}}</span>
+                  @if(status(id)==='DRAFT'){<small>Choose Review plan to inspect instructions and checks.</small>}
                 </div>
               }
             </div>
@@ -55,7 +62,11 @@
             <button type="submit" class="primary" [disabled]="!message.trim()">{{selected()?'Send to manager':'Start with OpenCode'}}</button>
           </div>
         </fieldset>
-        <p>Only accepted changes carry into a follow-up project. Each proposal is a separate draft.</p>
+        @if(selected()){
+          <p>Each proposal starts from this snapshot. To build on accepted work, open its mission and select <b>Request another change</b>.</p>
+        } @else {
+          <p>Already have code? Use <b>Create a local project</b> to select existing files first.</p>
+        }
       </form>
     </div>
   </ng-template>

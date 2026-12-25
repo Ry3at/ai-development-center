@@ -13,7 +13,7 @@
       <button [disabled]="!roles()['build']" [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">Plan editor</button>
       <button [attr.aria-expanded]="showMissions()" (click)="showWorkspace.set(false);showMissions.set(!showMissions())">Missions ({{missions().length}})</button>
       <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
-      @if(!scope()?.workspace){
+      @if(!showWorkspace()){
       <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
       <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
       }

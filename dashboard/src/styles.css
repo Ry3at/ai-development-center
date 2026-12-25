@@ -309,3 +309,5 @@ progress{display:block;width:100%;accent-color:var(--green);margin:8px 0 18px}
 .app-preview{background:#f4f9fa;padding:14px 18px;margin:16px 0;border-radius:10px;overflow-wrap:anywhere}
 .app-preview fieldset{border:0;min-width:0;margin:0;padding:0}
 .app-preview .console{color:#d7f6eb;background:#112637;border-radius:8px;white-space:pre-wrap;padding:16px;max-height:300px;overflow:auto}
+.assistant .proposed{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:5px 0;border-top:1px solid var(--edge)}
+.assistant .proposed code{font-weight:600;overflow-wrap:anywhere;white-space:normal}

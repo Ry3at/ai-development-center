@@ -1,3 +1,4 @@
+import {Task} from './graph';
 import {NgTemplateOutlet} from '@angular/common';
 import {ExperimentCenter} from './experiments';
 import {Component, input, output, signal, OnChanges, viewChild} from '@angular/core';
@@ -30,7 +31,7 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
-  missions=input.required<{name:string;state:string}[]>();
+  missions=input.required<{name:string;state:string;tasks:Task[]}[]>();
   open=output<string>();
   created=output<string>();
   drafted=output<string>();
@@ -130,6 +131,7 @@ export class ProjectWorkspace implements OnChanges {
       if(reply.mission)this.drafted.emit(reply.mission);
     });
   }
+  changes(name:string){return this.missions().find(m=>m.name===name)?.tasks.filter(t=>t.files.length)||[];}
   status(name:string){return this.missions().find(m=>m.name===name)?.state.replaceAll('_',' ');}
   async run(message:string,work:()=>Promise<void>){
     if(this.busy())return;

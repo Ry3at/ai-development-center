@@ -67,6 +67,7 @@ try{
   await button('Send to manager').click();
   const draft=button(/^Open draft/);
   await draft.waitFor();
+  await workspace.locator('.proposed').filter({hasText:'qa · after task1'}).waitFor();
   assert(readFileSync(join(home,'planner-input'),'utf8').includes('Which operation?'));
   assert.equal(await page.locator('.row').count(),0);
   await mobile();
