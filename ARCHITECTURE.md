@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev3
+## Software architecture · laptop edition 0.4.0.dev4
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -331,6 +331,16 @@ History reads the authorized mission in a SQLite read transaction. It compares t
 Management writes use the same supervisor lock and decision logic as CLI operations. Unique mission names prevent successful duplicate creation. State and revision checks prevent repeated approval or a second dispatch. Approval queues a job without starting it. The existing background launcher rechecks its binding and policy before execution. Acceptance requires the passed job ID and the digest from the result view. AIDC verifies the saved patch again. A truncated or modified patch cannot be accepted in the interface. These controls belong to the session bearer token. Browser confirmation dialogs remind the operator about data sharing and cost.
 
 The Angular client opens a bearer-authenticated fetch stream for the selected waiting or active job. Each frame triggers an incremental detail refresh by sequence number. The server releases SQLite transactions before streaming and closes after replaying terminal events. Two-second polling refreshes resources and summaries and recovers after a disconnect. It drops stale detail responses when selection changes. The event view uses recorded supervisor transitions. Raw agent streams, prompts, checks and environment variables stay out of the event projection. Authorized mission inspection separately includes prompts and command arguments. Patch contents can still reveal source code. Offline export inlines the compiled application, styles and escaped demo-only data with network access disabled. The browser receives a read-only snapshot of at most 30 demos.
+
+## Guided development
+
+The workspace exposes a project manager through the existing read-only OpenCode planner profile. It uses the same metering, provider admission and process watchdogs as manual planning. The browser confirms the request, file inventory and optional history before sending. The server verifies the selected model, Git revision and latest turn number under the supervisor lock. The planner runs in an empty directory and receives no project file bodies from AIDC.
+
+One response is either a question or a proposal for up to twelve edits. The supervisor translates file dependencies into task IDs, restricts roles to editing profiles, protects existing Python test suites and selects checks by file suffix. It reuses workspace path validation, mission storage, the combined verification gate and independent review. The manager cannot supply commands or approve execution. A successful response and any new draft share a SQLite transaction. The workspace shows the latest twenty turns, with up to three available for planning context. Failed planning leaves the conversation unchanged.
+
+Source edits and follow-up requests use independent Git copies. A local edit commits a single existing file with a complete preview. A follow-up replays the accepted patch after checking its digest. Both remove the clone remote, preserve ancestry and begin without inherited approvals.
+
+The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
 
 ## Local classification experiments
 

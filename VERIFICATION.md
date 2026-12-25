@@ -357,3 +357,32 @@ The public fixture used four training rows and four held-out rows. The majority 
 # Optional on supported NVIDIA OpenCL hardware
 (cd dashboard && AIDC_TEST_GPU=1 npm run test:experiments)
 ```
+
+## Development build 0.4.0.dev4 · December 25, 2026
+
+The runtime doctor passed with host loopback and DNS access. **187 Python tests** passed in groups of 90 and 97. The Angular build and all **six Chromium suites** passed. The new browser suite used an offline OpenCode stand-in in a private temporary project. Real model calls were verified separately through the same workspace backend.
+
+### Live public arithmetic development
+
+Both runs used the configured `openrouter/nvidia/nemotron-3.5-super-vl:free` route through OpenCode in disposable state. No private repository or user dataset was supplied. Job IDs identify the verification runs in that temporary state.
+
+| Stage | Observed result |
+|---|---|
+| New project · `20261225-122533-ac08c697` | Starting from an empty snapshot, the planner proposed add.py and a software worker. The implementation, isolated checks and independent review passed. After patch inspection and acceptance, the preview passed four valid and four invalid CLI cases. |
+| Follow-up · `20261225-123342-2ad7393d` | A verified copy retained the first delivery. The initial follow-up planner attempt hit the disposable profile’s 75-second idle timeout with no draft. A retry with a 170-second idle limit proposed a software task and dependent QA task. Both workers, combined checks and independent review passed on their first attempts. |
+| Execution evidence | After review and acceptance, all eleven generated unittest cases passed in the isolated preview. Fourteen separate invocations checked addition, subtraction, signed numbers, zero, invalid flags, nonnumeric inputs and argument counts. The two exported files in [examples/development](examples/development/) also passed local unittest discovery. |
+
+The initial job checks compiled Python. The separate post-acceptance runs above exercised behavior. The example verifies this small standard-library application. Web servers and dependency installation were outside the test.
+
+### Regression coverage
+
+- The workspace rejects stale turns, unknown roles, unsafe paths, model-supplied commands, protected test edits and incompatible model settings. Clarification creates no mission. A second session restored the conversation and draft.
+- The Python preview rejected unaccepted, tampered and mismatched deliveries. Isolated checks verified literal arguments, read-only files, a private network namespace, no inherited test marker, no Git metadata, and failure on an empty test suite or unavailable sandbox.
+- Chromium exercised cancelled planning, automatic project creation, clarification, proposed dependencies, restored history, approval, execution, patch acceptance, Python output, test counts, follow-up context, a separate local source edit and a 390-pixel viewport. Existing workspace, experiments, management, offline and connected suites passed.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_[a-m]*.py' -q
+.venv/bin/python -m unittest discover -s tests -p 'test_[n-z]*.py' -q
+(cd dashboard && npm run build && npm run test:development && npm run test:workspace && npm run test:experiments && npm run test:management && npm test && npm run test:connected)
+python3 -m unittest discover -s examples/development -v
+```

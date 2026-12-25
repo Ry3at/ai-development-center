@@ -1,6 +1,30 @@
-# AI Development Center · 0.4.0.dev3
+# AI Development Center · 0.4.0.dev4
 
-A local supervisor for OpenCode on a Linux laptop. Give it a small dependency graph of coding tasks and executable checks. It runs eligible tasks in parallel when resources allow, retries incomplete work within a fixed budget and leaves a reviewable Git patch.
+Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
+
+## Build your first application
+
+From this configured checkout, run `./local dashboard --workspace` and open the full private URL printed in your terminal. Keep the terminal open. See [dashboard setup](#open-the-dashboard) on a fresh machine.
+
+1. If an existing project is selected, choose **＋ New project**. Enter a **Development request**. You can leave the project ID blank when starting from scratch.
+
+   > Build a Python command-line calculator using the standard library. Accept two signed integers, print their sum and return an error on invalid input. Include a separate test file with unittest cases.
+
+2. Select **Start with OpenCode** and check the disclosure before sending. The project manager may ask a question. Answer in the same box, keeping the relevant conversation included. A draft shows the proposed files, agents and prerequisites. No workers start during planning.
+3. Choose **Open draft** and **Review plan**. Inspect the instructions, files, checks and model routes. Use **Revise plan** for task instructions and dependencies. To change the files, return to **Workspace** and request another proposal. Each proposal gets its own draft.
+4. Only authorize a project whose entire contents may be shared with the selected providers. Acknowledge the review, choose **Approve and queue**, then **Start live job**. Watch the timeline and usage. Planning and execution can incur separate charges.
+5. After the job passes, choose **Manage** for that mission, then **Review result**. Inspect the patch, including any generated tests. A syntax check alone cannot establish that the program works. Choose **Accept result** only after review.
+6. Under **Try the accepted application**, select the changed Python entry point. Enter `-5` and `8` on separate lines, then choose **Run Python**. Expect `3`. Select a generated `test_*.py` output and choose **Run tests without arguments** to run its unittest suite. Preview runs are separate from the recorded job verdict.
+7. Choose **Download accepted ZIP** for changed files and the patch. Choose **Request another change** to keep developing in a new copy of the complete accepted project. Try “Preserve addition and add a subtraction option.” Enable context if you want to send the previous objective too.
+
+**Try a real result offline.** The [public calculator and QA tests](examples/development/) came from two consecutive OpenCode missions. Run these from the AIDC root.
+
+```bash
+python3 examples/development/add.py --subtract 8 5
+python3 -m unittest discover -s examples/development -v
+```
+
+**Current limits.** The guided workflow handles up to 12 editable files per draft with one worker at a time. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes, worker limits and trusted test inputs. Integrated preview supports short Python standard-library commands, with a read-only project, no network, no interactive input and a ten-second timeout. Web servers and dependency installation need a separate environment.
 
 ## Start here on Ubuntu
 
@@ -26,11 +50,13 @@ The start.sh script creates a private profile if absent, runs a local demonstrat
 Run `./local dashboard --workspace` and open the private URL printed in your terminal. See [dashboard setup](#open-the-dashboard) if you need to build the UI.
 
 1. Choose a lowercase project ID. Start empty, add individual files or choose a project folder. Tick the files you want from the folder to preserve their relative paths. **Create local project** makes a private Git snapshot. Click an input to preview it.
-2. Enter a unique mission ID, title and objective. Choose a [team workflow](#reuse-a-team-workflow) or build your own. Use **Assign** to edit an existing input or enter a new output name. Choose a specialist and a check for each output. Select **Python tests** to run a trusted suite against a Python output. Set worker and usage limits.
+2. For guided development, describe the change and choose **Send to manager**. To define the team yourself, choose **Manual setup**, then enter a unique mission ID, title and objective. Choose a [team workflow](#reuse-a-team-workflow) or build your own. Use **Assign** to edit an existing input or enter a new output name. Choose a specialist and a check for each output. Select **Python tests** to run a trusted suite against a Python output. Set worker and usage limits.
 3. Choose **Save offline draft** to plan locally. Alternatively, confirm **Generate live draft** to send the objective, output names and roles to the configured OpenCode planner. Project files stay local during planning.
 4. Choose **Revise plan** to edit instructions and dependencies. **Review plan** shows the inputs, assigned outputs, models and commands. Only approve projects whose entire contents may be shared with those models. Approval makes the job eligible for a live batch. **Start live job** runs it directly.
 5. After a successful run, use **Manage** and **Review result** to inspect the patch. Accept it to enable **Download accepted ZIP**. The ZIP contains changed files under `outputs/` and the verified `result.patch`.
 6. Choose **Continue from accepted result** and enter a new project ID. The new Git snapshot includes the original inputs and the accepted patch. It links back to the parent mission and starts without any approved work.
+
+To edit locally, open an input and choose **Edit a copy**. **Save as new project** creates a separate Git snapshot with that change. The editor supports complete text previews up to 32 KiB. No model is called and no approval transfers.
 
 The workspace session grants access to all dashboard-created projects in this state directory. Keep its URL private. See [workspace limits and permissions](TEAMS.md#dashboard-projects) for document conversion, execution boundaries and custom tests.
 
@@ -60,7 +86,7 @@ For optional GPU scoring add `--gpu`. This requires one NVIDIA GPU with a workin
 
 ### Reuse a team workflow
 
-In a project, type an objective such as “Implement a Python function to validate a shipping address.” The **Workflow library** recommends a team using keywords and file types in the browser. Choose **Preview Software development** or select another team. Expand each output to inspect its check and instructions. **Apply workflow** fills the offline form. Adjust paths, roles, prerequisites and resource limits before saving a draft.
+In **Manual setup**, type an objective such as “Implement a Python function to validate a shipping address.” The **Workflow library** recommends a team using keywords and file types in the browser. Choose **Preview Software development** or select another team. Expand each output to inspect its check and instructions. **Apply workflow** fills the offline form. Adjust paths, roles, prerequisites and resource limits before saving a draft.
 
 The software workflow starts with a design, then implementation. QA and documentation can proceed together after the implementation passes its check. Combined checks and independent review follow. A generated test file receives a syntax check. To exercise behavior, select a trusted test input for the implementation as described below.
 

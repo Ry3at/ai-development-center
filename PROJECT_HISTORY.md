@@ -156,3 +156,11 @@ The [experiment workspace](README.md#run-a-local-classification-experiment) now 
 The public example ran through the CLI and Chromium with CPU and NVIDIA OpenCL scoring. The CPU and GPU predictions agreed. An independent JavaScript replay of the downloaded parameters matched the saved confusion matrices. The [verification record](VERIFICATION.md) describes the small sample and its limits.
 
 The evaluator supports fixed numeric classification models. Further work includes independent evaluation of reviewed team-generated training programs, richer office document workflows and long-duration recovery testing.
+
+## Guided software development · 0.4.0.dev4
+
+The workspace now starts with [a natural-language request](README.md#build-your-first-application). OpenCode can ask for clarification or propose the files, specialists and dependencies. AIDC supplies verification rules and saves a draft. The user can review the proposal, approve execution, inspect the patch, run accepted Python outputs and request another change. Manual team setup and local experiments remain available.
+
+Two live public arithmetic missions exercised this path. An initial addition program became a calculator with subtraction and eleven QA tests. The [accepted example](examples/development/) is available for offline use. The workspace also supports local source edits in new Git copies without model access.
+
+The manager currently sees filenames and optional conversation context. Source-aware planning, previews for web applications and dependency-specific build environments remain open.
