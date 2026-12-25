@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 
-from . import development, experiments, files, functional, missions, planner, routing, workflows, workspace
+from . import development, experiments, files, functional, missions, planner, preview, routing, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -196,6 +196,8 @@ class Studio(Management):
         if body.get("action") in ("validate_experiment", "run_experiment"):
             return experiments.command(self, body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
+            if body.get("action") == "preview_python":
+                return preview.run(self, db, body)
             if body.get("action") == "develop":
                 return development.develop(self, db, body)
             if body.get("action") in ("import", "continue"):
@@ -309,10 +311,10 @@ class Studio(Management):
         require(row["decision"] == "ACCEPTED", "Accept this mission before using its result")
         with record(self.home, row["job"]) as run:
             missions.verify(self.home, None, run.meta(), row["job"], delivery=True)
-            outputs, _, patch = files.verified_files(run)
+            outputs, removed, patch = files.verified_files(run)
             require(hashlib.sha256(patch).hexdigest() == missions.outcome(db, row).get("patch_sha256"),
                     "Replayed patch does not match the accepted result")
-            return outputs, patch
+            return outputs, removed, patch
 
     def continue_project(self, db, body, root):
         require(set(body) == {"action", "project", "mission", "revision", "job"},
@@ -322,7 +324,7 @@ class Studio(Management):
                 "Stale mission revision or job")
         parent = self.members[row["name"]]["workspace"]
         source, project = self.project(db, parent)
-        _, patch = self.accepted(db, row)
+        _, _, patch = self.accepted(db, row)
         # Keep the actual commit ancestry without sharing objects or retaining a remote.
         workspace.git(root.parent, "clone", "--no-local", "--single-branch", "--no-tags",
                       "--quiet", source.as_uri(), str(root))
@@ -341,7 +343,7 @@ class Studio(Management):
 
     def archive(self, name):
         with missions.database(self.home) as db:
-            outputs, patch = self.accepted(db, self.current(db, name))
+            outputs, _, patch = self.accepted(db, self.current(db, name))
         data = BytesIO()
         with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path, contents in outputs.items():

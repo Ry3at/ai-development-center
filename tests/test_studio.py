@@ -135,8 +135,16 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["state"], "AWAITING_ACCEPTANCE")
         self.assertEqual((await self.client.get(path)).status_code, 409)
         follow = dict(action="continue", project="math-next", mission="sum", revision=1, job=job)
+        preview = dict(action="preview_python", mission="sum", revision=1, job=job,
+                       entry="add.py", args=[], tests=False)
+        await self.post(preview, 409)
         await self.post(follow, 409)
         await self.post(dict(decision, action="accept", digest=result["digest"], job=job), path="/v1/management")
+        for change in (dict(revision=2), dict(entry="../add.py"), dict(args="bash"), dict(tests=True),
+                       dict(job="other"), dict(command="anything"), dict(entry="other.py")):
+            await self.post(dict(preview, **change), 409)
+        result = await self.post(preview)
+        self.assertEqual(result["code"], 0, result)
         with zipfile.ZipFile(io.BytesIO((await self.client.get(path)).content)) as archive:
             self.assertEqual(set(archive.namelist()), {"outputs/add.py", "result.patch"})
             self.assertIn(b"return a+b", archive.read("outputs/add.py"))
@@ -159,6 +167,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/v1/management/further")).json()["state"], "DRAFT")
         (self.home / "jobs" / job / "result.patch").write_text("changed")
         await self.post(dict(follow, project="tampered"), 409)
+        await self.post(preview, 409)
         self.assertFalse((child.parent / "tampered").exists())
         self.assertEqual((await self.client.get(path)).status_code, 409)
 
