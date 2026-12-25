@@ -119,6 +119,16 @@ try{
   await draft.click();
   await status('DRAFT');
   await page.getByRole('heading',{name:'Subtraction',exact:true}).waitFor();
+  await button('Workspace').click();
+  await button('add.py').click();
+  await button('Edit a copy').click();
+  await field('Edit source').fill('def add(a,b): return a + b\n');
+  await mobile();
+  await button('Save as new project').click();
+  await workspace.getByText(/Local edit of/).waitFor();
+  await button('add.py').click();
+  await workspace.locator('pre.preview').filter({hasText:'return a + b'}).waitFor();
+  assert.equal(await workspace.locator('.exchange').count(),0);
   assert.deepEqual(errors,[]);
   console.log('Goal, clarification, restored plan, execution, acceptance, Python preview, tests and follow-up passed');
 } catch(error){

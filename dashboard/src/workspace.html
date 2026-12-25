@@ -3,14 +3,14 @@
     <h2>Project workspace</h2>
     <div class="actions">
       @if(projects().length){
-        <select aria-label="Workspace project" [disabled]="!!busy()" (change)="choose(projects()[$any($event.target).selectedIndex])">
+        <select aria-label="Workspace project" [disabled]="!!busy()||edit()!==null" (change)="choose(projects()[$any($event.target).selectedIndex])">
           @for(p of projects();track p.name){<option [selected]="p.name===selected()?.name">{{p.name}}</option>}
           @if(!selected()){<option disabled selected>Choose project</option>}
         </select>
         @if(selected()){
-          @if(!experiments()){<button [disabled]="!!busy()" (click)="manual.set(!manual())">{{manual()?'Project manager':'Manual setup'}}</button>}
-          <button [disabled]="!!busy()" (click)="experiments.set(!experiments())">{{experiments()?'Back to mission':'Experiments'}}</button>
-          <button [disabled]="!!busy()" (click)="choose(null)">＋ New project</button>}
+          @if(!experiments()){<button [disabled]="!!busy()||edit()!==null" (click)="manual.set(!manual())">{{manual()?'Project manager':'Manual setup'}}</button>}
+          <button [disabled]="!!busy()||edit()!==null" (click)="experiments.set(!experiments())">{{experiments()?'Back to mission':'Experiments'}}</button>
+          <button [disabled]="!!busy()||edit()!==null" (click)="choose(null)">＋ New project</button>}
       }
     </div>
   </div>
@@ -65,6 +65,9 @@
       <aside>
         <div class="between"><h3>{{p.name}}</h3><span class="role">Local Git</span></div>
         <p>Snapshot <code>{{p.base.slice(0,12)}}</code></p>
+        @if(p.edit;as copy){
+          <p>Local edit of <b>{{copy.file}}</b> from {{copy.parent}}</p>
+        }
         @if(p.origin;as origin){
           <div class="origin">
             <strong>Continued from {{origin.parent}}</strong>
@@ -76,23 +79,41 @@
         <p>Workers can read these files once you approve execution. Assign a file to edit its settings manually.</p>
         @for(file of p.files;track file){
           <div class="studio-file">
-            <button (click)="inspect(p,$index)" [disabled]="!!busy()" [attr.aria-pressed]="preview()?.name===file">{{file}}</button>
+            <button (click)="inspect(p,$index)" [disabled]="!!busy()||edit()!==null" [attr.aria-pressed]="preview()?.name===file">{{file}}</button>
             <button [attr.aria-label]="'Assign '+file" [disabled]="!!busy()||assigned(file)||outputs.length>=12"
               (click)="assign(file)">{{assigned(file)?'Assigned':'Assign'}}</button>
           </div>
         }
         @if(preview();as view){
+          @if(edit()===null){
           <div class="between"><strong>{{view.name}}</strong><button (click)="preview.set(null)">Close preview</button></div>
           <pre class="preview">{{view.text}}</pre>
           @if(view.truncated){<p>Preview limited to the first 32 KiB.</p>}
+          @else {<button [disabled]="!!busy()" (click)="edit.set(view.text)">Edit a copy</button>}
+          } @else {
+            <p>Editing {{view.name}}. Save to open a new project with this change. Existing files and approvals stay with the original.</p>
+            <div class="actions">
+              <button [disabled]="!!busy()" (click)="edit.set(null)">Cancel edit</button>
+            </div>
+          }
         }
         <h3>Missions · {{p.missions.length}}</h3>
         @for(m of p.missions;track m){
           <button class="studio-link" [disabled]="!!busy()" (click)="open.emit(m)">{{m}} <small>{{status(m)}}</small></button>
         } @empty {<p>Save a draft to start your first review.</p>}
       </aside>
-      @if(!manual()){<ng-container [ngTemplateOutlet]="assistant"/>}
-      <form [hidden]="!manual()" (submit)="$event.preventDefault();plan(p)">
+      @if(edit()!==null){
+        <div>
+          <label>Edit source<textarea class="source" [disabled]="!!busy()" spellcheck="false" rows="18" [value]="edit()"
+            (input)="edit.set($any($event.target).value)"></textarea></label>
+          <div class="actions">
+            <button class="primary" [disabled]="!!busy()||!edit()?.trim()||edit()===preview()?.text"
+              (click)="saveEdit(p,preview()!.name)">Save as new project</button>
+            <small>UTF-8 · 32 KiB maximum · local only</small>
+          </div>
+        </div>
+      } @else if(!manual()){<ng-container [ngTemplateOutlet]="assistant"/>}
+      <form [hidden]="!manual()||edit()!==null" (submit)="$event.preventDefault();plan(p)">
         <fieldset [disabled]="!!busy()">
           <h3>1 · Define the mission</h3>
           <div class="manager-grid">

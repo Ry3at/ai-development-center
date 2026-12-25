@@ -112,6 +112,7 @@ class Studio(Management):
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS workspace_edits(project TEXT PRIMARY KEY, parent TEXT, file TEXT)")
             projects = dict(db.execute("SELECT name,base FROM workspaces"))
             for name, saved in db.execute("SELECT name,policy FROM missions"):
                 policy = json.loads(saved)
@@ -127,7 +128,8 @@ class Studio(Management):
         members = self.members
         with missions.database(self.home) as db:
             parents = {r["project"]: dict(r) for r in db.execute("SELECT * FROM workspace_parents")}
-            return [dict(name=name, base=base, files=json.loads(saved), origin=parents.get(name),
+            edits = {r["project"]: dict(r) for r in db.execute("SELECT * FROM workspace_edits")}
+            return [dict(name=name, base=base, files=json.loads(saved), origin=parents.get(name), edit=edits.get(name),
                          missions=[k for k, v in members.items() if v["workspace"] == name])
                     for name, base, saved in db.execute("SELECT * FROM workspaces ORDER BY rowid DESC")]
 
@@ -186,6 +188,8 @@ class Studio(Management):
                 selected = inputs(body["files"])
                 base = files.initialize(root, selected)
                 names = list(selected)
+            elif body["action"] == "edit_file":
+                base, names = self.edit_copy(db, body, root)
             else:
                 base, names = self.continue_project(db, body, root)
             db.execute("INSERT INTO workspaces VALUES(?,?,?)", (name, base, json.dumps(names)))
@@ -200,7 +204,7 @@ class Studio(Management):
                 return preview.run(self, db, body)
             if body.get("action") == "develop":
                 return development.develop(self, db, body)
-            if body.get("action") in ("import", "continue"):
+            if body.get("action") in ("import", "continue", "edit_file"):
                 return self.new_project(db, body)
             shared = {"action", "project", "base", "outputs", "policy"}
             saving = body.get("action") == "save_template"
@@ -316,6 +320,35 @@ class Studio(Management):
                     "Replayed patch does not match the accepted result")
             return outputs, removed, patch
 
+    @staticmethod
+    def clone(source, project, root):
+        # Keep the actual commit ancestry without sharing objects or retaining a remote.
+        workspace.git(root.parent, "clone", "--no-local", "--single-branch", "--no-tags",
+                      "--quiet", source.as_uri(), str(root))
+        root.chmod(0o700)
+        workspace.git(root, "remote", "remove", "origin")
+        require(workspace.revision(root) == project["base"], "Project changed during replay")
+
+    def edit_copy(self, db, body, root):
+        require(set(body) == {"action", "project", "parent", "base", "file", "text"}, "Invalid edit fields")
+        source, project = self.project(db, body["parent"])
+        require(body["base"] == project["base"], "Stale edit. Reopen the file")
+        names = json.loads(project["files"])
+        name, text = filename(body["file"]), body["text"]
+        require(name in names and isinstance(text, str) and text.strip() and "\0" not in text
+                and len(text.encode()) <= PREVIEW, "Edit an existing nonempty UTF-8 file up to 32 KiB")
+        old = workspace.git(source, "cat-file", "blob", project["base"] + ":" + name)
+        require(len(old) <= PREVIEW and old != text.encode(), "Change a file with a complete preview")
+        self.clone(source, project, root)
+        target = root / name
+        require(target.is_file() and target.resolve() == target, "Invalid source file")
+        target.write_bytes(text.encode())
+        require(sum((root / n).stat().st_size for n in names) <= MAX_TOTAL, "Limit the project to 16 MiB")
+        workspace.git(root, "add", "--", name)
+        workspace.git(root, "commit", "-qm", "Local edit of " + name)
+        db.execute("INSERT INTO workspace_edits VALUES(?,?,?)", (body["project"], project["name"], name))
+        return workspace.revision(root), names
+
     def continue_project(self, db, body, root):
         require(set(body) == {"action", "project", "mission", "revision", "job"},
                 "Specify the accepted mission, revision and job")
@@ -325,12 +358,7 @@ class Studio(Management):
         parent = self.members[row["name"]]["workspace"]
         source, project = self.project(db, parent)
         _, _, patch = self.accepted(db, row)
-        # Keep the actual commit ancestry without sharing objects or retaining a remote.
-        workspace.git(root.parent, "clone", "--no-local", "--single-branch", "--no-tags",
-                      "--quiet", source.as_uri(), str(root))
-        root.chmod(0o700)
-        workspace.git(root, "remote", "remove", "origin")
-        require(workspace.revision(root) == project["base"], "Project changed during replay")
+        self.clone(source, project, root)
         workspace.git(root, "apply", "--index", "-", data=patch)
         require(workspace.difference(root) == patch, "Follow-up differs from the accepted result")
         names = [filename(n.decode()) for n in workspace.git(root, "ls-files", "-z").split(b"\0") if n]

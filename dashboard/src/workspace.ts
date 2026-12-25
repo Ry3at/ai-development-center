@@ -4,7 +4,7 @@ import {Component, input, output, signal, OnChanges, viewChild} from '@angular/c
 import {WorkflowLibrary, Workflow, TemplateRef} from './workflows';
 import {Policy, Scope} from './management';
 
-interface Project { origin?:{parent:string;mission:string;revision:number;job:string}; name:string; base:string; files:string[]; missions:string[] }
+interface Project { edit?:{parent:string;file:string}; origin?:{parent:string;mission:string;revision:number;job:string}; name:string; base:string; files:string[]; missions:string[] }
 interface Turn {turn:number; request:string; reply:string; mission:string|null}
 interface Thread {turns:Turn[]; parent:null|{mission:string; goal:string}}
 interface Preview { name:string; text:string; truncated:boolean }
@@ -44,6 +44,7 @@ export class ProjectWorkspace implements OnChanges {
   context=false;
   uploaded=false;
   preview=signal<Preview|null>(null);
+  edit=signal<string|null>(null);
   busy=signal('');
   error=signal('');
   projectId='';
@@ -83,7 +84,7 @@ export class ProjectWorkspace implements OnChanges {
     this.thread.set({turns:[],parent:null});this.ready.set(!project);
     this.experiments.set(false);
     this.selected.set(project);
-    this.error.set('');this.preview.set(null);
+    this.error.set('');this.preview.set(null);this.edit.set(null);
     this.projectId=this.name=this.title=this.goal=this.tokens=this.cost='';
     this.models={};this.live=false;this.workers=1;
     this.outputs=[target()];
@@ -171,6 +172,18 @@ export class ProjectWorkspace implements OnChanges {
     void this.run('Reading snapshot…',async()=>{
       const data=await this.request()('workspace/'+project.name+'/files/'+index) as Preview;
       this.preview.set({...data,name:project.files[index]});
+    });
+  }
+  saveEdit(p:Project,file:string){
+    const text=this.edit();
+    if(text===null||!text.trim()||this.busy())return;
+    if(new TextEncoder().encode(text).length>32768){this.error.set('Limit edits to 32 KiB.');return;}
+    void this.run('Saving local copy…',async()=>{
+      const project='edit-'+crypto.randomUUID().slice(0,8);
+      await this.request()('workspace',{action:'edit_file',project,parent:p.name,base:p.base,file,text});
+      const message=this.message;
+      await this.load(project);
+      this.message=message;
     });
   }
   assign(name:string){

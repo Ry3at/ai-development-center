@@ -526,3 +526,25 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
             await self.post(body, 409)
         self.assertEqual((await self.client.get("/v1/missions")).json(), [])
         self.assertEqual((await self.client.get("/v1/workspace/math/conversation")).json()["turns"], [])
+
+    async def test_edit_snapshot_preserves_project_and_approvals(self):
+        self.project["files"].extend([upload("src/lib.py", b"a=1"), upload("large", b"a"*32769)])
+        await self.create()
+        await self.post(self.plan)
+        body = dict(action="edit_file", parent="math", project="edit", base=self.plan["base"],
+                    file="src/lib.py", text="a=2\n")
+        for change in (dict(parent="missing"), dict(base="stale"), dict(file="../notes.md"),
+                       dict(file="large"), dict(file="new"), dict(text="a=1"), dict(text=""),
+                       dict(text="\0"), dict(text="a"*32769), dict(project="math")):
+            await self.post(dict(body, **change), 409)
+        await self.post(body)
+        copy, original = (await self.session().get("/v1/workspace")).json()
+        self.assertEqual(copy["edit"]["file"], "src/lib.py")
+        self.assertEqual(copy["missions"], [])
+        self.assertEqual(original["missions"], ["sum"])
+        root = self.root / "state-workspaces"
+        self.assertEqual((root / "edit/src/lib.py").read_text(), "a=2\n")
+        self.assertEqual((root / "math/src/lib.py").read_text(), "a=1")
+        self.assertEqual(workspace.git(root / "edit", "rev-parse", "HEAD^").decode().strip(), original["base"])
+        self.assertEqual(workspace.git(root / "edit", "remote"), b"")
+        self.assertFalse((self.root / "planner-input").exists())
