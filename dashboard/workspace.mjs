@@ -137,6 +137,7 @@ try{
   await field('Project ID').fill('empty');
   await button('Create local project').click();
   await workspace.getByText('Inputs · 0').waitFor();
+  await button('Manual setup').click();
   const library=workspace.locator('workflow-library');
   await field('Objective').fill('Train a classifier on public samples');
   await button('Preview AI engineering').click();
@@ -165,6 +166,7 @@ try{
   await workspace.getByText('Saved my-experiment · v2').waitFor();
   assert(!existsSync(join(home,'planner-input')));
   await field('Workspace project').selectOption('math-v2');
+  await button('Manual setup').click();
   await field('Team workflow').selectOption('my-experiment');
   await library.getByText(/docs.*revised/).waitFor();
   await field('Workflow revision').fill('1');

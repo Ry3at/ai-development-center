@@ -1,3 +1,4 @@
+import {ApplicationPreview} from './preview';
 import {ProjectWorkspace} from './workspace';
 import {OperationsPanel} from './operations';
 import {MissionManager, Policy, Scope, Change} from './management';
@@ -36,7 +37,7 @@ interface Mission {
 }
 interface Board {jobs:Job[]; version:string; generated:number; details?:Record<string, Detail>}
 
-@Component({imports:[ProjectWorkspace,OperationsPanel,TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
+@Component({imports:[ApplicationPreview,ProjectWorkspace,OperationsPanel,TaskGraph,PlanEditor,MissionManager],selector:'aidc-app', templateUrl:'./main.html'})
 class Panel implements OnDestroy {
   readonly offline = !!document.getElementById('snapshot');
   readonly token = location.hash.slice(1);
@@ -204,12 +205,15 @@ class Panel implements OnDestroy {
       if(change.action==='approve'&&change.job)this.openMissionJob(change.job);
     }catch(e){this.error.set(String(e));}
   }
-  async workspaceCreated(name:string){
+  async workspaceCreated(name:string,open=true){
     try{
       const [scope,missions]=await Promise.all([this.api<Scope>('management'),this.api<Mission[]>('missions')]);
       this.scope.set(scope);this.missions.set(missions);
-      this.showManaged(name);
+      if(open)this.showManaged(name);
     }catch(e){this.error.set(String(e));}
+  }
+  nextProject(m:Mission){
+    void this.followUp(m,'next-'+crypto.randomUUID().slice(0,8));
   }
   async followUp(m:Mission,project:string){
     if(this.busy())return;

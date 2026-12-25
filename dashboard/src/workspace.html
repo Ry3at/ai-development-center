@@ -8,11 +8,57 @@
           @if(!selected()){<option disabled selected>Choose project</option>}
         </select>
         @if(selected()){
+          @if(!experiments()){<button [disabled]="!!busy()" (click)="manual.set(!manual())">{{manual()?'Project manager':'Manual setup'}}</button>}
           <button [disabled]="!!busy()" (click)="experiments.set(!experiments())">{{experiments()?'Back to mission':'Experiments'}}</button>
           <button [disabled]="!!busy()" (click)="choose(null)">＋ New project</button>}
       }
     </div>
   </div>
+  <ng-template #assistant>
+    <div class="assistant">
+      <div class="between">
+        <h2>{{selected()?'What should we build or change?':'What would you like to build?'}}</h2>
+        <span class="role">OpenCode · Project manager</span>
+      </div>
+      <p>Describe the result and how you’ll know it works. The manager proposes files, specialists and tasks. You review the plan before anyone edits code.</p>
+      @if(thread().parent;as parent){
+        <details><summary>Previous delivery · {{parent.mission}}</summary><p>{{parent.goal}}</p></details>
+      }
+      @if(thread().turns.length){
+        <div class="conversation" aria-live="polite">
+          @for(t of thread().turns.slice().reverse();track t.turn){
+            <div class="exchange">
+              <strong>You</strong><p>{{t.request}}</p>
+              <strong>Project manager</strong><p>{{t.reply}}</p>
+              @if(t.mission;as id){
+                <div class="actions">
+                  <button type="button" class="primary" [disabled]="!!busy()" (click)="created.emit(id)">{{status(id)==='DRAFT'?'Open draft':'Open mission'}} · {{id}}</button>
+                  <span class="role">{{status(id)||'DRAFT'}}</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+      <form (submit)="$event.preventDefault();develop()">
+        <fieldset [disabled]="!!busy()||!ready()">
+          <label>Development request
+            <textarea rows="4" maxlength="4000" [value]="message" (input)="message=$any($event.target).value"
+              placeholder="Build a Python command-line app that converts Celsius to Fahrenheit. Include tests and a usage example."></textarea>
+          </label>
+          @if(thread().turns.length||thread().parent){
+            <label class="include"><input type="checkbox" [checked]="context" (change)="context=$any($event.target).checked">
+              Include up to three recent exchanges and the previous delivery objective, if available</label>
+          }
+          <div class="between">
+            <small>{{selected()?selected()!.files.length+' file names':'Creates a new empty project'}} · {{scope().models[0]}}</small>
+            <button type="submit" class="primary" [disabled]="!message.trim()">{{selected()?'Send to manager':'Start with OpenCode'}}</button>
+          </div>
+        </fieldset>
+        <p>Only accepted changes carry into a follow-up project. Each proposal is a separate draft.</p>
+      </form>
+    </div>
+  </ng-template>
   @if(selected();as p){
     @if(experiments()){<experiment-center [project]="p" [request]="request()"/>}
     <div class="studio-layout" [hidden]="experiments()">
@@ -27,7 +73,7 @@
           </div>
         }
         <h3>Inputs · {{p.files.length}}</h3>
-        <p>Workers can read these files once you approve execution. Assign an input as an output to allow edits.</p>
+        <p>Workers can read these files once you approve execution. Assign a file to edit its settings manually.</p>
         @for(file of p.files;track file){
           <div class="studio-file">
             <button (click)="inspect(p,$index)" [disabled]="!!busy()" [attr.aria-pressed]="preview()?.name===file">{{file}}</button>
@@ -45,7 +91,8 @@
           <button class="studio-link" [disabled]="!!busy()" (click)="open.emit(m)">{{m}} <small>{{status(m)}}</small></button>
         } @empty {<p>Save a draft to start your first review.</p>}
       </aside>
-      <form (submit)="$event.preventDefault();plan(p)">
+      @if(!manual()){<ng-container [ngTemplateOutlet]="assistant"/>}
+      <form [hidden]="!manual()" (submit)="$event.preventDefault();plan(p)">
         <fieldset [disabled]="!!busy()">
           <h3>1 · Define the mission</h3>
           <div class="manager-grid">
@@ -143,13 +190,15 @@
       </form>
     </div>
   } @else {
+    <div class="first-project">
+    <ng-container [ngTemplateOutlet]="assistant"/>
     <form class="studio-new" (submit)="$event.preventDefault();create(uploads.files)">
       <fieldset [disabled]="!!busy()">
         <h3>Create a local project</h3>
         <p>Start empty or select files for a private Git snapshot. Originals stay unchanged.</p>
         <label>Project ID<input required pattern="[a-z][a-z0-9_\-]{0,39}" maxlength="40" placeholder="my-project"
           [value]="projectId" (input)="projectId=$any($event.target).value"></label>
-        <label>Input files (optional)<input #uploads type="file" multiple></label>
+        <label>Input files (optional)<input #uploads type="file" multiple (change)="uploaded=!!uploads.files?.length"></label>
         <label>Project folder (optional)<input type="file" webkitdirectory multiple (change)="listFolder($any($event.target).files)"></label>
         <p>Folder selection lists files locally. Tick the files to include and keep their relative paths. Leave credentials and private material out.</p>
         @if(folder.length||omitted){
@@ -171,6 +220,7 @@
         <div class="actions"><button type="submit" class="primary">Create local project</button><small>No provider access</small></div>
       </fieldset>
     </form>
+    </div>
   }
   @if(busy()){<p role="status">{{busy()}}</p>}
   @if(error()){<p class="alert" role="alert">{{error()}}</p>}

@@ -1,0 +1,25 @@
+@if(files().length){
+  <div class="editor app-preview">
+    <h3>Try the accepted application</h3>
+    <p>Python standard library · read-only project · no network or interactive input · 10 seconds maximum</p>
+    <fieldset [disabled]="busy()">
+      <div class="manager-grid">
+        <label>Python output<select (change)="selected=$any($event.target).value;clear()">
+          @for(file of files();track file){<option [value]="file" [selected]="entry()===file">{{file}}</option>}
+        </select></label>
+        <label>Arguments · one per line<textarea rows="2" placeholder="Optional" [value]="args"
+          (input)="args=$any($event.target).value;clear()"></textarea></label>
+      </div>
+      <div class="actions">
+        <button class="primary" (click)="run(false)">Run Python</button>
+        @if(suite()){<button (click)="run(true)">Run tests without arguments</button>}
+      </div>
+    </fieldset>
+    @if(busy()){<p role="status">Replaying the verified changes and running Python…</p>}
+    @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+    @if(result();as r){
+      <p role="status">{{r.reason||'Completed'}} · Exit {{r.code}} · {{r.seconds}} s · last 4,000 characters</p>
+      <pre class="console">{{r.output||'No output'}}</pre>
+    }
+  </div>
+}

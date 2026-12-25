@@ -3,7 +3,7 @@
   <div class="meta"><span class="dot"></span>{{offline?'Offline snapshot':'Local session'}} <span class="version">{{data().version}}</span></div>
 </div></header>
 <main class="wrap">
-  <div class="heading"><div><h1>Run monitor</h1>
+  <div class="heading"><div><h1>{{showWorkspace()?'Development workspace':'Run monitor'}}</h1>
     <p>{{offline?'Demo history':'All jobs'}} · {{data().generated?stamp(data().generated)+' UTC':''}}</p></div>
     @if (!offline) {<div class="actions">
       @if(scope()?.workspace){
@@ -13,15 +13,17 @@
       <button [disabled]="!roles()['build']" [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">Plan editor</button>
       <button [attr.aria-expanded]="showMissions()" (click)="showWorkspace.set(false);showMissions.set(!showMissions())">Missions ({{missions().length}})</button>
       <button [attr.aria-expanded]="showPlans()" (click)="showPlans.set(!showPlans())">Projects ({{plans().length}})</button>
+      @if(!scope()?.workspace){
       <button (click)="command('jobs')" [disabled]="busy() || !token">＋ Queue demo</button>
       <button class="primary" (click)="command('work')" [disabled]="busy() || !waiting()">▶ Run next demo</button>
+      }
     </div>} @else {<span class="readonly">Read only · {{data().jobs.length}} demos</span>}
   </div>
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
   @if(scope();as access){
     @if(access.workspace){
       <project-workspace [hidden]="!showWorkspace()" [scope]="access" [request]="manageApi" [missions]="missions()"
-        (created)="workspaceCreated($event)" (open)="showManaged($event)"/>
+        (created)="workspaceCreated($event)" (drafted)="workspaceCreated($event,false)" (open)="showManaged($event)"/>
     }
   }
   @if(!offline && token && showOperations()){
@@ -70,6 +72,13 @@
               <div class="actions">
                 <button class="primary" [disabled]="busy()" (click)="download(m.name)">Download accepted ZIP</button>
                 <small>Changed files and verified patch · original snapshot preserved</small>
+              </div>
+              @for(delivery of [m];track delivery.job){
+                <application-preview [mission]="delivery" [request]="manageApi"/>
+              }
+              <div class="actions">
+                <button [disabled]="busy()" (click)="nextProject(m)">Request another change</button>
+                <small>Continue in a new local copy with the accepted changes.</small>
               </div>
               <details class="follow-up editor">
                 <summary>Continue from accepted result</summary>

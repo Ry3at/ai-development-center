@@ -1,0 +1,132 @@
+// Test the privileged browser session in a disposable checkout with a local OpenCode stand-in.
+import {chromium} from 'playwright-core';
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+
+const listener=createServer().listen(0,'127.0.0.1');
+await once(listener,'listening');
+const port=listener.address().port;
+listener.close();
+await once(listener,'close');
+const home=mkdtempSync(join(tmpdir(),'aidc-develop-'));
+const state=join(home,'state');
+const prefix=['-m','aidc','--home',state];
+const cli=(...args)=>execFileSync('.venv/bin/python',[...prefix,...args],{cwd:'..',encoding:'utf8'});
+let server,exited,browser,page;
+try{
+  cli('init');
+  const config=join(state,'config.json'), exe=join(home,'worker');
+  writeFileSync(exe,readFileSync('../tests/fixtures/management_worker.py'),{mode:0o700});
+  writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:exe,model:'test/local',daily_token_limit:5000,daily_cost_limit_usd:1}));
+  writeFileSync(join(home,'cli-team'),'');
+  const raw=join(home,'proposal.json');
+  writeFileSync(raw,JSON.stringify({question:'Which operation?'}));
+  server=spawn('.venv/bin/python',[...prefix,'dashboard','--workspace','--allow-model','test/reader','--port',String(port)],
+    {cwd:'..',stdio:['ignore','pipe','inherit']});
+  exited=once(server,'exit');
+  const url=await Promise.race([once(server.stdout,'data').then(([data])=>data.toString().trim().split(' ').at(-1)),
+    exited.then(()=>{throw Error('Dashboard failed to start')})]);
+  browser=await chromium.launch({executablePath:process.env.CHROME_BIN || undefined,chromiumSandbox:true});
+  page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(12000);
+  await page.goto(url);
+  const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+  const field=name=>page.getByLabel(name,{exact:true});
+  const manager=page.locator('mission-manager');
+  const status=state=>page.locator('.missions').getByText(state,{exact:true}).waitFor();
+  const confirm=()=>page.once('dialog',dialog=>dialog.accept());
+  const mobile=async()=>{
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({width:1280,height:910});
+  };
+  const workspace=page.locator('project-workspace');
+  const request=field('Development request');
+  await request.fill('Build a public integer calculator');
+  page.once('dialog',d=>d.dismiss());
+  await button('Start with OpenCode').click();
+  assert(!existsSync(join(home,'planner-input')));
+  confirm();
+  await button('Start with OpenCode').click();
+  await workspace.getByText('Which operation?',{exact:true}).waitFor();
+  assert.equal(await page.locator('.row').count(),0);
+  const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',tasks:[
+    {role:'software',file:'add.py',prompt:'Build a CLI taking two integer arguments',after:[]},
+    {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']}
+  ]};
+  writeFileSync(raw,JSON.stringify(design));
+  await request.fill('Addition with signed integers');
+  confirm();
+  await button('Send to manager').click();
+  const draft=button(/^Open draft/);
+  await draft.waitFor();
+  assert(readFileSync(join(home,'planner-input'),'utf8').includes('Which operation?'));
+  assert.equal(await page.locator('.row').count(),0);
+  await mobile();
+  await page.goto('about:blank');
+  await page.goto(url);
+  await draft.waitFor();
+  await draft.click();
+  await status('DRAFT');
+  await button('Review plan').click();
+  await manager.getByText('Requires task1',{exact:true}).waitFor();
+  await manager.getByRole('checkbox').check();
+  confirm();
+  await button('Approve and queue').click();
+  await page.locator('.summary [data-state=QUEUED]').waitFor();
+  confirm();
+  await button('Start live job').click();
+  await page.locator('.summary [data-state=PASSED]').waitFor({timeout:30000});
+  await button(/^Manage app-/).click();
+  await button('Review result').click();
+  await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();
+  assert.equal(await button('Run Python').count(),0);
+  await manager.getByRole('checkbox').check();
+  confirm();
+  await button('Accept result').click();
+  await status('ACCEPTED');
+  await field('Arguments · one per line').fill('-5\n8');
+  confirm();
+  await button('Run Python').click();
+  await page.locator('pre.console').waitFor();
+  assert.equal((await page.locator('pre.console').textContent()).trim(),'3');
+  await page.getByRole('combobox',{name:'Python output'}).selectOption('test_add.py');
+  confirm();
+  await button('Run tests without arguments').click();
+  await page.locator('pre.console').filter({hasText:'1, failures or errors 0'}).waitFor();
+  await mobile();
+  await button('Request another change').click();
+  await workspace.getByText(/Previous delivery · /).waitFor();
+  await button('add.py').click();
+  await workspace.locator('pre.preview').filter({hasText:'return a+b'}).waitFor();
+  await request.fill('Add support for subtraction');
+  await page.getByLabel(/Include up to three/).check();
+  writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',tasks:[
+    {...design.tasks[0],prompt:'Extend the existing command with subtraction'}]}));
+  confirm();
+  await button('Send to manager').click();
+  await draft.waitFor();
+  const input=readFileSync(join(home,'planner-input'),'utf8');
+  assert(input.includes('Addition with signed integers') && input.includes('test_add.py'));
+  assert(!input.includes('return a+b'));
+  await draft.click();
+  await status('DRAFT');
+  await page.getByRole('heading',{name:'Subtraction',exact:true}).waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('Goal, clarification, restored plan, execution, acceptance, Python preview, tests and follow-up passed');
+} catch(error){
+  if(page)console.error('UI alerts',await page.getByRole('alert').allTextContents());
+  throw error;
+} finally {
+  await browser?.close();
+  server?.kill();
+  if(exited)await exited;
+  rmSync(home,{recursive:true,force:true});
+}

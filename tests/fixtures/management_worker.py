@@ -20,6 +20,15 @@ if agent == "aidc-planner":
 elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+elif (root / "cli-team").exists():
+    if agent == "aidc-software":
+        Path("add.py").write_text("import sys\ndef add(a,b): return a+b\n"
+                                  "if __name__ == '__main__': print(add(int(sys.argv[1]), int(sys.argv[2])))\n")
+    else:
+        assert agent == "aidc-qa" and Path("add.py").exists()
+        Path("test_add.py").write_text("import unittest, add\nclass Test(unittest.TestCase):\n"
+                                       " def test_add(self): self.assertEqual(add.add(-2,7), 5)\n")
+    reply = "Done"
 elif (root / "software-team").exists():
     assert "Add integers" in prompt
     files = {

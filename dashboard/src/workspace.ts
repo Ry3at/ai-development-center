@@ -1,9 +1,12 @@
+import {NgTemplateOutlet} from '@angular/common';
 import {ExperimentCenter} from './experiments';
 import {Component, input, output, signal, OnChanges, viewChild} from '@angular/core';
 import {WorkflowLibrary, Workflow, TemplateRef} from './workflows';
 import {Policy, Scope} from './management';
 
 interface Project { origin?:{parent:string;mission:string;revision:number;job:string}; name:string; base:string; files:string[]; missions:string[] }
+interface Turn {turn:number; request:string; reply:string; mission:string|null}
+interface Thread {turns:Turn[]; parent:null|{mission:string; goal:string}}
 interface Preview { name:string; text:string; truncated:boolean }
 interface Target { name:string; role:string; check:string; suite:string; prompt:string; depends_on:string[] }
 
@@ -23,16 +26,23 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
   });
 }
 
-@Component({imports:[WorkflowLibrary,ExperimentCenter],selector:'project-workspace',templateUrl:'./workspace.html'})
+@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter],selector:'project-workspace',templateUrl:'./workspace.html'})
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
   missions=input.required<{name:string;state:string}[]>();
   open=output<string>();
   created=output<string>();
+  drafted=output<string>();
   projects=signal<Project[]>([]);
   selected=signal<Project|null>(null);
   experiments=signal(false);
+  manual=signal(false);
+  thread=signal<Thread>({turns:[],parent:null});
+  ready=signal(false);
+  message='';
+  context=false;
+  uploaded=false;
   preview=signal<Preview|null>(null);
   busy=signal('');
   error=signal('');
@@ -63,11 +73,14 @@ export class ProjectWorkspace implements OnChanges {
       if(seq!==this.sequence)return;
       this.projects.set(data);
       const project=data.find(p=>p.name===name)||data[0]||null;
-      if(name===project?.name && name===this.selected()?.name)this.selected.set(project);
-      else this.choose(project);
+      if(project&&name===project.name && name===this.selected()?.name&&this.ready())this.selected.set(project);
+      else await this.choose(project);
     }catch(e){this.error.set(String(e));}
   }
-  choose(project:Project|null){
+  async choose(project:Project|null){
+    ++this.sequence;
+    this.manual.set(false);this.message='';this.uploaded=false;this.context=false;
+    this.thread.set({turns:[],parent:null});this.ready.set(!project);
     this.experiments.set(false);
     this.selected.set(project);
     this.error.set('');this.preview.set(null);
@@ -77,6 +90,44 @@ export class ProjectWorkspace implements OnChanges {
     this.workflow=null;this.templateId=this.description='';this.saved.set('');
     void this.library()?.preview('');
     this.folder=[];this.omitted=0;this.filter="";
+    if(project)await this.readThread(project);
+  }
+  async readThread(project:Project){
+    const seq=this.sequence;
+    try{
+      const data=await this.request()('workspace/'+project.name+'/conversation') as Thread;
+      if(seq!==this.sequence)return;
+      this.thread.set(data);this.ready.set(true);
+    }catch(e){if(seq===this.sequence)this.error.set(String(e));}
+  }
+  develop(){
+    const message=this.message.trim(), model=this.scope().models[0];
+    if(!message||!this.ready()||this.busy())return;
+    if(!this.selected()&&(this.uploaded||this.chosen().length)){
+      this.error.set('Create the local project with your selected files before sending.');return;
+    }
+    const include=this.context;
+    const files=this.selected()?.files||[];
+    const detail=(files.length?' and these file names: '+files.join(', '):'')+
+      (include?' plus the last three exchanges and any previous delivery objective':'');
+    if(!confirm('Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. File contents stay local during planning. No workers start.'))return;
+    void this.run('Planning with OpenCode…',async()=>{
+      if(!this.selected()){
+        const project=this.projectId.trim()||'app-'+crypto.randomUUID().slice(0,8);
+        await this.request()('workspace',{action:'import',project,files:[]});
+        await this.load(project);
+        this.message=message;
+        if(!this.ready()||this.selected()?.name!==project)throw Error('Refresh the new project before planning.');
+      }
+      const p=this.selected()!;
+      const {turns,parent}=this.thread();
+      const reply=await this.request()('workspace',{action:'develop',project:p.name,base:p.base,
+        request:message,model,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
+      if(this.selected()?.name!==p.name)return;
+      this.thread.set({turns:[...turns.slice(-19),reply],parent});
+      this.context=true;this.message='';
+      if(reply.mission)this.drafted.emit(reply.mission);
+    });
   }
   status(name:string){return this.missions().find(m=>m.name===name)?.state.replaceAll('_',' ');}
   async run(message:string,work:()=>Promise<void>){
@@ -110,7 +161,9 @@ export class ProjectWorkspace implements OnChanges {
         throw Error('Choose up to 64 files, 8 MiB each and 16 MiB total.');
       const project=this.projectId.trim();
       await this.request()('workspace',{action:'import',project,files:await Promise.all(selection.map(f=>encode(f.file,f.name)))});
+      const message=this.message;
       await this.load(project);
+      this.message=message;
     });
   }
   inspect(project:Project,index:number){
@@ -121,6 +174,7 @@ export class ProjectWorkspace implements OnChanges {
     });
   }
   assign(name:string){
+    this.manual.set(true);
     const empty=this.outputs.findIndex(t=>!t.name&&!t.prompt);
     if(name&&empty>=0)this.outputs[empty]=target(name);
     else this.outputs.push(target(name));
