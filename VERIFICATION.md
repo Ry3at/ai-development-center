@@ -386,3 +386,12 @@ The initial job checks compiled Python. The separate post-acceptance runs above 
 (cd dashboard && npm run build && npm run test:development && npm run test:workspace && npm run test:experiments && npm run test:management && npm test && npm run test:connected)
 python3 -m unittest discover -s examples/development -v
 ```
+
+## Development build 0.4.0.dev5 · December 25, 2026
+
+All 192 Python tests passed in two discovery groups (91 and 101). The dashboard built successfully and all six Chromium suites passed using the commands above. After updating the planning instructions, the two guided development tests and the development browser suite passed again. Install the optional packages in [the runtime setup](README.md#run-an-accepted-application) and dashboard dependencies for full coverage.
+
+- SQLite data persisted across package invocations. Failed commands and invalid outputs left earlier data intact. The browser downloaded a separate data archive.
+- Pytest returned distinct results for passing, failing and empty files. FastAPI handled an in-process JSON request. Validation rejected remote URLs and malformed runtime data.
+- Strict Angular compilation rejected invalid TypeScript. Chromium extracted a generated ZIP, opened the offline application and checked a button interaction.
+- An independent local check of generated Python outputs exercised a multi-command SQLite workflow with synthetic data. Generated tests passed while additional scenarios found untested behavior. Runtime runs and independent experiments do not grant acceptance or change the job verdict.

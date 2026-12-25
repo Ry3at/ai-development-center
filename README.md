@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev4
+# AI Development Center · 0.4.0.dev5
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -24,7 +24,39 @@ python3 examples/development/add.py --subtract 8 5
 python3 -m unittest discover -s examples/development -v
 ```
 
-**Current limits.** The guided workflow handles up to 12 editable files per draft with one worker at a time. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes, worker limits and trusted test inputs. Integrated preview supports short Python standard-library commands, with a read-only project, no network, no interactive input and a ten-second timeout. Web servers and dependency installation need a separate environment.
+**Current limits.** The guided workflow handles up to 12 editable files per draft with one worker at a time. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes, worker limits and trusted test inputs.
+
+## Run an accepted application
+
+Restart an older dashboard with `./local dashboard --workspace` after active jobs finish. Open the new private URL and select the accepted delivery. Under **Try the accepted application**, choose a changed Python file or build the Angular application. Each action runs locally with read-only source and no network. Review the code first. Runtime results are separate from the job verdict.
+
+**Python and SQLite.** For a package, choose its CLI module in **Python output**. Start with `--help` in **Arguments** and **Run with saved data**. Enter each argument on its own line, without the Python interpreter, module name or shell quotes. For example, a tracker that supports an add command might take the following arguments.
+
+```text
+add
+--amount
+12.50
+--category
+Food
+--description
+Apples
+--date
+2026-02-20
+```
+
+Replace the entire argument box with `list` and choose **Run with saved data** again. Use the same button for every command that needs the database. To export, enter `export`, `--file` and `expenses.csv` on three lines if supported by your app. Choose **Download data ZIP** to back up the database and CSV separately from the source ZIP.
+
+Use simple relative filenames in the working directory. Successful commands replace the delivery's saved files, including deletions. Failed commands leave the previous version intact. A delivery can store up to 16 files totaling 4 MiB. Other deliveries and follow-up projects start without these files. Back up important data separately. Python runs are noninteractive and limited to 10 seconds for basic previews or 12 seconds for the extended runtime.
+
+**Tests and FastAPI.** To enable these optional tools on a fresh checkout, install the separate runtime packages after setup.
+
+```bash
+.venv/bin/python -m pip install --only-binary=:all: --no-compile --target .venv/aidc-runtime -r requirements-runtime.txt
+```
+
+Choose **Refresh runtime**, select a generated `test_*.py` and choose **Run pytest**. For a FastAPI module exposing `app`, open **Test a FastAPI endpoint**, enter a method, path and optional JSON body, then choose **Send local request**. Each request uses a fresh in-process test client. Tests and requests have no access to the saved database.
+
+**Angular 22.** Ask for a standalone application with `src/main.ts`, an `app-root` selector and optional `src/styles.css`. For deliveries with changed TypeScript in `src/`, choose **Build Angular ZIP**. Review the source before opening the extracted `index.html` in your own browser. The offline build uses installed dashboard dependencies. It cannot connect to a backend. Running long-lived servers, custom builds or arbitrary dependencies requires a separate environment.
 
 ## Start here on Ubuntu
 

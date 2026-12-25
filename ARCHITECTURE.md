@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev4
+## Software architecture · laptop edition 0.4.0.dev5
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -282,6 +282,8 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | `POST /v1/workspace` | Import files, save a workflow revision, plan a mission on a pinned base or continue from an accepted job. |
 | `GET /v1/workspace/{project}/files/{index}` | Return a bounded text preview using a stored filename and Git blob. |
 | `GET /v1/workspace/{mission}/delivery` | Reverify acceptance and replay patches to return changed files and the diff in a ZIP. |
+| `GET /v1/workspace/{mission}/runtime/{job}` | Return the accepted job's current data version, filenames, sizes and availability of optional Python packages. |
+| `GET /v1/workspace/{mission}/runtime/{job}/download` | Download saved application data as a separate ZIP. |
 | `GET /v1/operations` | Show daily usage, task counts, open jobs, holds, schedules, pending decisions and authorized controls. |
 | `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
 | `GET /v1/management/{name}` | Inspect an authorized revision, including the full task manifest and the complete verified patch and digest when awaiting acceptance. |
@@ -341,6 +343,14 @@ One response is either a question or a proposal for up to twelve edits. The supe
 Source edits and follow-up requests use independent Git copies. A local edit commits a single existing file with a complete preview. A follow-up replays the accepted patch after checking its digest. Both remove the clone remote, preserve ancestry and begin without inherited approvals.
 
 The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
+
+### Accepted application runtime
+
+The `run_app` and `build_angular` workspace actions reuse the same acceptance and patch checks. Reconstruction allows up to 64 files totaling 16 MiB. The project manager prompt describes compatible entry points, shared interfaces and dependency ordering. Generated tests remain subject to review. A passing syntax check does not imply they ran.
+
+The Python runtime worker limits CPU time to six seconds, wall time to twelve seconds and virtual memory to 384 MiB. Package commands run as modules with a disposable writable working directory. On success the supervisor validates the returned filenames and bytes, then saves up to 16 files totaling 4 MiB in the SQLite `runtime_data` table keyed by job. Stale data versions are rejected. Only the matching accepted job can load or download these files. The source archive and follow-up project exclude runtime data. The separate pytest and FastAPI modes mount the local runtime packages without saved files. They run a single test file with plugin autoload disabled or a single in-process HTTP request with redirects disabled.
+
+The Angular compiler receives a read-only source tree, fixed compiler settings, installed dashboard dependencies and a fixed bundler. Bubblewrap isolates the build from the network and user home. AIDC ignores project build scripts and returns a ZIP containing a fixed HTML shell, the compiled script and optional CSS. Builds have a 40-second wall timeout and an 8 MiB bundle limit. The downloaded application runs in the user's browser outside the build sandbox.
 
 ## Local classification experiments
 

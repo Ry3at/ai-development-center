@@ -164,3 +164,9 @@ The workspace now starts with [a natural-language request](README.md#build-your-
 Two live public arithmetic missions exercised this path. An initial addition program became a calculator with subtraction and eleven QA tests. The [accepted example](examples/development/) is available for offline use. The workspace also supports local source edits in new Git copies without model access.
 
 The manager currently sees filenames and optional conversation context. Source-aware planning, previews for web applications and dependency-specific build environments remain open.
+
+## Local application runtime · 0.4.0.dev5
+
+The [accepted application controls](README.md#run-an-accepted-application) support Python packages with persistent SQLite and CSV files, isolated pytest runs, local FastAPI requests and offline Angular 22 builds. The project manager now receives guidance on entry points, file dependencies and behavior tests. Running tasks show activity and their idle limits. The management view briefly retries when job completion precedes publication of the result digest.
+
+Runtime files belong to a single accepted job. Longer-lived integrated web services, arbitrary dependencies and automated execution of generated tests before acceptance remain open.
