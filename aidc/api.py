@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import agents, experiments, missions, operations, planner, portfolio, projects
+from . import agents, experiments, missions, operations, planner, portfolio, projects, runtime
 from .management import Management
 from .studio import Studio
 from .config import Problem, capacity, load_config, resources
@@ -141,6 +141,16 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     @app.get("/v1/workspace/{name}/files/{index}")
     def workspace_preview(name: str, index: int):
         return studio().preview(name, index)
+
+    @app.get("/v1/workspace/{name}/runtime/{job}")
+    def runtime_info(name: str, job: str):
+        return runtime.read(studio(), name, job)
+
+    @app.get("/v1/workspace/{name}/runtime/{job}/download")
+    def runtime_files(name: str, job: str):
+        data = runtime.read(studio(), name, job, download=True)
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="runtime-data.zip"'})
 
     @app.get("/v1/workspace/{name}/delivery")
     def delivery(name: str):

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from . import functional, isolation, process, workspace
+from . import functional, isolation, process, runtime, workspace
 from .spec import require
 
 
@@ -36,16 +36,18 @@ def launch(home, root, entry, args, tests):
 
 
 def run(studio, db, body):
-    require(set(body) == {"action", "mission", "revision", "job", "entry", "args", "tests"},
-            "Specify an accepted delivery and Python entry point")
-    entry, args, tests = body["entry"], body["args"], body["tests"]
-    require(isinstance(entry, str) and entry.endswith(".py") and type(tests) is bool,
-            "Select a Python output")
-    require(isinstance(args, list) and len(args) <= 24 and all(
-        isinstance(arg, str) and len(arg) <= 256 and arg.isprintable() for arg in args),
-        "Use up to 24 literal arguments, each up to 256 characters")
-    require(not tests or (not args and functional.SUITE.fullmatch(entry.rsplit("/", 1)[-1])),
-            "Select a test_*.py output with no arguments")
+    extended = body["action"] == "run_app"
+    fields = {"action", "mission", "revision", "job", "entry"}
+    fields.update({"version", "mode", "options"} if extended else {"args", "tests"})
+    require(set(body) == fields, "Specify an accepted delivery and Python entry point")
+    entry = body["entry"]
+    require(isinstance(entry, str) and entry.endswith(".py"), "Select a Python output")
+    if extended:
+        runtime.validate(body["mode"], entry, body["options"])
+    else:
+        args, tests = body["args"], body["tests"]
+        require(type(tests) is bool, "Choose script or tests")
+        runtime.validate("pytest" if tests else "data", entry, args)
     row = studio.current(db, body["mission"])
     require(type(body["revision"]) is int and body["revision"] == row["n"] and body["job"] == row["job"],
             "Stale mission revision or job")
@@ -68,4 +70,6 @@ def run(studio, db, body):
                     "Invalid preview path")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
+        if extended:
+            return runtime.execute(db, studio.home, root, entry, body)
         return launch(studio.home, root, entry, args, tests)

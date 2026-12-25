@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 
-from . import development, experiments, files, functional, missions, planner, preview, routing, workflows, workspace
+from . import development, experiments, files, functional, missions, planner, preview, routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -108,6 +108,7 @@ class Studio(Management):
         with missions.database(home, write=True) as db:
             workflows.initialize(db)
             experiments.initialize(db)
+            runtime.initialize(db)
             development.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
@@ -200,7 +201,7 @@ class Studio(Management):
         if body.get("action") in ("validate_experiment", "run_experiment"):
             return experiments.command(self, body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
-            if body.get("action") == "preview_python":
+            if body.get("action") in ("preview_python", "run_app"):
                 return preview.run(self, db, body)
             if body.get("action") == "develop":
                 return development.develop(self, db, body)

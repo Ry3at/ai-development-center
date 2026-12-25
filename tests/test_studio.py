@@ -137,6 +137,11 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         follow = dict(action="continue", project="math-next", mission="sum", revision=1, job=job)
         preview = dict(action="preview_python", mission="sum", revision=1, job=job,
                        entry="add.py", args=[], tests=False)
+        app = dict(action="run_app", mission="sum", revision=1, job=job, entry="add.py",
+                   mode="data", options=[], version=0)
+        data_path = f"/v1/workspace/sum/runtime/{job}"
+        self.assertEqual((await self.client.get(data_path)).status_code, 409)
+        await self.post(app, 409)
         await self.post(preview, 409)
         await self.post(follow, 409)
         await self.post(dict(decision, action="accept", digest=result["digest"], job=job), path="/v1/management")
@@ -145,6 +150,17 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
             await self.post(dict(preview, **change), 409)
         result = await self.post(preview)
         self.assertEqual(result["code"], 0, result)
+        self.assertEqual((await self.session(False).get(data_path)).status_code, 403)
+        self.assertEqual((await self.client.get(data_path)).json()["version"], 0)
+        for change in (dict(version=True), dict(job="wrong"), dict(revision=2), dict(options="command"),
+                       dict(entry="../add.py"), dict(mode="pytest"), dict(mode="shell"), dict(extra=True)):
+            await self.post(dict(app, **change), 409)
+        runtime_result = await self.post(app)
+        self.assertEqual(runtime_result["data"]["version"], 1)
+        self.assertEqual((await self.session().get(data_path)).json(), runtime_result["data"])
+        await self.post(app, 409)
+        with zipfile.ZipFile(io.BytesIO((await self.client.get(data_path+"/download")).content)) as data_zip:
+            self.assertEqual(data_zip.namelist(), [])
         with zipfile.ZipFile(io.BytesIO((await self.client.get(path)).content)) as archive:
             self.assertEqual(set(archive.namelist()), {"outputs/add.py", "result.patch"})
             self.assertIn(b"return a+b", archive.read("outputs/add.py"))
@@ -166,6 +182,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         await self.post(dict(self.plan, project="math-next", base=catalog[0]["base"], name="further"))
         self.assertEqual((await self.client.get("/v1/management/further")).json()["state"], "DRAFT")
         (self.home / "jobs" / job / "result.patch").write_text("changed")
+        await self.post(dict(app, version=1), 409)
         await self.post(dict(follow, project="tampered"), 409)
         await self.post(preview, 409)
         self.assertFalse((child.parent / "tampered").exists())

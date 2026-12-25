@@ -1,0 +1,122 @@
+"""Bounded Python runtime for accepted workspace apps. Only data files can persist."""
+import asyncio
+import base64
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+import tempfile
+import zipfile
+
+from . import functional, isolation, missions, process
+from .config import Problem
+from .spec import require
+
+PACKAGES = Path(__file__).resolve().parents[1] / ".venv/aidc-runtime"
+WORKER = Path(__file__).with_name("runtime_worker.py").resolve()
+LIMIT = 4*1024**2
+
+
+def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS runtime_data(
+               job TEXT PRIMARY KEY, version INTEGER, files TEXT)""")
+
+
+def unpack(raw):
+    try:
+        data = json.loads(raw)
+        require(isinstance(data, dict) and len(data) <= 16, "Invalid runtime data")
+        files = {}
+        for name, encoded in data.items():
+            require(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,119}", name)
+                    and isinstance(encoded, str), "Use simple data file names up to 120 characters")
+            files[name] = base64.b64decode(encoded, validate=True)
+        require(sum(map(len, files.values())) <= LIMIT, "Runtime data exceeds 4 MiB")
+        return files
+    except (ValueError, RecursionError):
+        raise Problem("Invalid runtime data. Previous files preserved") from None
+
+
+def state(db, job):
+    row = db.execute("SELECT version,files FROM runtime_data WHERE job=?", (job,)).fetchone()
+    return (row["version"], unpack(row["files"])) if row else (0, {})
+
+
+def summary(version, files):
+    return dict(version=version, files=[dict(name=n, size=len(files[n])) for n in sorted(files)],
+                pytest=(PACKAGES/"pytest").is_dir(), api=(PACKAGES/"fastapi").is_dir())
+
+
+def read(studio, mission, job, *, download=False):
+    with missions.database(studio.home) as db:
+        row = studio.current(db, mission)
+        require(row["job"] == job and row["decision"] == "ACCEPTED", "Choose an accepted delivery")
+        version, files = state(db, job)
+    if not download:
+        return summary(version, files)
+    data = BytesIO()
+    with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, contents in files.items():
+            archive.writestr(name, contents)
+    return data.getvalue()
+
+
+def validate(mode, entry, options):
+    if mode == "pytest":
+        require(options == [] and functional.SUITE.fullmatch(entry.rsplit("/", 1)[-1]),
+                "Choose a test_*.py file without arguments")
+    elif mode == "api":
+        require(isinstance(options, dict) and set(options) == {"method", "path", "body"}
+                and options["method"] in ("GET", "POST", "PUT", "DELETE", "PATCH")
+                and isinstance(options["path"], str) and re.fullmatch(r"/(?!/)[^\s\\#]{0,1023}", options["path"])
+                and len(json.dumps(options["body"])) <= 8192
+                and all(part.isidentifier() for part in Path(entry).with_suffix("").parts),
+                "Use a local API path, a supported method and up to 8 KiB of JSON")
+    else:
+        require(mode == "data" and isinstance(options, list) and len(options) <= 24 and all(
+            isinstance(a, str) and a.isprintable() and len(a) <= 256 for a in options),
+            "Use up to 24 literal arguments, each up to 256 characters")
+
+
+def launch(home, root, entry, mode, options, files):
+    validate(mode, entry, options)
+    wrapper = isolation.probe(home)
+    with tempfile.TemporaryDirectory(dir=home) as tmp:
+        seed, result = Path(tmp)/"seed", Path(tmp)/"result"
+        seed.mkdir()
+        result.touch()
+        for name, content in files.items():
+            (seed/name).write_bytes(content)
+        extra = ["--ro-bind", str(WORKER), "/runner.py", "--setenv", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1"]
+        if mode in ("pytest", "api"):
+            require((PACKAGES/("pytest" if mode == "pytest" else "fastapi")).is_dir(),
+                    "Install the local Python runtime from requirements-runtime.txt")
+            extra.extend(["--ro-bind", str(PACKAGES), "/packages"])
+        if mode == "data":
+            extra.extend(["--ro-bind", str(seed), "/seed", "--size", str(16*1024**2), "--tmpfs", "/data",
+                          "--bind", str(result), "/result"])
+        cmd = isolation.check_command(wrapper, root, ["/usr/bin/python3", "-I", "-S", "-B", "/runner.py",
+                                                      mode, entry, json.dumps(options)], readonly=True)
+        pos = cmd.index("--")
+        cmd[pos:pos] = extra
+        tmpfs = cmd.index("--tmpfs")
+        cmd[tmpfs:tmpfs] = ["--size", str(32*1024**2)]
+        outcome = asyncio.run(process.execute(cmd, root, timeout=12))
+        report = dict(code=outcome.code, output=outcome.tail, reason=outcome.reason, seconds=round(outcome.elapsed, 3))
+        if mode == "data" and not outcome.reason and outcome.code == 0:
+            require(0 < result.stat().st_size <= 6*1024**2, "No valid runtime data returned")
+            return report, unpack(result.read_bytes())
+        return report, None
+
+
+def execute(db, home, root, entry, body):
+    version, files = state(db, body["job"])
+    require(type(body["version"]) is int and body["version"] == version, "Runtime data changed. Refresh first")
+    mode = body["mode"]
+    report, updated = launch(home, root, entry, mode, body["options"], files if mode == "data" else {})
+    if updated is not None:
+        version += 1
+        files = updated
+        raw = json.dumps({name:base64.b64encode(data).decode() for name, data in files.items()})
+        db.execute("INSERT OR REPLACE INTO runtime_data VALUES(?,?,?)", (body["job"], version, raw))
+    return dict(report, data=summary(version, files))
