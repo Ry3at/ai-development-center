@@ -496,17 +496,19 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")
 
-    async def guided_job(self, suite):
-        self.project["files"].append(upload("tests/test_add.py", suite))
+    async def guided_job(self, suite=None, tasks=None):
+        if suite:
+            self.project["files"].append(upload("tests/test_add.py", suite))
         await self.create()
         (self.root / "retry").touch()
-        proposal = dict(title="Math", summary="Add numbers", tasks=[
+        proposal = dict(title="Math", summary="Add numbers", tasks=tasks or [
             dict(file="add.py", role="software", prompt="Add integers", after=[])])
         (self.root / "proposal.json").write_text(json.dumps(proposal))
         mission = (await self.post(self.development_request()))["mission"]
         path = "/v1/management/" + mission
         draft = (await self.client.get(path)).json()
-        self.assertEqual(draft["behavior"], dict(suites=["tests/test_add.py"], examples=[]))
+        if suite:
+            self.assertEqual(draft["behavior"], dict(suites=["tests/test_add.py"], examples=[], grouped=True))
         job = (await self.post(dict(action="approve", mission=mission, revision=1, job=None),
                                path="/v1/management"))["job"]
         self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
@@ -519,6 +521,21 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("PRIVATE", json.dumps(data))
         self.assertNotIn("PRIVATE", json.dumps(result))
         return data, result
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_behavior_two_repairs_share_one_gate_retry(self):
+        (self.root/"pair").touch()
+        tasks = [dict(file=f"{name}.py", role="software", prompt="Implement operation", after=[])
+                 for name in ("add", "product")]
+        tasks.extend(dict(file=f"test_{name}.py", role="qa", prompt="Exercise operation", after=[f"{name}.py"])
+                     for name in ("add", "product"))
+        data, result = await self.guided_job(tasks=tasks)
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", data["attempts"])
+        self.assertEqual([a["task"] for a in data["attempts"] if a["role"] == "debug"], ["task1", "task2"])
+        self.assertEqual([r["passed"] for r in result["evidence"]], [0, 0, 1, 1])
+        self.assertIn("return a+b", result["patch"])
+        self.assertIn("return a*b", result["patch"])
+        self.assertNotIn("return a-b", result["patch"])
 
     @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
     async def test_behavior_repairs_before_review(self):

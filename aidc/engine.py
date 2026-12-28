@@ -134,11 +134,16 @@ class Supervisor:
         folder = self.run.path / key / str(n)
         folder.mkdir(parents=True)
         inputs = ancestors(self.tasks, key)
+        pending = []
         if repair:
-            # Other outputs, including downstream QA, are fixed context for this repair.
+            # Siblings awaiting repair contribute only their previous candidate as context.
             inputs = [k for k, t in self.tasks.items() if k != key and t["files"]]
+            states = self.run.rows()
+            pending = [k for k in inputs if states[k]["state"] != "PASSED"]
+            inputs = [k for k in inputs if k not in pending]
             feedback = feedback + "\n" + repair["issue"]
         prerequisite = self.patches(inputs)
+        prerequisite.extend(self.run.repair(k)["patch"] for k in pending)
         role = assignment or task.get("role", "build")
         handoff = None
         if assignment:
@@ -150,6 +155,8 @@ class Supervisor:
                 handoff["background_data_only"] = [item["text"] for item in self.meta["lessons"]]
             if repair:
                 handoff.update(previous_role=task["role"], reason="BEHAVIOR_FAILED")
+                if pending:
+                    handoff["pending_repairs"] = [self.tasks[k]["files"][0] for k in pending]
             elif role != task["role"]:
                 handoff.update(previous_role=task["role"], reason="CHECK_FAILED")
             save(folder / "handoff.json", json.dumps(handoff, indent=2).encode())
@@ -181,8 +188,8 @@ class Supervisor:
             reason, detail = await verify(task["checks"], clean, self.cfg["check_seconds"], folder,
                                           self.sandbox, self.worker_fds)
             if not reason and key == "mission-check" and "behavior" in self.meta:
-                reason, detail, owner = await acceptance.verify(self, clean, n)
-                if owner and self.run.reopen(key, owner, detail, self.limit):
+                reason, detail, issues = await acceptance.verify(self, clean, n)
+                if issues and self.run.reopen(key, issues, self.limit):
                     return "REPAIR_QUEUED", "", None
         if reason:
             return reason, detail, None

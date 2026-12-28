@@ -50,8 +50,10 @@ class BehaviorChecks(unittest.IsolatedAsyncioTestCase):
         self.run.task("code", "PASSED", patch=b"first")
         self.run.start("gate", "gate")
         self.run.task("gate", "VERIFYING")
-        self.assertFalse(self.run.reopen("gate", "code", "failure", 1))
-        self.assertTrue(self.run.reopen("gate", "code", "failure", 3))
+        self.assertFalse(self.run.reopen("gate", {"code":"failure"}, 1))
+        self.assertFalse(self.run.reopen("gate", {"code":"failure", "qa":"pending"}, 3))
+        self.assertEqual(self.run.patch("code"), b"first")
+        self.assertTrue(self.run.reopen("gate", {"code":"failure"}, 3))
         self.assertIsNone(self.run.patch("code"))
         self.run.start("code", "debug")
         self.run.interrupt()
@@ -72,7 +74,7 @@ print(p.read_text())
         self.checks["examples"] = [dict(entry="main.py", args=["$HOME"], expect="$HOME"),
                                    dict(entry="main.py", args=["!"], expect="wrong")]
         reason, _, owner = await acceptance.verify(self.supervisor, self.root, 1)
-        self.assertEqual((reason, owner), ("BEHAVIOR_FAILED", "code"))
+        self.assertEqual((reason, list(owner)), ("BEHAVIOR_FAILED", ["code"]))
         self.checks["examples"][1]["expect"] = "$HOME!"
         self.assertEqual(await acceptance.verify(self.supervisor, self.root, 2), ("", "", None))
         self.assertEqual([r["passed"] for r in self.run.behavior()], [1, 0, 1, 1])

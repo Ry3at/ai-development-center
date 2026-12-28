@@ -28,7 +28,7 @@ def plan(files, outputs, examples):
                 and all(c.isprintable() or c in "\n\t" for c in item["expect"]),
                 "Each CLI example needs a proposed Python entry, literal arguments and expected output")
         runtime.validate("data", item["entry"], item["args"])
-    return dict(suites=suites, examples=examples)
+    return dict(suites=suites, examples=examples, grouped=True)
 
 
 def target(tasks, path):
@@ -56,13 +56,17 @@ def record(run, attempt, step, kind, entry, status, total=0, passed=0, line=0):
 
 
 async def verify(supervisor, path, attempt):
-    """Stop at the first failed step. Every pass starts with empty disposable data."""
+    """Collect independent failures, with fresh temporary data for each pass."""
     checks = supervisor.meta["behavior"]
     run = supervisor.run
     data = {}
+    issues = {}
     steps = [("CLI", e["entry"], e) for e in checks["examples"]]
     steps.extend(("pytest", name, None) for name in checks["suites"])
     for step, (kind, entry, example) in enumerate(steps, 1):
+        if example and data is None:
+            record(run, attempt, step, kind, entry, "Blocked by earlier CLI failure")
+            continue
         try:
             result, files = await runtime.launch_async(
                 run.path, path, entry, "data" if example else "pytest",
@@ -100,5 +104,13 @@ async def verify(supervisor, path, attempt):
         record(run, attempt, step, kind, entry, status, total, passed, line)
         if status != "Passed":
             owner = target(supervisor.tasks, entry) if repairable else None
-            return "BEHAVIOR_FAILED", feedback, owner
+            if not owner:
+                return "BEHAVIOR_FAILED", feedback, None
+            issues.setdefault(owner, []).append(feedback)
+            if not checks.get("grouped"):
+                break
+            if example:
+                data = None
+    if issues:
+        return "BEHAVIOR_FAILED", "Application checks failed", {k: "\n".join(v) for k, v in issues.items()}
     return "", "", None

@@ -165,21 +165,23 @@ class Run:
     def patch(self, key):
         return self.db.execute("SELECT patch FROM tasks WHERE id=?", (key,)).fetchone()[0]
 
-    def reopen(self, gate, key, feedback, limit):
-        """Invalidate the gate and one implementation together. Retain the original for repair."""
+    def reopen(self, gate, issues, limit):
+        """Invalidate the gate and all identified owners atomically or spend no repair attempts."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             rows = self.rows()
-            if (rows[gate]["state"] != "VERIFYING" or rows[key]["state"] != "PASSED"
-                    or max(rows[gate]["tries"], rows[key]["tries"]) >= limit):
+            if (not issues or rows[gate]["state"] != "VERIFYING" or rows[gate]["tries"] >= limit
+                    or any(rows[k]["state"] != "PASSED" or rows[k]["tries"] >= limit for k in issues)):
                 return False
             self.db.execute("CREATE TABLE IF NOT EXISTS repairs(task TEXT PRIMARY KEY, patch BLOB, issue TEXT)")
-            self.db.execute("INSERT OR REPLACE INTO repairs VALUES(?,?,?)", (key, self.patch(key), feedback))
+            for key, feedback in issues.items():
+                self.db.execute("INSERT OR REPLACE INTO repairs VALUES(?,?,?)", (key, self.patch(key), feedback))
+                self.db.execute("UPDATE tasks SET state='RETRY',patch=NULL,feedback='' WHERE id=?", (key,))
+                self.event(key, "RETRY", "Debugger requested by " + gate)
             self.db.execute("UPDATE attempts SET end=?,reason='BEHAVIOR_FAILED' WHERE task=? AND end IS NULL",
                             (time.time(), gate))
-            self.db.execute("UPDATE tasks SET state='RETRY',patch=NULL,feedback='' WHERE id IN (?,?)", (key, gate))
-            self.event(gate, "RETRY", "Behavior check failed. Recheck after repair of " + key)
-            self.event(key, "RETRY", "Debugger requested by " + gate)
+            self.db.execute("UPDATE tasks SET state='RETRY',patch=NULL,feedback='' WHERE id=?", (gate,))
+            self.event(gate, "RETRY", "Recheck after repairs to " + ", ".join(issues))
         return True
 
     def repair(self, key):

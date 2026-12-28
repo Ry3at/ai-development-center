@@ -20,6 +20,22 @@ if agent == "aidc-planner":
 elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+elif (root / "pair").exists():
+    filename = json.loads(prompt.split("Only edit these files: ")[1].splitlines()[0])[0]
+    target = Path(filename)
+    if agent == "aidc-qa":
+        name = target.stem[5:]
+        expected = 5 if name == "add" else 6
+        target.write_text(f"import {name}\ndef test_value(): assert {name}.value(2,3) == {expected}\n")
+    else:
+        operator = "-"
+        if agent == "aidc-debug":
+            assert "BEHAVIOR_FAILED" in prompt
+            assert Path("test_add.py").exists() and Path("test_product.py").exists()
+            assert Path("add.py").exists() and Path("product.py").exists()
+            operator = "+" if filename == "add.py" else "*"
+        target.write_text(f"def value(a,b): return a{operator}b\n")
+    reply = "Done"
 elif (root / "cli-team").exists():
     if agent == "aidc-debug":
         assert "BEHAVIOR_FAILED" in prompt and "CLI example failed" in prompt

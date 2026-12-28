@@ -157,7 +157,7 @@
           <section class="review-stage behavior">
             <h3>Behavior checks before review</h3>
             @if(checks.examples.length||checks.suites.length){
-              <p>These checks execute project code offline. A failure can send one implementation file to the debugger within the existing attempt limit. Tests stay fixed.</p>
+              <p>These checks execute project code offline. The debugger can repair {{checks.grouped?'multiple files, one per task':'one implementation file'}} within the existing attempt limits. Tests stay fixed.</p>
               @if(checks.examples.length){
                 <p>CLI examples share temporary data in order. Each must exit successfully and match the expected output after trimming.</p>
                 @for(example of checks.examples;track $index){
