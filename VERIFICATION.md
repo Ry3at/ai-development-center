@@ -427,3 +427,12 @@ All 203 Python tests passed in two discovery groups (99 and 104). The Angular da
 .venv/bin/python -m unittest discover -s tests -p 'test_[n-z]*.py' -q
 (cd dashboard && npm run build && npm run test:development && npm run test:workspace && npm run test:experiments && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.4.0.dev8 · December 28, 2026
+
+The runtime doctor, all 207 Python tests (99 and 108 in the two groups above), the dashboard build and all six Chromium suites passed. Browser tests used disposable local projects and an OpenCode stand-in. No external inference was used.
+
+- The new production preview replaced the test-only bridge. Chromium confirmed cancellation, sandbox isolation from the parent document, an Angular button calling FastAPI, SQLite data shared with the CLI, switching tables, a 390-pixel viewport and stopping the frame.
+- A draft change request carried over to a fresh workspace. A second approval, execution and acceptance exercised a changed CLI with the previous frontend and backend. The inherited application launched with empty saved data and made a fresh request.
+- Runtime tests verified persistence, HTTP failure rollback, bounded responses, stale job and data version rejection, and SQLite inspection including a quoted column name, pagination, binary values, nulls, invalid tables and pending journals.
+- An offline replay of a previously accepted SQLite CLI stored one synthetic transaction. The new inspector returned the expected values across a six-column table. No existing runtime files or approval states changed.

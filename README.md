@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev7
+# AI Development Center · 0.4.0.dev8
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -40,7 +40,7 @@ On failure, AIDC can ask the OpenCode debugger to repair multiple files within t
 
 **FastAPI and Angular.** For a web project try this request.
 
-> Create a FastAPI application in api.py exposing app and a standalone Angular 22 frontend in src/main.ts. POST /add with [8, -5] should insert the sum into a relative SQLite database and return {"total":3}. GET /total on the same database should return {"total":3}. Include both requests as checks in this order. Reject an empty list with HTTP 400. Include a separate Python regression suite. The Angular app should display the running total and support a local demo without a server.
+> Create a FastAPI application in api.py exposing app and a standalone Angular 22 frontend in src/main.ts. POST /add with [8, -5] should insert the sum into a relative SQLite database and return {"total":3}. GET /total on the same database should return {"total":3}. Include both requests as checks in this order. Reject an empty list with HTTP 400. Include a separate Python regression suite. The Angular app should let me enter two numbers and display the running total. Use relative fetch calls with JSON bodies and responses.
 
 Review each method, path, JSON body, expected status and response. The gate runs up to six requests in sequence, sharing temporary data files across fresh app instances. CLI examples and API checks have separate storage. Use a relative filename for SQLite. Each JSON body and expected response must fit 2,048 characters in compact JSON. Check `test_*.py` coverage for other cases.
 
@@ -50,7 +50,7 @@ These checks apply to new guided drafts. Existing jobs and manual plans keep the
 
 ## Run an accepted application
 
-Restart an older dashboard with `./local dashboard --workspace` after active jobs finish. Open the new private URL and select the accepted delivery. Under **Try the accepted application**, choose a changed Python file or build the Angular application. Each action runs locally with read-only source and no network. Review the code first. Runtime results are separate from the job verdict.
+Restart an older dashboard with `./local dashboard --workspace` after active jobs finish. Open the new private URL and select the accepted delivery. Under **Try the accepted application**, choose a Python output or launch the Angular application. Review the code before running it and use synthetic data. Runtime results are separate from the job verdict.
 
 **Python and SQLite.** For a package, choose its CLI module in **Python output**. Start with `--help` in **Arguments** and **Run with saved data**. Enter each argument on its own line, without the Python interpreter, module name or shell quotes. For example, a tracker that supports an add command might take the following arguments.
 
@@ -76,9 +76,17 @@ Use simple relative filenames in the working directory. Successful commands repl
 .venv/bin/python -m pip install --only-binary=:all: --no-compile --target .venv/aidc-runtime -r requirements-runtime.txt
 ```
 
-Choose **Refresh runtime**, select a generated `test_*.py` and choose **Run pytest**. For a FastAPI module exposing `app`, open **Test a FastAPI endpoint**, enter a method, path and optional JSON body, then choose **Send local request**. Each request uses a fresh in-process test client. Tests and requests have no access to the saved database.
+Choose **Refresh runtime**, select a generated `test_*.py` and choose **Run pytest**. For a FastAPI module exposing `app`, open **Test a FastAPI endpoint**, enter a method, path and optional JSON body. **Send local request** uses a fresh test client without saved files. **Send with saved data** loads this delivery's files and saves changes only for a successful HTTP response.
 
-**Angular 22.** Ask for a standalone application with `src/main.ts`, an `app-root` selector and optional `src/styles.css`. For deliveries with changed TypeScript in `src/`, choose **Build Angular ZIP**. Review the source before opening the extracted `index.html` in your own browser. The offline build uses installed dashboard dependencies. It cannot connect to a backend. Running long-lived servers, custom builds or arbitrary dependencies requires a separate environment.
+**Inspect a database.** Under **Saved data**, choose **Inspect SQLite** beside a database file. Switch tables with **Database table**. The inspector reads a copy, shows 25 rows at a time and limits the display to the first 20 ordinary columns. It abbreviates long cells and shows binary sizes. Close or checkpoint any open SQLite journals first. A new data version closes the old table view. Reopen it to see the latest rows.
+
+### Launch an Angular and FastAPI app
+
+1. Open an accepted mission containing `src/main.ts` with an `app-root` component. For an example, use the [web project request](#check-behavior-before-acceptance) above.
+2. Under **Connect FastAPI**, select the module exposing `app`, such as `api.py`, or leave **Frontend only** selected. Choose **Launch application** and review the confirmation. Only run code you trust. A connected app can read and replace this delivery's data.
+3. Interact with the application inside the preview. The dashboard forwards relative JSON `fetch` requests to the selected module. Each request creates a fresh FastAPI instance. Use relative SQLite files for persistence. The preview supports up to 50 requests per launch, 8 KiB of JSON input and 64 KiB of UTF-8 response per request. Arbitrary external services, uploaded files, custom authentication headers and WebSockets are outside this preview.
+4. Choose **Stop preview** when done. A request already running can finish. **Build Angular ZIP** still exports a standalone frontend without the API connection.
+5. Enter feedback in **Next change (optional)**, then choose **Request another change**. AIDC creates a local copy of the complete accepted project and fills the development box. Review the text and choose **Send to manager** when ready. Each new mission needs separate approval and acceptance. The accepted follow-up can launch the previous frontend and backend even if this round changed another file.
 
 ## Start here on Ubuntu
 

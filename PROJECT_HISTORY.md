@@ -184,3 +184,9 @@ Automatic repair currently needs a single eligible file owner. Browser-driven ac
 New guided projects can repair several independently identified files in one verification cycle. Each debugger stays within its own task and the original budget. CLI, pytest, FastAPI and Angular results appear together in the timeline and review. Ordered API checks support SQLite-backed operations with synthetic data. Angular compilation uses the local offline toolchain.
 
 The public repository is [Ry3at/ai-development-center](https://github.com/Ry3at/ai-development-center). Workspace jobs and provider credentials remain local. Generated web applications still need separate end-to-end browser verification before deployment.
+
+## Interactive application workspace · 0.4.0.dev8
+
+Accepted Angular applications can [run inside the dashboard](README.md#launch-an-angular-and-fastapi-app) with an optional connection to a selected FastAPI module. The CLI and connected requests share versioned data within the delivery. Users can inspect saved SQLite tables, describe the next change, and open a separate project with the request ready for review.
+
+The browser test went through two accepted missions, including a follow-up that reused unchanged frontend and API files with a new data store. The pre-acceptance gate still checks frontend compilation and API behavior separately.

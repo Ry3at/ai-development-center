@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev7
+## Software architecture · laptop edition 0.4.0.dev8
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -272,7 +272,7 @@ Task diagrams use longest prerequisite depth for graph placement. A stage is a v
 
 ## Local dashboard and control API
 
-The optional FastAPI service uses a single process bound to IPv4 loopback. The server generates a fresh bearer token on launch. The Angular app reads it from the URL fragment and removes the fragment before making requests. Only three compiled frontend assets are public. API requests require the exact host and port, an authorized token and a matching Origin when present. Responses disable caching. The launcher disables access logging, proxy headers and interactive API documentation.
+The optional FastAPI service uses a single process bound to IPv4 loopback. The server generates a fresh bearer token on launch. The Angular app reads it from the URL fragment and removes the fragment before making requests. The three compiled dashboard assets and, in workspace mode, an empty preview frame are public. API requests require the exact host and port, an authorized token and a matching Origin when present. Responses disable caching. The launcher disables access logging, proxy headers and interactive API documentation.
 
 | Implemented endpoint | Behavior |
 |---|---|
@@ -282,7 +282,7 @@ The optional FastAPI service uses a single process bound to IPv4 loopback. The s
 | `POST /v1/workspace` | Import files, save a workflow revision, plan a mission on a pinned base or continue from an accepted job. |
 | `GET /v1/workspace/{project}/files/{index}` | Return a bounded text preview using a stored filename and Git blob. |
 | `GET /v1/workspace/{mission}/delivery` | Reverify acceptance and replay patches to return changed files and the diff in a ZIP. |
-| `GET /v1/workspace/{mission}/runtime/{job}` | Return the accepted job's current data version, filenames, sizes and availability of optional Python packages. |
+| `GET /v1/workspace/{mission}/runtime/{job}` | Return the accepted job's current data version, filenames, sizes, SQLite indicators, available Python modules, Angular entry point availability and optional packages. |
 | `GET /v1/workspace/{mission}/runtime/{job}/download` | Download saved application data as a separate ZIP. |
 | `GET /v1/operations` | Show daily usage, task counts, open jobs, holds, schedules, pending decisions and authorized controls. |
 | `GET /v1/management` | Return the session scope, permitted model choices and available editing specialists, or null in an ordinary session. |
@@ -356,11 +356,19 @@ The manager can include up to six bounded requests against one proposed FastAPI 
 
 ### Accepted application runtime
 
-The `run_app` and `build_angular` workspace actions reuse the same acceptance and patch checks. Reconstruction allows up to 64 files totaling 16 MiB. The project manager prompt describes compatible entry points, shared interfaces and dependency ordering. Generated tests remain subject to review. A passing syntax check does not imply they ran.
+The `run_app`, `launch_angular`, `inspect_data` and `build_angular` workspace actions reuse the same acceptance and patch checks. Reconstruction allows up to 64 files totaling 16 MiB. The project manager prompt describes compatible entry points, shared interfaces and dependency ordering. Generated tests remain subject to review. A passing syntax check does not imply they ran.
 
 The Python runtime worker limits CPU time to six seconds, wall time to twelve seconds and virtual memory to 384 MiB. Package commands run as modules with a disposable writable working directory. On success the supervisor validates the returned filenames and bytes, then saves up to 16 files totaling 4 MiB in the SQLite `runtime_data` table keyed by job. Stale data versions are rejected. Only the matching accepted job can load or download these files. The source archive and follow-up project exclude runtime data. The separate pytest and FastAPI modes mount the local runtime packages without saved files. They run a single test file with plugin autoload disabled or a single in-process HTTP request with redirects disabled.
 
 The Angular compiler receives a read-only source tree, fixed compiler settings, installed dashboard dependencies and a fixed bundler. Bubblewrap isolates the build from the network and user home. AIDC ignores project build scripts and returns a ZIP containing a fixed HTML shell, the compiled script and optional CSS. Builds have a 40-second wall timeout and an 8 MiB bundle limit. The downloaded application runs in the user's browser outside the build sandbox.
+
+### Interactive delivery preview
+
+The workspace's public `/app-frame` contains only a fixed bootstrap. HTTP policy and the iframe both restrict it to a sandbox with scripts and an opaque origin. The document permits the hashed bootstrap and blob scripts, inline styles and data images. Direct network connections, forms, workers and child frames are blocked. The dashboard checks the sending frame and opaque origin, then transfers the compiled code and CSS through a dedicated MessageChannel. The application receives no bearer token. Stop or navigation closes the channel. The browser executes the accepted frontend outside Bubblewrap, so launch requires explicit user confirmation.
+
+The optional fetch bridge forwards a method, local relative path and JSON body only. The dashboard chooses the mission, revision, accepted job, Python module, action and data version. It serializes requests and caps a preview at 50. Each request reconstructs the accepted tree and runs a FastAPI test client inside a networkless Bubblewrap process. The runtime validates the response envelope, discards headers and saves validated files only on HTTP 2xx. The downloaded ZIP contains no bridge. Existing source modules may be selected in a follow-up that changed only part of the application.
+
+The SQLite viewer mounts a disposable copy of one saved file in a separate sandbox. The reader opens it read-only and immutable with trusted schema disabled. It restricts selection to ordinary tables and visible stored columns, quotes identifiers and binds the page offset. The API accepts no SQL. Nonempty journal or WAL files block inspection. Pages are bounded to 25 rows, 20 columns and 160 displayed characters per text cell. The reader returns no binary contents.
 
 ## Local classification experiments
 
