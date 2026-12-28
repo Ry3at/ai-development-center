@@ -166,13 +166,28 @@ class Studio(Management):
                 result["workflow"] = json.loads(origin[0])
         return result
 
+    @staticmethod
+    def file_preview(source, project, names, index, outputs):
+        require(0 <= index < len(names), "Unknown project file")
+        path = names[index]
+        data = outputs.get(path)
+        if data is None:
+            data = workspace.git(source, "cat-file", "blob", project["base"] + ":" + path)
+        text = data[:PREVIEW].decode("utf-8", errors="ignore")
+        return dict(text=text, truncated=len(data) > PREVIEW, editable="\0" not in text and text.encode() == data)
+
     def preview(self, name, index):
         with missions.database(self.home) as db:
             source, row = self.project(db, name)
-            names = json.loads(row["files"])
-            require(0 <= index < len(names), "Unknown project file")
-            data = workspace.git(source, "cat-file", "blob", row["base"] + ":" + names[index])
-            return dict(text=data[:PREVIEW].decode("utf-8", errors="ignore"), truncated=len(data) > PREVIEW)
+            return self.file_preview(source, row, json.loads(row["files"]), index, {})
+
+    def delivery_source(self, name, revision, job, index=None):
+        with missions.database(self.home) as db:
+            _, source, project, (outputs, removed, _) = self.delivery_tree(db, name, revision, job)
+            names = sorted((set(json.loads(project["files"])) - removed) | outputs.keys())
+            if index is None:
+                return dict(files=names, changed=sorted(outputs))
+            return self.file_preview(source, project, names, index, outputs)
 
     def new_project(self, db, body):
         name = body.get("project")
@@ -337,30 +352,38 @@ class Studio(Management):
         source, project = self.project(db, body["parent"])
         require(body["base"] == project["base"], "Stale edit. Reopen the file")
         names = json.loads(project["files"])
+        self.clone(source, project, root)
+        return self.commit_edit(db, body, root, project["name"], names)
+
+    @staticmethod
+    def commit_edit(db, body, root, parent, names):
         name, text = filename(body["file"]), body["text"]
         require(name in names and isinstance(text, str) and text.strip() and "\0" not in text
                 and len(text.encode()) <= PREVIEW, "Edit an existing nonempty UTF-8 file up to 32 KiB")
-        old = workspace.git(source, "cat-file", "blob", project["base"] + ":" + name)
-        require(len(old) <= PREVIEW and old != text.encode(), "Change a file with a complete preview")
-        self.clone(source, project, root)
+        old = workspace.git(root, "cat-file", "blob", "HEAD:" + name)
+        require(len(old) <= PREVIEW and b"\0" not in old and old.decode(errors="ignore").encode() == old
+                and old != text.encode(), "Change a file with a complete UTF-8 preview")
         target = root / name
         require(target.is_file() and target.resolve() == target, "Invalid source file")
         target.write_bytes(text.encode())
         require(sum((root / n).stat().st_size for n in names) <= MAX_TOTAL, "Limit the project to 16 MiB")
         workspace.git(root, "add", "--", name)
         workspace.git(root, "commit", "-qm", "Local edit of " + name)
-        db.execute("INSERT INTO workspace_edits VALUES(?,?,?)", (body["project"], project["name"], name))
+        db.execute("INSERT INTO workspace_edits VALUES(?,?,?)", (body["project"], parent, name))
         return workspace.revision(root), names
 
-    def continue_project(self, db, body, root):
-        require(set(body) == {"action", "project", "mission", "revision", "job"},
-                "Specify the accepted mission, revision and job")
-        row = self.current(db, body["mission"])
-        require(type(body["revision"]) is int and body["revision"] == row["n"] and body["job"] == row["job"],
+    def delivery_tree(self, db, name, revision, job):
+        row = self.current(db, name)
+        require(type(revision) is int and revision == row["n"] and job == row["job"],
                 "Stale mission revision or job")
-        parent = self.members[row["name"]]["workspace"]
-        source, project = self.project(db, parent)
-        _, _, patch = self.accepted(db, row)
+        source, project = self.project(db, self.members[name]["workspace"])
+        return row, source, project, self.accepted(db, row)
+
+    def continue_project(self, db, body, root):
+        fields = {"action", "project", "mission", "revision", "job"}
+        require(set(body) in (fields, fields | {"file", "text"}),
+                "Specify the accepted mission, revision and job")
+        row, source, project, (_, _, patch) = self.delivery_tree(db, body["mission"], body["revision"], body["job"])
         self.clone(source, project, root)
         workspace.git(root, "apply", "--index", "-", data=patch)
         require(workspace.difference(root) == patch, "Follow-up differs from the accepted result")
@@ -369,7 +392,9 @@ class Studio(Management):
                 "Follow-up exceeds 64 files or 16 MiB. Download the ZIP and select fewer inputs")
         workspace.git(root, "commit", "-qm", f"Accepted {row['name']} r{row['n']} job {row['job']}")
         db.execute("INSERT INTO workspace_parents VALUES(?,?,?,?,?)",
-                   (body["project"], parent, row["name"], row["n"], row["job"]))
+                   (body["project"], project["name"], row["name"], row["n"], row["job"]))
+        if "file" in body:
+            return self.commit_edit(db, body, root, project["name"], names)
         return workspace.revision(root), names
 
     def archive(self, name):

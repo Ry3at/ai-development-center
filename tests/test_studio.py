@@ -155,6 +155,9 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         app = dict(action="run_app", mission="sum", revision=1, job=job, entry="add.py",
                    mode="data", options=[], version=0)
         data_path = f"/v1/workspace/sum/runtime/{job}"
+        source = f"/v1/workspace/sum/source/1/{job}"
+        self.assertEqual((await self.client.get(source)).status_code, 409)
+        self.assertEqual((await self.client.get(source + "/0")).status_code, 409)
         inspect = dict(action="inspect_data", mission="sum", revision=1, job=job, version=0,
                        file="store.db", table=None, offset=0)
         launch = dict(action="launch_angular", mission="sum", revision=1, job=job)
@@ -165,6 +168,28 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         await self.post(preview, 409)
         await self.post(follow, 409)
         await self.post(dict(decision, action="accept", digest=result["digest"], job=job), path="/v1/management")
+        for suffix in ("", "/0"):
+            self.assertEqual((await self.session(False).get(source + suffix)).status_code, 403)
+        for invalid in (source + "/-1", source + "/2", source + "x", source.replace("/1/", "/2/")):
+            self.assertEqual((await self.client.get(invalid)).status_code, 409)
+        self.assertEqual((await self.client.get(source)).json(),
+                         {"files": ["add.py", "notes.md"], "changed": ["add.py"]})
+        delivered = (await self.client.get(source + "/0")).json()
+        self.assertTrue(delivered["editable"])
+        self.assertIn("return a+b", delivered["text"])
+        self.assertEqual((await self.client.get(source + "/1")).json()["text"], "PRIVATE")
+        edit = dict(follow, project="custom", file="add.py", text="def add(a,b): return a + b\n")
+        for change in (dict(file="missing"), dict(text=delivered["text"]), dict(job="wrong")):
+            await self.post(dict(edit, **change), 409)
+        await self.post(edit)
+        custom = self.root / "state-workspaces/custom"
+        self.assertEqual((custom / "add.py").read_text(), edit["text"])
+        self.assertEqual((custom / "notes.md").read_text(), "PRIVATE")
+        self.assertEqual(workspace.git(custom, "show", "HEAD^:add.py").decode(), delivered["text"])
+        self.assertEqual((await self.client.get(source + "/0")).json(), delivered)
+        copy = (await self.client.get("/v1/workspace")).json()[0]
+        self.assertEqual(copy["edit"]["file"], "add.py")
+        self.assertEqual(copy["origin"]["job"], job)
         for change in (dict(revision=2), dict(entry="../add.py"), dict(args="bash"), dict(tests=True),
                        dict(job="other"), dict(command="anything"), dict(entry="other.py")):
             await self.post(dict(preview, **change), 409)
@@ -209,6 +234,8 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         (self.home / "jobs" / job / "result.patch").write_text("changed")
         await self.post(dict(app, version=1), 409)
         await self.post(dict(follow, project="tampered"), 409)
+        self.assertEqual((await self.client.get(source)).status_code, 409)
+        self.assertEqual((await self.client.get(source + "/1")).status_code, 409)
         await self.post(preview, 409)
         self.assertFalse((child.parent / "tampered").exists())
         self.assertEqual((await self.client.get(path)).status_code, 409)

@@ -156,6 +156,11 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     def workspace_preview(name: str, index: int):
         return studio().preview(name, index)
 
+    @app.get("/v1/workspace/{name}/source/{revision}/{job}")
+    @app.get("/v1/workspace/{name}/source/{revision}/{job}/{index}")
+    def delivery_source(name: str, revision: int, job: str, index: int | None = None):
+        return studio().delivery_source(name, revision, job, index)
+
     @app.get("/v1/workspace/{name}/runtime/{job}")
     def runtime_info(name: str, job: str):
         return runtime.read(studio(), name, job)
