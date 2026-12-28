@@ -75,8 +75,17 @@ print(p.read_text())
         self.assertEqual((reason, owner), ("BEHAVIOR_FAILED", "code"))
         self.checks["examples"][1]["expect"] = "$HOME!"
         self.assertEqual(await acceptance.verify(self.supervisor, self.root, 2), ("", "", None))
-        self.assertEqual([r["passed"] for r in acceptance.evidence(self.run.db)], [1, 0, 1, 1])
+        self.assertEqual([r["passed"] for r in self.run.behavior()], [1, 0, 1, 1])
         self.assertFalse((self.root/"data").exists())
+
+    async def test_truncated_output_cannot_match_expected_suffix(self):
+        self.supervisor.sandbox = isolation.probe(self.root.parent)
+        (self.root/"main.py").write_text("print('wrong' + ' '*5000 + 'ok')")
+        self.checks["examples"] = [dict(entry="main.py", args=[], expect="ok")]
+        reason, _, owner = await acceptance.verify(self.supervisor, self.root, 1)
+        self.assertEqual(reason, "BEHAVIOR_FAILED")
+        self.assertIsNone(owner)
+        self.assertEqual(self.run.behavior()[0]["status"], "Output truncated or redacted")
 
     @unittest.skipUnless((runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
     async def test_no_success_for_skipped_empty_or_incomplete_suite(self):

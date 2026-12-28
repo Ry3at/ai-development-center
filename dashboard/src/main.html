@@ -211,6 +211,12 @@
                 @for(result of a.tests;track $index){
                   <p class="test-result" [class.problem]="!result.passed">{{a.task}} · {{testSummary(result)}}</p>
                 }
+                @for(check of a.behavior;track check.step){
+                  <p class="test-result" [class.problem]="check.status!=='Passed'">
+                    {{check.kind}} {{check.step}} · {{check.status}}
+                    @if(check.kind==='pytest'){ · {{check.passed}}/{{check.total}} passed}
+                  </p>
+                }
                 @if(a.hint){<p class="hint">{{a.hint}}</p>}
               }
             } @else {<p>Work has not started.</p>}

@@ -525,6 +525,9 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         data, result = await self.guided_job(b"import add\ndef test_sum(): assert add.add(1,2)==3, 'PRIVATE'\n")
         self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", data["attempts"])
         self.assertEqual([a["role"] for a in data["attempts"]], ["software", "gate", "debug", "gate", "review"])
+        self.assertEqual(data["attempts"][1]["behavior"], [
+            dict(kind="pytest", step=1, total=1, passed=0, status="Test failure")])
+        self.assertEqual(data["attempts"][3]["behavior"][0]["status"], "Passed")
         self.assertEqual([(e["attempt"], e["passed"], e["total"]) for e in result["evidence"]],
                          [(1, 0, 1), (2, 1, 1)])
         self.assertIn("return a+b", result["patch"])

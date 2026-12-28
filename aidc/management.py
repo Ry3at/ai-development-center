@@ -3,7 +3,7 @@ import hashlib
 import json
 import time
 
-from . import acceptance, agents, missions, planner, portfolio, queue, quota, routing, usage
+from . import agents, missions, planner, portfolio, queue, quota, routing, usage
 from .config import Problem, load_config
 from .dashboard import PATCH_LIMIT, record
 from .spec import require
@@ -87,7 +87,7 @@ class Management:
                 result.update(behavior=meta["behavior"], evidence=[])
                 if row["job"] and state != "MISSING":
                     with record(self.home, row["job"]) as run:
-                        result["evidence"] = acceptance.evidence(run.db)
+                        result["evidence"] = run.behavior()
             if state == "AWAITING_ACCEPTANCE":
                 with record(self.home, row["job"]) as run:
                     path = run.path / "result.patch"

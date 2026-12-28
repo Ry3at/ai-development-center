@@ -82,6 +82,24 @@ def launch(home, root, entry, mode, options, files):
     return asyncio.run(launch_async(home, root, entry, mode, options, files, isolation.probe(home)))
 
 
+class ExampleCapture(process.Capture):
+    """Compare the complete console response locally. Never accept a truncated or scrubbed suffix."""
+    def __init__(self):
+        super().__init__(False)
+        self.overflow = False
+
+    def line(self, text, stderr):
+        if len(self.tail) + len(text) + 1 > 4000:
+            self.overflow = True
+        super().line(text, stderr)
+
+    def result(self, code, reason, start):
+        outcome = super().result(code, reason, start)
+        if not outcome.reason and (self.overflow or outcome.tail != self.tail):
+            outcome.reason = "INCOMPLETE_OUTPUT"
+        return outcome
+
+
 async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass_fds=(), timeout=12, audit=False):
     validate(mode, entry, options)
     require(wrapper, "Application checks require isolated verification")
@@ -100,12 +118,14 @@ async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass
             extra.extend(["--ro-bind", str(seed), "/seed", "--size", str(16*1024**2), "--tmpfs", "/data",
                           "--bind", str(result), "/result"])
         cmd = isolation.check_command(wrapper, root, ["/usr/bin/python3", "-I", "-S", "-B", "/runner.py",
-                                                      "audit" if audit else mode, entry, json.dumps(options)], readonly=True)
+                                                      "audit" if audit and mode == "pytest" else mode,
+                                                      entry, json.dumps(options)], readonly=True)
         pos = cmd.index("--")
         cmd[pos:pos] = extra
         tmpfs = cmd.index("--tmpfs")
         cmd[tmpfs:tmpfs] = ["--size", str(32*1024**2)]
-        outcome = await process.execute(cmd, root, timeout=min(timeout, 12), pass_fds=pass_fds)
+        capture = ExampleCapture() if audit and mode == "data" else None
+        outcome = await process.execute(cmd, root, timeout=min(timeout, 12), pass_fds=pass_fds, capture=capture)
         report = dict(code=outcome.code, output=outcome.tail, reason=outcome.reason, seconds=round(outcome.elapsed, 3))
         if mode == "data" and not outcome.reason and outcome.code == 0:
             require(0 < result.stat().st_size <= 6*1024**2, "No valid runtime data returned")

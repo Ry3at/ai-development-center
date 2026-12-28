@@ -19,7 +19,11 @@ interface Resources {
   configured:number; slots:number; cpu:number; available:number; disk:number; token_limit:number|null;
 }
 interface TestResult {total:number;problems:number;skipped:number;passed:boolean}
-interface Attempt { last_activity?:number|null; tests?:TestResult[]; model?:string; role?:string|null; usage:Usage|null; task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string }
+interface Attempt {
+  behavior?:{kind:string;step:number;total:number;passed:number;status:string}[];
+  last_activity?:number|null; tests?:TestResult[]; model?:string; role?:string|null; usage:Usage|null;
+  task:string; n:number; start:number; end:number|null; reason:string|null; event_count:number; hint:string;
+}
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {

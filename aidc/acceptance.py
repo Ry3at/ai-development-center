@@ -46,12 +46,6 @@ def target(tasks, path):
     return next(iter(direct)) if len(direct) == 1 else None
 
 
-def evidence(db):
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='behavior'").fetchone():
-        return []
-    return [dict(row) for row in db.execute("SELECT * FROM behavior ORDER BY attempt, step")]
-
-
 def record(run, attempt, step, kind, entry, status, total=0, passed=0, line=0):
     with run.db:
         run.db.execute("""CREATE TABLE IF NOT EXISTS behavior(
@@ -73,7 +67,7 @@ async def verify(supervisor, path, attempt):
             result, files = await runtime.launch_async(
                 run.path, path, entry, "data" if example else "pytest",
                 example["args"] if example else [], data if example else {}, supervisor.sandbox,
-                pass_fds=supervisor.worker_fds, timeout=supervisor.cfg["check_seconds"], audit=not example)
+                pass_fds=supervisor.worker_fds, timeout=supervisor.cfg["check_seconds"], audit=True)
         except Problem:
             record(run, attempt, step, kind, entry, "Runtime unavailable or invalid data")
             return "RUNTIME_ERROR", "", None
@@ -84,6 +78,8 @@ async def verify(supervisor, path, attempt):
             data = files
             total, passed = 1, int(ok)
             status = "Passed" if ok else ("Output mismatch" if files is not None else "Execution failed")
+            if result["reason"] == "INCOMPLETE_OUTPUT":
+                status = "Output truncated or redacted"
             repairable = files is not None or result["reason"] == "EXIT_ERROR"
             feedback = "CLI example failed. Expected exit zero. Approved sequence: " + json.dumps(
                 checks["examples"][:step], ensure_ascii=False)

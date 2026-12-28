@@ -67,12 +67,16 @@ def details(run, after=0):
     metering = run.metering()
     assignments = run.assignments()
     stages = {t["id"]: t for t in meta["spec"]["tasks"]}
+    behavior = run.behavior() if "behavior" in meta else []
     for item in attempts:
         item["role"] = assignments.get((item["task"], item["n"]), stages[item["task"]].get("role"))
         item["model"] = model_for(meta, item["role"])
         if meta.get("workspace"):
             folder = run.path / item["task"] / str(item["n"])
             item["tests"] = functional.evidence(folder, stages[item["task"]]["checks"])
+            if item["task"] == "mission-check" and behavior:
+                item["behavior"] = [{k: row[k] for k in ("kind", "step", "total", "passed", "status")}
+                                    for row in behavior if row["attempt"] == item["n"]]
         usage = metering.get((item["task"], item["n"]))
         item["usage"] = vars(usage) if usage else None
         item["hint"] = HINTS.get(item["reason"], "")

@@ -186,6 +186,11 @@ class Run:
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repairs'").fetchone():
             return self.db.execute("SELECT patch,issue FROM repairs WHERE task=?", (key,)).fetchone()
 
+    def behavior(self):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='behavior'").fetchone():
+            return []
+        return [dict(row) for row in self.db.execute("SELECT * FROM behavior ORDER BY attempt, step")]
+
     def event(self, key, state, note):
         now = time.time()
         self.db.execute("INSERT INTO events(ts,task,state,note) VALUES(?,?,?,?)", (now, key, state, note))
@@ -315,6 +320,9 @@ class Run:
                   f"{(r['seconds'] or 0):.2f}s  {r['reason'] or ''}{activity}")
             if r["state"] == "FAILED" and r["reason"] in HINTS:
                 print("   ", HINTS[r["reason"]])
+        for item in self.behavior():
+            print(f"  Check {item['attempt']}.{item['step']} {item['kind']} {item['entry']}  "
+                  f"{item['status']} ({item['passed']}/{item['total']})")
         usage = self.total_usage()
         if usage.steps:
             print("  OpenCode", usage.summary())
