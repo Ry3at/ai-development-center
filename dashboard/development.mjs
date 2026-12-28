@@ -58,7 +58,8 @@ try{
   await button('Start with OpenCode').click();
   await workspace.getByText('Which operation?',{exact:true}).waitFor();
   assert.equal(await page.locator('.row').count(),0);
-  const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',tasks:[
+  const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',
+    examples:['3','6'].map(expect=>({entry:'add.py',args:['-5','8','--save'],expect})),tasks:[
     {role:'software',file:'add.py',prompt:'Build a CLI taking two integer arguments',after:[]},
     {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']},
     {role:'software',file:'api.py',prompt:'Build a FastAPI endpoint',after:[]},
@@ -81,6 +82,10 @@ try{
   await status('DRAFT');
   await button('Review plan').click();
   await manager.getByText('Requires task1',{exact:true}).waitFor();
+  const checks=manager.locator('.behavior');
+  await checks.getByText('Run pytest · test_add.py').waitFor();
+  await checks.getByText(/Expected "6"/).waitFor();
+  await mobile();
   await manager.getByRole('checkbox').check();
   confirm();
   await button('Approve and queue').click();
@@ -93,6 +98,10 @@ try{
   await button(/^Manage app-/).click();
   await button('Review result').click();
   await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();
+  await checks.getByText(/Attempt 1 .* CLI 2 .* Output mismatch/).waitFor();
+  await checks.getByText(/Attempt 2 .* CLI 2 .* Passed/).waitFor();
+  await checks.getByText(/Attempt 2 .* pytest .*1\/1 passed/).waitFor();
+  assert((await manager.locator('pre.result').textContent()).includes('sum(n)'));
   assert.equal(await button('Run Python').count(),0);
   await manager.getByRole('checkbox').check();
   confirm();

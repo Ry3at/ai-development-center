@@ -21,7 +21,12 @@ elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
 elif (root / "cli-team").exists():
-    if agent == "aidc-software" and "src/main.ts" in prompt:
+    if agent == "aidc-debug":
+        assert "BEHAVIOR_FAILED" in prompt and "CLI example failed" in prompt
+        assert Path("test_add.py").is_file() and not Path("saved.db").exists()
+        source = Path("add.py")
+        source.write_text(source.read_text().replace("max(n)", "sum(n)"))
+    elif agent == "aidc-software" and "src/main.ts" in prompt:
         Path("src").mkdir(exist_ok=True)
         Path("src/main.ts").write_text("""import {Component} from '@angular/core';
 import {bootstrapApplication} from '@angular/platform-browser';
@@ -51,7 +56,7 @@ if __name__ == '__main__':
         conn.execute('CREATE TABLE IF NOT EXISTS sums(n INTEGER)')
         conn.execute('INSERT INTO sums VALUES (?)', (total,))
         conn.commit()
-        total = conn.execute('SELECT sum(n) FROM sums').fetchone()[0]
+        total = conn.execute('SELECT max(n) FROM sums').fetchone()[0]
         conn.close()
     print(total)
 """)
