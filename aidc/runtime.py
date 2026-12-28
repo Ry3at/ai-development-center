@@ -79,8 +79,12 @@ def validate(mode, entry, options):
 
 
 def launch(home, root, entry, mode, options, files):
+    return asyncio.run(launch_async(home, root, entry, mode, options, files, isolation.probe(home)))
+
+
+async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass_fds=(), timeout=12, audit=False):
     validate(mode, entry, options)
-    wrapper = isolation.probe(home)
+    require(wrapper, "Application checks require isolated verification")
     with tempfile.TemporaryDirectory(dir=home) as tmp:
         seed, result = Path(tmp)/"seed", Path(tmp)/"result"
         seed.mkdir()
@@ -96,12 +100,12 @@ def launch(home, root, entry, mode, options, files):
             extra.extend(["--ro-bind", str(seed), "/seed", "--size", str(16*1024**2), "--tmpfs", "/data",
                           "--bind", str(result), "/result"])
         cmd = isolation.check_command(wrapper, root, ["/usr/bin/python3", "-I", "-S", "-B", "/runner.py",
-                                                      mode, entry, json.dumps(options)], readonly=True)
+                                                      "audit" if audit else mode, entry, json.dumps(options)], readonly=True)
         pos = cmd.index("--")
         cmd[pos:pos] = extra
         tmpfs = cmd.index("--tmpfs")
         cmd[tmpfs:tmpfs] = ["--size", str(32*1024**2)]
-        outcome = asyncio.run(process.execute(cmd, root, timeout=12))
+        outcome = await process.execute(cmd, root, timeout=min(timeout, 12), pass_fds=pass_fds)
         report = dict(code=outcome.code, output=outcome.tail, reason=outcome.reason, seconds=round(outcome.elapsed, 3))
         if mode == "data" and not outcome.reason and outcome.code == 0:
             require(0 < result.stat().st_size <= 6*1024**2, "No valid runtime data returned")

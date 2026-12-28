@@ -11,6 +11,8 @@ EVENT_TYPES = frozenset({"step_start", "step_finish", "tool_use", "text", "text_
                          "reasoning", "error", "session.error", "heartbeat", "ping", "server.heartbeat"})
 
 HINTS = {
+    "BEHAVIOR_FAILED": "Application check failed. Inspect the mission's behavior checks and repair attempts.",
+    "RUNTIME_ERROR": "Check the isolated Python runtime, requirements-runtime.txt and data file limits.",
     "REVIEW_REJECTED": "Reviewer rejected the changes. Inspect the private review.json in the attempt folder.",
     "REVIEW_UNSUPPORTED": "Review requires a UTF-8 text diff up to 64 KiB. Split the work or review binary files manually.",
     "INVALID_REVIEW": "The reviewer did not return a valid decision.",

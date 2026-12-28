@@ -496,6 +496,50 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")
 
+    async def guided_job(self, suite):
+        self.project["files"].append(upload("tests/test_add.py", suite))
+        await self.create()
+        (self.root / "retry").touch()
+        proposal = dict(title="Math", summary="Add numbers", tasks=[
+            dict(file="add.py", role="software", prompt="Add integers", after=[])])
+        (self.root / "proposal.json").write_text(json.dumps(proposal))
+        mission = (await self.post(self.development_request()))["mission"]
+        path = "/v1/management/" + mission
+        draft = (await self.client.get(path)).json()
+        self.assertEqual(draft["behavior"], dict(suites=["tests/test_add.py"], examples=[]))
+        job = (await self.post(dict(action="approve", mission=mission, revision=1, job=None),
+                               path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(200):
+            await asyncio.sleep(.1)
+            data = (await self.client.get("/v1/jobs/" + job)).json()
+            if data["state"] in ("PASSED", "FAILED"):
+                break
+        result = (await self.client.get(path)).json()
+        self.assertNotIn("PRIVATE", json.dumps(data))
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        return data, result
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_behavior_repairs_before_review(self):
+        data, result = await self.guided_job(b"import add\ndef test_sum(): assert add.add(1,2)==3, 'PRIVATE'\n")
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", data["attempts"])
+        self.assertEqual([a["role"] for a in data["attempts"]], ["software", "gate", "debug", "gate", "review"])
+        self.assertEqual([(e["attempt"], e["passed"], e["total"]) for e in result["evidence"]],
+                         [(1, 0, 1), (2, 1, 1)])
+        self.assertIn("return a+b", result["patch"])
+        self.assertNotIn("return a-b", result["patch"])
+        self.assertNotIn("test_add.py", result["patch"])
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_behavior_exhaustion_blocks_delivery(self):
+        data, result = await self.guided_job(b"def test_impossible(): assert False, 'PRIVATE'\n")
+        self.assertEqual(result["state"], "FAILED", data["attempts"])
+        self.assertEqual([a["role"] for a in data["attempts"]], ["software", "gate", "debug", "gate"])
+        self.assertEqual([r["status"] for r in result["evidence"]], ["Test failure"] * 2)
+        self.assertNotIn("patch", result)
+        self.assertFalse((self.home/"jobs"/result["job"]/"result.patch").exists())
+
     async def test_development_conversation_and_draft(self):
         await self.create()
         body = self.development_request()

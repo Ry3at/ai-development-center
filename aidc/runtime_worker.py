@@ -18,10 +18,32 @@ def command(entry, args):
         runpy.run_path(str(path.resolve()), run_name="__main__")
 
 
-def run_pytest(entry):
+class Audit:
+    """Report only counts and the first failing test's definition line."""
+    total = passed = failures = skipped = line = 0
+
+    def pytest_collection_finish(self, session):
+        self.total = len(session.items)
+
+    def pytest_runtest_logreport(self, report):
+        if report.skipped or hasattr(report, "wasxfail"):
+            self.skipped += 1
+        elif report.failed:
+            self.failures += 1
+            if not self.line and report.location[1] is not None:
+                self.line = report.location[1] + 1
+        elif report.when == "call" and report.passed:
+            self.passed += 1
+
+
+def run_pytest(entry, audit):
     import pytest
+    counts = Audit()
     status = pytest.main(["-q", "-p", "no:cacheprovider", "--disable-plugin-autoload", "-c", "/dev/null",
-                          "--rootdir=/work", "--confcutdir=/work", "--tb=short", entry])
+                          "--rootdir=/work", "--confcutdir=/work", "--tb=short", entry],
+                         plugins=[counts] if audit else [])
+    if audit:
+        print("\nAIDC_AUDIT", counts.total, counts.passed, counts.failures, counts.skipped, counts.line, flush=True)
     sys.exit(int(status))
 
 
@@ -46,8 +68,8 @@ def main():
     mode, entry, raw = sys.argv[1:]
     options = json.loads(raw)
     sys.path.extend(["/packages", "/work"])
-    if mode == "pytest":
-        run_pytest(entry)
+    if mode in ("pytest", "audit"):
+        run_pytest(entry, mode == "audit")
     if mode == "api":
         request(entry, options)
         return

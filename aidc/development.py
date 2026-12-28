@@ -4,7 +4,7 @@ import json
 from pathlib import PurePosixPath
 import uuid
 
-from . import agents, missions, planner
+from . import acceptance, agents, missions, planner
 from .config import load_config
 from .spec import require
 
@@ -46,13 +46,18 @@ def message(request, files, thread, include):
         "Keep flags, schemas and data formats consistent across workers. "
         "Put Python tests in test_*.py and make them exercise user-visible behavior and invalid inputs. "
         "Give QA and documentation workers dependencies on the implementation they verify or describe. "
+        "For a Python CLI include one to six independent examples with literal string arguments and exact "
+        "expected console output after trimming. Each step must exit zero. Examples share disposable data "
+        "in order. Use only synthetic inputs. Specify the same CLI interface in the implementation task. "
+        "Otherwise use an empty examples array. "
         "Include behavior, interfaces and acceptance criteria in standalone instructions. "
         "Choose 1 to 12 editable files, one worker per file, in prerequisite order. "
         "Use relative paths, supply earlier file paths in after, never assign existing test_*.py files. "
         "Choose roles from " + ", ".join(agents.WORKERS) + ". "
         "No commands, checks, tools, credentials or other fields. "
         'Return exactly {"title":"short title","summary":"explain the design and how to verify it",'
-        '"tasks":[{"file":"path","role":"software","after":[],"prompt":"instructions"}]}.\n'
+        '"tasks":[{"file":"path","role":"software","after":[],"prompt":"instructions"}],'
+        '"examples":[{"entry":"proposed Python path","args":["literal"],"expect":"output"}]}.\n'
         + json.dumps(data, ensure_ascii=False))
 
 
@@ -102,7 +107,7 @@ def develop(studio, db, body):
     if set(reply) == {"question"}:
         answer = prose(reply["question"], 2000)
     else:
-        require(set(reply) == {"title", "summary", "tasks"}, "Invalid development plan fields")
+        require(set(reply) - {"examples"} == {"title", "summary", "tasks"}, "Invalid development plan fields")
         answer = prose(reply["summary"], 2000)
         outputs = assignments(reply["tasks"], files)
         name = project[:27] + "-" + uuid.uuid4().hex[:10]
@@ -117,6 +122,7 @@ def develop(studio, db, body):
         spec = planner.assemble(brief, items)
         missions.add_review(brief, spec)
         policy = studio.policy(cfg, row, dict(workers=1), source)
+        policy["behavior"] = acceptance.plan(files, outputs, reply.get("examples", []))
         studio.insert_draft(db, name, brief, policy, spec, folder.name)
     db.execute("INSERT INTO development_turns VALUES(?,?,?,?,?,?)",
                (project, turn+1, request, answer, name, folder.name))

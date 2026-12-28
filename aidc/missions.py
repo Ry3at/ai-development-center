@@ -340,6 +340,9 @@ def create(home, db, cfg, args):
 def approve(home, db, cfg, row):
     meta = snapshot(db, row)
     check_policy(meta, cfg)
+    if meta.get("behavior", {}).get("suites"):
+        from .runtime import PACKAGES
+        require((PACKAGES/"pytest").is_dir(), "Install requirements-runtime.txt before approving Python suites")
     require(resources(home)["disk"] >= 1, "Free at least 1 GiB before queueing")
     job = new_job_id()
     # Reserve once under the state lock. A lost job cannot silently grant another attempt budget.

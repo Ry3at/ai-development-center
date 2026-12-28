@@ -3,7 +3,7 @@ import hashlib
 import json
 import time
 
-from . import agents, missions, planner, portfolio, queue, quota, routing, usage
+from . import acceptance, agents, missions, planner, portfolio, queue, quota, routing, usage
 from .config import Problem, load_config
 from .dashboard import PATCH_LIMIT, record
 from .spec import require
@@ -83,6 +83,11 @@ class Management:
                           base=meta["base"], model=meta["model"], attempts=meta["attempts"],
                           policy=meta.get("policy", {}), isolated=meta["isolate_checks"],
                           lesson_ids=[item["id"] for item in meta.get("lessons", [])])
+            if "behavior" in meta:
+                result.update(behavior=meta["behavior"], evidence=[])
+                if row["job"] and state != "MISSING":
+                    with record(self.home, row["job"]) as run:
+                        result["evidence"] = acceptance.evidence(run.db)
             if state == "AWAITING_ACCEPTANCE":
                 with record(self.home, row["job"]) as run:
                     path = run.path / "result.patch"
@@ -219,6 +224,8 @@ class Management:
                                          "isolate_checks", "require_service")}
         if "workspace" in parent:
             policy["workspace"] = parent["workspace"]
+        if "behavior" in parent:
+            policy["behavior"] = parent["behavior"]
         policy["policy"] = settings
 
         source = db.execute("SELECT brief FROM missions WHERE name=?", (parent["mission"],)).fetchone()

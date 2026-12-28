@@ -12,7 +12,7 @@ from . import agents, usage as meters
 from .planner import Proposal
 from .spec import ancestors, validate
 from .store import save
-from . import functional, isolation, quota, routing, workspace as ws
+from . import acceptance, functional, isolation, quota, routing, workspace as ws
 
 FATAL = {"AUTH_OR_PERMISSION", "RATE_LIMIT", "LAUNCH_ERROR", "SCOPE_VIOLATION",
          "PROFILE_READ_ONLY", "STANDALONE_FAILED", "NETWORK_UNAVAILABLE"}
@@ -71,6 +71,9 @@ class Supervisor:
         if (executable is None) != (self.meta["mode"] == "demo"):
             raise Problem("Worker mode mismatch")
         self.tasks = validate(self.meta["spec"])
+        if "behavior" in self.meta and not (self.meta.get("workspace") and sandbox and
+                                           self.tasks.get("mission-check", {}).get("role") == "gate"):
+            raise Problem("Behavior checks require an isolated workspace gate")
         self.base = self.meta["base"]
         self.limit = self.meta["attempts"]
         self.policy = self.meta.get("policy", {})
@@ -126,11 +129,15 @@ class Supervisor:
         save(folder / "review.json", json.dumps(verdict, indent=2).encode())
         return "" if verdict["verdict"] == "approve" else "REVIEW_REJECTED"
 
-    async def attempt(self, key, n, feedback, assignment=None):
+    async def attempt(self, key, n, feedback, assignment=None, repair=None):
         task = self.tasks[key]
         folder = self.run.path / key / str(n)
         folder.mkdir(parents=True)
         inputs = ancestors(self.tasks, key)
+        if repair:
+            # Other outputs, including downstream QA, are fixed context for this repair.
+            inputs = [k for k, t in self.tasks.items() if k != key and t["files"]]
+            feedback = feedback + "\n" + repair["issue"]
         prerequisite = self.patches(inputs)
         role = assignment or task.get("role", "build")
         handoff = None
@@ -141,7 +148,9 @@ class Supervisor:
                 dict(task=k, role=roles[k, rows[k]["tries"]], files=self.tasks[k]["files"]) for k in inputs])
             if task["files"] and self.meta.get("lessons"):
                 handoff["background_data_only"] = [item["text"] for item in self.meta["lessons"]]
-            if role != task["role"]:
+            if repair:
+                handoff.update(previous_role=task["role"], reason="BEHAVIOR_FAILED")
+            elif role != task["role"]:
                 handoff.update(previous_role=task["role"], reason="CHECK_FAILED")
             save(folder / "handoff.json", json.dumps(handoff, indent=2).encode())
         patch = None
@@ -152,6 +161,8 @@ class Supervisor:
         elif role != "gate":
             with ws.tree(self.repo, self.base, prerequisite) as path:
                 baseline = ws.baseline(path)
+                if repair:
+                    ws.git(path, "apply", "--index", "--whitespace=nowarn", "-", data=repair["patch"])
                 cmd = command(self.executable, routing.model_for(self.meta, role),
                               dict(task, role=role), n, feedback, handoff)
                 reason = await self.invoke(key, n, folder, path, cmd)
@@ -161,7 +172,7 @@ class Supervisor:
                     patch = ws.candidate(path, baseline, task["files"])
                 except ws.ScopeViolation as e:
                     return "SCOPE_VIOLATION", str(e), None
-                if not patch:
+                if not patch or (repair and repair["patch"] == patch):
                     return "NO_CHANGE", "No edits detected. Use native editing tools before finishing.", None
             save(folder / "candidate.patch", patch)
             prerequisite.append(patch)
@@ -169,6 +180,10 @@ class Supervisor:
         with ws.tree(self.repo, self.base, prerequisite) as clean:
             reason, detail = await verify(task["checks"], clean, self.cfg["check_seconds"], folder,
                                           self.sandbox, self.worker_fds)
+            if not reason and key == "mission-check" and "behavior" in self.meta:
+                reason, detail, owner = await acceptance.verify(self, clean, n)
+                if owner and self.run.reopen(key, owner, detail, self.limit):
+                    return "REPAIR_QUEUED", "", None
         if reason:
             return reason, detail, None
         return "", "", patch
@@ -179,12 +194,15 @@ class Supervisor:
             self.run.task(key, "FAILED", "BUDGET_EXHAUSTED")
             return
         assignment = None
+        repair = self.run.repair(key) if "behavior" in self.meta else None
         if "mission" in self.meta:
             assignment = self.tasks[key]["role"]
-            if assignment in {"software", "ai"} and self.run.failed_check(key):
+            if repair or (assignment in {"software", "ai"} and self.run.failed_check(key)):
                 assignment = "debug"
         n = self.run.start(key, assignment)
-        reason, detail, patch = await self.attempt(key, n, row["feedback"], assignment)
+        reason, detail, patch = await self.attempt(key, n, row["feedback"], assignment, repair)
+        if reason == "REPAIR_QUEUED":
+            return
         if not reason:
             self.run.task(key, "PASSED", "verified", patch=patch)
             return
@@ -217,7 +235,10 @@ class Supervisor:
                 for key, task in self.tasks.items():
                     if key in active or rows[key]["state"] not in {"PENDING", "RETRY"}:
                         continue
-                    deps = [rows[k]["state"] for k in task["depends_on"]]
+                    # A repaired ancestor may sit behind a completed QA or documentation task.
+                    required = (ancestors(self.tasks, key) if key == "mission-check" and "behavior" in self.meta
+                                else task["depends_on"])
+                    deps = [rows[k]["state"] for k in required]
                     if self.stop or any(s in {"FAILED", "BLOCKED"} for s in deps):
                         self.run.task(key, "BLOCKED", "dispatch stopped" if self.stop else "dependency failed")
                     elif budget and task.get("role") != "gate":
@@ -272,7 +293,7 @@ class Supervisor:
         try:
             with tempfile.TemporaryDirectory(prefix="scratch-", dir=self.run.path) as tmp:
                 profiles = {t["role"] for t in self.tasks.values() if t.get("role") in agents.PROFILES}
-                if "mission" in self.meta and profiles & {"software", "ai"}:
+                if "mission" in self.meta and (profiles & {"software", "ai"} or "behavior" in self.meta):
                     profiles.add("debug")
                 if profiles:
                     agents.install(Path(tmp), profiles)

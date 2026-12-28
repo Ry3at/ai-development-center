@@ -165,6 +165,27 @@ class Run:
     def patch(self, key):
         return self.db.execute("SELECT patch FROM tasks WHERE id=?", (key,)).fetchone()[0]
 
+    def reopen(self, gate, key, feedback, limit):
+        """Invalidate the gate and one implementation together. Retain the original for repair."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rows = self.rows()
+            if (rows[gate]["state"] != "VERIFYING" or rows[key]["state"] != "PASSED"
+                    or max(rows[gate]["tries"], rows[key]["tries"]) >= limit):
+                return False
+            self.db.execute("CREATE TABLE IF NOT EXISTS repairs(task TEXT PRIMARY KEY, patch BLOB, issue TEXT)")
+            self.db.execute("INSERT OR REPLACE INTO repairs VALUES(?,?,?)", (key, self.patch(key), feedback))
+            self.db.execute("UPDATE attempts SET end=?,reason='BEHAVIOR_FAILED' WHERE task=? AND end IS NULL",
+                            (time.time(), gate))
+            self.db.execute("UPDATE tasks SET state='RETRY',patch=NULL,feedback='' WHERE id IN (?,?)", (key, gate))
+            self.event(gate, "RETRY", "Behavior check failed. Recheck after repair of " + key)
+            self.event(key, "RETRY", "Debugger requested by " + gate)
+        return True
+
+    def repair(self, key):
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repairs'").fetchone():
+            return self.db.execute("SELECT patch,issue FROM repairs WHERE task=?", (key,)).fetchone()
+
     def event(self, key, state, note):
         now = time.time()
         self.db.execute("INSERT INTO events(ts,task,state,note) VALUES(?,?,?,?)", (now, key, state, note))
