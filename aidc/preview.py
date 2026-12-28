@@ -1,8 +1,10 @@
 """Isolated application checks and builds on verified workspace deliveries."""
 import asyncio
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
+import zipfile
 
 from . import angular, functional, isolation, process, runtime, workspace
 from .spec import require
@@ -36,7 +38,7 @@ def launch(home, root, entry, args, tests):
 
 
 def run(studio, db, body):
-    building = body["action"] == "build_angular"
+    building = body["action"] in ("build_angular", "launch_angular")
     extended = body["action"] == "run_app"
     fields = {"action", "mission", "revision", "job"}
     if not building:
@@ -57,8 +59,11 @@ def run(studio, db, body):
             "Stale mission revision or job")
     source, project = studio.project(db, studio.members[row["name"]]["workspace"])
     outputs, removed, _ = studio.accepted(db, row)
-    require(building or entry in outputs, "Choose a changed Python file in the accepted delivery")
     names = (set(json.loads(project["files"])) - removed) | outputs.keys()
+    if extended and body["mode"] == "web":
+        require(entry in names and not functional.SUITE.fullmatch(Path(entry).name), "Choose a project API module")
+    else:
+        require(building or entry in outputs, "Choose a changed Python file in the accepted delivery")
     require(len(names) <= 64, "Preview supports up to 64 files")
     with tempfile.TemporaryDirectory(dir=studio.home) as tmp:
         root = Path(tmp)
@@ -75,7 +80,11 @@ def run(studio, db, body):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         if building:
-            return angular.build(studio.home, root)
+            bundle = angular.build(studio.home, root)
+            if body["action"] == "launch_angular":
+                with zipfile.ZipFile(BytesIO(bundle)) as archive:
+                    return dict(script=archive.read("app.js").decode(), css=archive.read("styles.css").decode())
+            return bundle
         if extended:
-            return runtime.execute(db, studio.home, root, entry, body)
+            return runtime.execute(db, studio.home, root, entry, body, names)
         return launch(studio.home, root, entry, args, tests)

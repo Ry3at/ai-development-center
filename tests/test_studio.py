@@ -140,6 +140,11 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         app = dict(action="run_app", mission="sum", revision=1, job=job, entry="add.py",
                    mode="data", options=[], version=0)
         data_path = f"/v1/workspace/sum/runtime/{job}"
+        inspect = dict(action="inspect_data", mission="sum", revision=1, job=job, version=0,
+                       file="store.db", table=None, offset=0)
+        launch = dict(action="launch_angular", mission="sum", revision=1, job=job)
+        await self.post(launch, 409)
+        await self.post(inspect, 409)
         self.assertEqual((await self.client.get(data_path)).status_code, 409)
         await self.post(app, 409)
         await self.post(preview, 409)
@@ -152,6 +157,11 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["code"], 0, result)
         self.assertEqual((await self.session(False).get(data_path)).status_code, 403)
         self.assertEqual((await self.client.get(data_path)).json()["version"], 0)
+        self.assertEqual((await self.client.get(data_path)).json()["modules"], ["add.py"])
+        await self.post(dict(launch, revision=2), 409)
+        for change in (dict(version=True), dict(job="wrong"), dict(file="../store.db"), dict(sql="SELECT 1")):
+            await self.post(dict(inspect, **change), 409)
+        await self.post(dict(app, mode="web", entry="other.py", options=dict(method="GET", path="/", body=None)), 409)
         for change in (dict(version=True), dict(job="wrong"), dict(revision=2), dict(options="command"),
                        dict(entry="../add.py"), dict(mode="pytest"), dict(mode="shell"), dict(extra=True)):
             await self.post(dict(app, **change), 409)

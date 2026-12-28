@@ -64,7 +64,7 @@ def request(entry, options, *, contract=False):
 
 def main():
     for key, limit in [(resource.RLIMIT_AS, 384*1024**2), (resource.RLIMIT_CPU, 6),
-                       (resource.RLIMIT_NPROC, 12 if sys.argv[1] in ("api", "contract") else 0),
+                       (resource.RLIMIT_NPROC, 12 if sys.argv[1] in ("api", "contract", "web") else 0),
                        (resource.RLIMIT_FSIZE, 6*1024**2), (resource.RLIMIT_CORE, 0), (resource.RLIMIT_NOFILE, 64)]:
         resource.setrlimit(key, (limit, limit))
     mode, entry, raw = sys.argv[1:]
@@ -79,7 +79,12 @@ def main():
     for item in Path("/seed").iterdir():
         Path(item.name).write_bytes(item.read_bytes())
     # Package detection and import always use the verified source tree.
-    if mode == "contract":
+    if mode == "web":
+        status, content = request(entry, options, contract=True)
+        if len(content) > 65536:
+            sys.exit("Local response exceeds 64 KiB")
+        text = content.decode("utf-8")
+    elif mode == "contract":
         status, content = request(entry, options, contract=True)
         try:
             body = json.dumps(json.loads(content), sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -100,7 +105,8 @@ def main():
         if total > 4*1024**2:
             sys.exit("Runtime data exceeds 4 MiB")
         files[path.name] = base64.b64encode(path.read_bytes()).decode()
-    Path("/result").write_text(json.dumps(files))
+    result = dict(status=status, text=text, files=files) if mode == "web" else files
+    Path("/result").write_text(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":
