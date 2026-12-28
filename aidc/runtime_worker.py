@@ -47,13 +47,15 @@ def run_pytest(entry, audit):
     sys.exit(int(status))
 
 
-def request(entry, options):
+def request(entry, options, *, contract=False):
     from fastapi.testclient import TestClient
     from importlib import import_module
 
     app = import_module(".".join(Path(entry).with_suffix("").parts)).app
     with TestClient(app, raise_server_exceptions=False, follow_redirects=False) as client:
         response = client.request(options["method"], options["path"], json=options["body"])
+        if contract:
+            return response.status_code, response.content
         print("HTTP", response.status_code)
         print(response.text[:3500])
         if response.status_code >= 400:
@@ -62,7 +64,7 @@ def request(entry, options):
 
 def main():
     for key, limit in [(resource.RLIMIT_AS, 384*1024**2), (resource.RLIMIT_CPU, 6),
-                       (resource.RLIMIT_NPROC, 12 if sys.argv[1] == "api" else 0),
+                       (resource.RLIMIT_NPROC, 12 if sys.argv[1] in ("api", "contract") else 0),
                        (resource.RLIMIT_FSIZE, 6*1024**2), (resource.RLIMIT_CORE, 0), (resource.RLIMIT_NOFILE, 64)]:
         resource.setrlimit(key, (limit, limit))
     mode, entry, raw = sys.argv[1:]
@@ -77,11 +79,19 @@ def main():
     for item in Path("/seed").iterdir():
         Path(item.name).write_bytes(item.read_bytes())
     # Package detection and import always use the verified source tree.
-    try:
-        command(entry, options)
-    except SystemExit as exc:
-        if exc.code not in (0, None):
-            raise
+    if mode == "contract":
+        status, content = request(entry, options, contract=True)
+        try:
+            body = json.dumps(json.loads(content), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        except (ValueError, RecursionError):
+            body = "null" if not content and status == 204 else "INVALID"
+        print("\nAIDC_HTTP", status, body if len(body) <= 2048 else "OVERSIZE", flush=True)
+    else:
+        try:
+            command(entry, options)
+        except SystemExit as exc:
+            if exc.code not in (0, None):
+                raise
     files, total = {}, 0
     for path in Path("/data").iterdir():
         if path.is_symlink() or not path.is_file() or len(files) >= 16:

@@ -45,6 +45,47 @@ class BehaviorChecks(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(acceptance.target(self.tasks, "test_imported.py"))
         self.assertEqual(acceptance.target(self.tasks, "other.py"), "other")
 
+    def test_api_contract_shape_and_angular_detection(self):
+        outputs = [{"name":"main.py"}, {"name":"src/main.ts"}]
+        item = dict(entry="main.py", method="GET", path="/total", body=None, status=200, expect={"total":0})
+        plan = acceptance.plan([], outputs, [], [item])
+        self.assertTrue(plan["angular"])
+        self.assertEqual(plan["requests"], [item])
+        for change in (dict(path="//example.org"), dict(status=True), dict(entry="other.py"),
+                       dict(method="TRACE"), dict(expect=float("nan")), dict(path="https://example.org"),
+                       dict(body="x"*3000), dict(command="unknown")):
+            with self.assertRaises(Problem):
+                acceptance.plan([], outputs, [], [dict(item, **change)])
+
+    @unittest.skipUnless((runtime.PACKAGES/"fastapi").exists(), "requires requirements-runtime.txt")
+    async def test_real_api_sqlite_contract_and_negative_status(self):
+        self.supervisor.sandbox = isolation.probe(self.root.parent)
+        (self.root/"main.py").write_text("""
+from fastapi import FastAPI, HTTPException
+import sqlite3
+app = FastAPI()
+@app.post("/add")
+async def add(numbers:list[int]):
+    if not numbers: raise HTTPException(400,"Empty")
+    c=sqlite3.connect("totals.sqlite")
+    c.execute("create table if not exists t(n integer)")
+    c.execute("insert into t values (?)",(sum(numbers),))
+    c.commit()
+    return {"ok":True}
+@app.get("/total")
+async def total():
+    return {"total": sqlite3.connect("totals.sqlite").execute("select sum(n) from t").fetchone()[0]}
+""")
+        post = dict(entry="main.py", method="POST", path="/add", body=[2,3], status=200, expect={"ok":True})
+        self.checks["requests"] = [post, dict(post, body=[], status=400, expect={"detail":"Empty"}),
+                                   dict(post, method="GET", path="/total", body=None, expect={"total":5})]
+        self.assertEqual(await acceptance.verify(self.supervisor, self.root, 1), ("", "", None))
+        post["expect"] = {"ok":1}
+        reason, _, issues = await acceptance.verify(self.supervisor, self.root, 2)
+        self.assertEqual((reason, list(issues)), ("BEHAVIOR_FAILED", ["code"]))
+        self.assertEqual([r["passed"] for r in self.run.behavior()], [1,1,1,0,0,0])
+        self.assertFalse((self.root/"totals.sqlite").exists())
+
     def test_repair_survives_interruption_without_resetting_budget(self):
         self.run.start("code", "software")
         self.run.task("code", "PASSED", patch=b"first")

@@ -114,11 +114,13 @@ async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass
             require((PACKAGES/("pytest" if mode == "pytest" else "fastapi")).is_dir(),
                     "Install the local Python runtime from requirements-runtime.txt")
             extra.extend(["--ro-bind", str(PACKAGES), "/packages"])
-        if mode == "data":
+        writable = mode == "data" or (audit and mode == "api")
+        if writable:
             extra.extend(["--ro-bind", str(seed), "/seed", "--size", str(16*1024**2), "--tmpfs", "/data",
                           "--bind", str(result), "/result"])
+        worker_mode = {"pytest":"audit", "api":"contract"}.get(mode, mode) if audit else mode
         cmd = isolation.check_command(wrapper, root, ["/usr/bin/python3", "-I", "-S", "-B", "/runner.py",
-                                                      "audit" if audit and mode == "pytest" else mode,
+                                                      worker_mode,
                                                       entry, json.dumps(options)], readonly=True)
         pos = cmd.index("--")
         cmd[pos:pos] = extra
@@ -127,7 +129,7 @@ async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass
         capture = ExampleCapture() if audit and mode == "data" else None
         outcome = await process.execute(cmd, root, timeout=min(timeout, 12), pass_fds=pass_fds, capture=capture)
         report = dict(code=outcome.code, output=outcome.tail, reason=outcome.reason, seconds=round(outcome.elapsed, 3))
-        if mode == "data" and not outcome.reason and outcome.code == 0:
+        if writable and not outcome.reason and outcome.code == 0:
             require(0 < result.stat().st_size <= 6*1024**2, "No valid runtime data returned")
             return report, unpack(result.read_bytes())
         return report, None

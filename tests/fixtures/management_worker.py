@@ -38,16 +38,31 @@ elif (root / "pair").exists():
     reply = "Done"
 elif (root / "cli-team").exists():
     if agent == "aidc-debug":
-        assert "BEHAVIOR_FAILED" in prompt and "CLI example failed" in prompt
+        assert "BEHAVIOR_FAILED" in prompt
         assert Path("test_add.py").is_file() and not Path("saved.db").exists()
-        source = Path("add.py")
-        source.write_text(source.read_text().replace("max(n)", "sum(n)"))
+        if "Angular compilation error TS2322" in prompt:
+            source = Path("src/main.ts")
+            source.write_text(source.read_text().replace("n:number='3'", "n:number=3"))
+        elif "Expected FastAPI behavior" in prompt:
+            source = Path("api.py")
+            source.write_text(source.read_text().replace("sum(numbers)+1", "sum(numbers)"))
+        else:
+            assert "CLI example failed" in prompt
+            source = Path("add.py")
+            source.write_text(source.read_text().replace("max(n)", "sum(n)"))
     elif agent == "aidc-software" and "src/main.ts" in prompt:
         Path("src").mkdir(exist_ok=True)
-        Path("src/main.ts").write_text("""import {Component} from '@angular/core';
+        Path("src/main.ts").write_text("""import {Component, signal} from '@angular/core';
 import {bootstrapApplication} from '@angular/platform-browser';
-@Component({selector:'app-root',template:'<button (click)="n=n+1">Total {{n}}</button>'})
-class Panel {n=3}
+@Component({selector:'app-root',template:'<button (click)="n=n+1">Total {{n}}</button> <button (click)="load()">Calculate</button><p>{{answer()}}</p>'})
+class Panel {
+  n:number='3';
+  answer=signal('');
+  async load(){
+    const r=await fetch('/sum',{method:'POST',headers:{'Content-Type':'application/json'},body:'[12,14]'});
+    this.answer.set('Server total '+(await r.json()).total);
+  }
+}
 bootstrapApplication(Panel);
 """)
     elif agent == "aidc-software" and "api.py" in prompt:
@@ -55,7 +70,7 @@ bootstrapApplication(Panel);
 app=FastAPI()
 @app.post('/sum')
 def total(numbers:list[int]):
-    return {'total':sum(numbers)}
+    return {'total':sum(numbers)+1}
 """)
     elif agent == "aidc-software":
         import time

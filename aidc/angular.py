@@ -4,8 +4,10 @@ from io import BytesIO
 from pathlib import Path
 import tempfile
 import zipfile
+import re
 
 from . import isolation, process
+from .config import Problem
 from .spec import require
 
 TOOLS = Path(__file__).resolve().parents[1] / "dashboard"
@@ -18,9 +20,23 @@ INDEX = b"""<!doctype html>
 
 
 def build(home, root):
+    return asyncio.run(build_async(home, root, isolation.probe(home)))
+
+
+class CompilationError(Problem):
+    def __init__(self, output):
+        super().__init__("Angular build failed. " + output[-1600:])
+        # Only structured locations are eligible for repair, never compiler output or source excerpts.
+        clean = re.sub(r"\[[\d;]+m", "", output)
+        self.locations = re.findall(
+            r"^(src/[^\n()]+\.ts)[:(](\d{1,7})[:,]\d+(?:\):| -) error ((?:TS|NG)\d{1,9}):",
+            clean, re.MULTILINE)
+
+
+async def build_async(home, root, wrapper, *, pass_fds=(), timeout=40):
     require((root/"src/main.ts").is_file(), "Angular builds require src/main.ts")
     require((TOOLS/"node_modules/.bin/ngc").is_file(), "Install the dashboard dependencies first")
-    wrapper = isolation.probe(home)
+    require(wrapper, "Angular builds require isolated verification")
     with tempfile.TemporaryDirectory(dir=home) as tmp:
         result = Path(tmp)/"app.js"
         result.touch()
@@ -36,7 +52,7 @@ def build(home, root):
         argv = ["/usr/bin/prlimit", "--nproc=64:64", "--cpu=20:20", "--nofile=256:256",
                 "--fsize=8388608:8388608", "--core=0:0", "--", "/usr/bin/node", "--input-type=module",
                 "-e", """import {execFileSync} from 'node:child_process';
-execFileSync('/usr/bin/node',['node_modules/.bin/ngc','-p','tsconfig.json'],{stdio:'inherit'});
+execFileSync('/usr/bin/node',['node_modules/.bin/ngc','-p','tsconfig.json','--pretty','false'],{stdio:'inherit'});
 process.argv.push('--bundle-only');
 await import('./bundle.mjs');"""]
         blank = Path(tmp)/"empty"
@@ -45,7 +61,9 @@ await import('./bundle.mjs');"""]
         cmd[cmd.index("--"):cmd.index("--")] = extra
         tmpfs = cmd.index("--tmpfs")
         cmd[tmpfs:tmpfs] = ["--size", str(32*1024**2)]
-        outcome = asyncio.run(process.execute(cmd, root, timeout=40))
+        outcome = await process.execute(cmd, root, timeout=min(timeout,40), pass_fds=pass_fds)
+        if outcome.reason == "EXIT_ERROR":
+            raise CompilationError(outcome.tail)
         require(not outcome.reason and 0 < result.stat().st_size <= 8*1024**2,
                 f"Angular build failed ({outcome.reason or 'empty bundle'}). {outcome.tail[-1600:]}")
         data = BytesIO()

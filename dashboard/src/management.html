@@ -156,7 +156,7 @@
         @if(r.behavior;as checks){
           <section class="review-stage behavior">
             <h3>Behavior checks before review</h3>
-            @if(checks.examples.length||checks.suites.length){
+            @if(checks.examples.length||checks.suites.length||checks.requests?.length||checks.angular){
               <p>These checks execute project code offline. The debugger can repair {{checks.grouped?'multiple files, one per task':'one implementation file'}} within the existing attempt limits. Tests stay fixed.</p>
               @if(checks.examples.length){
                 <p>CLI examples share temporary data in order. Each must exit successfully and match the expected output after trimming.</p>
@@ -166,6 +166,14 @@
                 }
               }
               @for(suite of checks.suites;track suite){<p>Run pytest · <code>{{suite}}</code></p>}
+              @if(checks.requests?.length){
+                <p>FastAPI requests share temporary files. Each request starts a new application instance.</p>
+                @for(req of checks.requests;track $index){
+                  <strong>{{req.entry}} · {{req.method}} {{req.path}}</strong>
+                  <code class="argv">Body {{json(req.body)}} · Expect HTTP {{req.status}} {{json(req.expect)}}</code>
+                }
+              }
+              @if(checks.angular){<p>Compile Angular · <code>src/main.ts</code> · offline build only</p>}
               @if(r.evidence?.length){
                 <h4>Verification history</h4>
                 @for(item of r.evidence;track item.attempt+'-'+item.step){

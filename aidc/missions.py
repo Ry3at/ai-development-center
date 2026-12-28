@@ -343,6 +343,12 @@ def approve(home, db, cfg, row):
     if meta.get("behavior", {}).get("suites"):
         from .runtime import PACKAGES
         require((PACKAGES/"pytest").is_dir(), "Install requirements-runtime.txt before approving Python suites")
+    if meta.get("behavior", {}).get("requests"):
+        from .runtime import PACKAGES
+        require((PACKAGES/"fastapi").is_dir(), "Install requirements-runtime.txt before approving API requests")
+    if meta.get("behavior", {}).get("angular"):
+        from .angular import TOOLS
+        require((TOOLS/"node_modules/.bin/ngc").is_file(), "Install dashboard dependencies before Angular checks")
     require(resources(home)["disk"] >= 1, "Free at least 1 GiB before queueing")
     job = new_job_id()
     # Reserve once under the state lock. A lost job cannot silently grant another attempt budget.

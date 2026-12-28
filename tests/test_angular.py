@@ -6,7 +6,6 @@ import unittest
 import zipfile
 
 from aidc import angular
-from aidc.config import Problem
 
 
 @unittest.skipUnless((angular.TOOLS/"node_modules/.bin/ngc").exists(), "requires dashboard build dependencies")
@@ -30,6 +29,7 @@ bootstrapApplication(Panel);
                 self.assertIn(b"Local total", data.read("app.js"))
                 self.assertIn(b"default-src 'none'", data.read("index.html"))
             main.write_text("const bad:number='wrong';")
-            with self.assertRaisesRegex(Problem, "Angular build failed"):
+            with self.assertRaisesRegex(angular.CompilationError, "Angular build failed") as failure:
                 angular.build(home, root)
+            self.assertIn(("src/main.ts", "1", "TS2322"), failure.exception.locations, str(failure.exception))
             self.assertFalse((root/"dist").exists())

@@ -59,6 +59,7 @@ try{
   await workspace.getByText('Which operation?',{exact:true}).waitFor();
   assert.equal(await page.locator('.row').count(),0);
   const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',
+    requests:[{entry:'api.py',method:'POST',path:'/sum',body:[12,14],status:200,expect:{total:26}}],
     examples:['3','6'].map(expect=>({entry:'add.py',args:['-5','8','--save'],expect})),tasks:[
     {role:'software',file:'add.py',prompt:'Build a CLI taking two integer arguments',after:[]},
     {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']},
@@ -85,6 +86,8 @@ try{
   const checks=manager.locator('.behavior');
   await checks.getByText('Run pytest · test_add.py').waitFor();
   await checks.getByText(/Expected "6"/).waitFor();
+  await checks.getByText(/Expect HTTP 200/).waitFor();
+  await checks.getByText(/Compile Angular/).waitFor();
   await mobile();
   await manager.getByRole('checkbox').check();
   confirm();
@@ -94,13 +97,17 @@ try{
   await button('Start live job').click();
   await page.locator('.worker-progress').filter({hasText:'add.py'}).filter({hasText:'configured idle limit'}).waitFor();
   writeFileSync(join(home,'monitor-ready'),'');
-  await page.locator('.summary [data-state=PASSED]').waitFor({timeout:30000});
+  await page.locator('.summary [data-state=PASSED]').waitFor({timeout:60000});
   await button(/^Manage app-/).click();
   await button('Review result').click();
   await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();
   await checks.getByText(/Attempt 1 .* CLI 2 .* Output mismatch/).waitFor();
   await checks.getByText(/Attempt 2 .* CLI 2 .* Passed/).waitFor();
   await checks.getByText(/Attempt 2 .* pytest .*1\/1 passed/).waitFor();
+  await checks.getByText(/Attempt 1 .* Angular .* Build failed TS2322/).waitFor();
+  await checks.getByText(/Attempt 1 .* FastAPI .* response mismatch/).waitFor();
+  await checks.getByText(/Attempt 2 .* Angular .* Passed/).waitFor();
+  await checks.getByText(/Attempt 2 .* FastAPI .* Passed/).waitFor();
   assert((await manager.locator('pre.result').textContent()).includes('sum(n)'));
   assert.equal(await button('Run Python').count(),0);
   await manager.getByRole('checkbox').check();
@@ -142,10 +149,29 @@ try{
     await page.getByText('Test a FastAPI endpoint').click();
     await page.getByRole('combobox',{name:'HTTP method'}).selectOption('POST');
     await field('Request path').fill('/sum');
-    await field('JSON body (optional)').fill('[12,14]');
-    confirm();
-    await button('Send local request').click();
-    await page.locator('pre.console').filter({hasText:'"total":26'}).waitFor();
+    // Only this test fixture gets a bridge. The downloaded ZIP retains its offline policy.
+    const front=await browser.newPage({offline:true,serviceWorkers:'block'});
+    await front.route('**/*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(url.origin!=='https://aidc.invalid')return route.abort();
+      if(url.pathname==='/')return route.fulfill({contentType:'text/html',
+        body:'<app-root></app-root><script src="/app.js"></script>'});
+      if(url.pathname==='/app.js')return route.fulfill({path:join(site,'app.js')});
+      if(url.pathname!=='/sum'||req.method()!=='POST')return route.abort();
+      assert.deepEqual(req.postDataJSON(),[12,14]);
+      await field('JSON body (optional)').fill(req.postData());
+      confirm();
+      await button('Send local request').click();
+      const output=page.locator('pre.console').filter({hasText:'HTTP 200'});
+      const body=(await output.innerText()).match(/^HTTP 200\n(\{.*\})$/m);
+      if(!body)return route.abort();
+      const result=JSON.parse(body[1]);
+      await route.fulfill({json:result});
+    });
+    await front.goto('https://aidc.invalid/');
+    await front.getByRole('button',{name:'Calculate'}).click();
+    await front.getByText('Server total 26').waitFor({timeout:15000});
+    await front.close();
   }
   await page.getByRole('combobox',{name:'Python output'}).selectOption('test_add.py');
   confirm();
@@ -163,7 +189,7 @@ try{
   await workspace.locator('pre.preview').filter({hasText:'return a+b'}).waitFor();
   await request.fill('Add support for subtraction');
   await page.getByLabel(/Include up to three/).check();
-  writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',tasks:[
+  writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',requests:[],tasks:[
     {...design.tasks[0],prompt:'Extend the existing command with subtraction'}]}));
   confirm();
   await button('Send to manager').click();

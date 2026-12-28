@@ -3,7 +3,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
-from . import functional, runtime
+from . import angular, functional, runtime
 from .config import Problem
 from .spec import require
 
@@ -14,7 +14,18 @@ def suite(name):
     return bool(functional.SUITE.fullmatch(PurePosixPath(name).name))
 
 
-def plan(files, outputs, examples):
+def canonical(value):
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (ValueError, RecursionError):
+        raise Problem("Use finite JSON values for API checks") from None
+
+
+def api_options(item):
+    return {k: item[k] for k in ("method", "path", "body")}
+
+
+def plan(files, outputs, examples, requests=()):
     """Freeze test paths and literal examples before approval. Never accept executable commands."""
     python = {o["name"] for o in outputs if o["name"].endswith(".py")}
     suites = sorted(name for name in python.union(files) if PurePosixPath(name).match("test_*.py")) if python else []
@@ -28,11 +39,28 @@ def plan(files, outputs, examples):
                 and all(c.isprintable() or c in "\n\t" for c in item["expect"]),
                 "Each CLI example needs a proposed Python entry, literal arguments and expected output")
         runtime.validate("data", item["entry"], item["args"])
-    return dict(suites=suites, examples=examples, grouped=True)
+    result = dict(suites=suites, examples=examples, grouped=True)
+    require(isinstance(requests, (list, tuple)) and len(requests) <= 6, "Use up to six API requests")
+    for item in requests:
+        require(isinstance(item, dict) and set(item) == {"entry","method","path","body","status","expect"}
+                and isinstance(item["entry"], str) and item["entry"] in python and not suite(item["entry"])
+                and item["entry"] == requests[0]["entry"] and type(item["status"]) is int
+                and 200 <= item["status"] <= 599 and len(canonical(item["expect"])) <= 2048
+                and len(canonical(item["body"])) <= 2048, "Use a proposed FastAPI entry, status and bounded JSON")
+        runtime.validate("api", item["entry"], api_options(item))
+    if requests:
+        result["requests"] = requests
+    names = {o["name"] for o in outputs}
+    if "src/main.ts" in names.union(files) and any(n.startswith("src/") for n in names):
+        result["angular"] = True
+    return result
 
 
 def target(tasks, path):
     """Only reopen an unambiguous single-file implementation. Test writers never repair failures."""
+    if path.endswith(".ts"):
+        return next((k for k, t in tasks.items() if t["role"] in {"software", "debug"}
+                     and t["files"] == [path]), None)
     candidates = {key: t["files"][0] for key, t in tasks.items()
                   if t["role"] in {"software", "ai", "data", "debug"} and len(t["files"]) == 1
                   and t["files"][0].endswith(".py") and not suite(t["files"][0])
@@ -111,6 +139,50 @@ async def verify(supervisor, path, attempt):
                 break
             if example:
                 data = None
+    step = len(steps)
+    data = {}
+    for request in checks.get("requests", []):
+        step += 1
+        entry = request["entry"]
+        if data is None:
+            record(run, attempt, step, "FastAPI", entry, "Blocked by earlier API failure")
+            continue
+        try:
+            result, data = await runtime.launch_async(
+                run.path, path, entry, "api", api_options(request), data, supervisor.sandbox,
+                pass_fds=supervisor.worker_fds, timeout=supervisor.cfg["check_seconds"], audit=True)
+        except Problem:
+            record(run, attempt, step, "FastAPI", entry, "Runtime unavailable or invalid data")
+            return "RUNTIME_ERROR", "", None
+        match = re.search(r"\nAIDC_HTTP (\d{3}) ([^\n]+)\s*\Z", result["output"])
+        ok = (data is not None and match and int(match[1]) == request["status"]
+              and match[2] == canonical(request["expect"]))
+        status = "Passed" if ok else ("HTTP " + match[1] + " · response mismatch" if match else "Request failed")
+        record(run, attempt, step, "FastAPI", entry, status, 1, int(bool(ok)))
+        if not ok:
+            owner = target(supervisor.tasks, entry)
+            if not owner or result["reason"] not in ("", "EXIT_ERROR"):
+                return "BEHAVIOR_FAILED", status, None
+            issues.setdefault(owner, []).append(status + ". Expected FastAPI behavior: " + canonical(request))
+            data = None
+    if checks.get("angular"):
+        step += 1
+        try:
+            await angular.build_async(run.path, path, supervisor.sandbox, pass_fds=supervisor.worker_fds,
+                                      timeout=supervisor.cfg["check_seconds"])
+        except angular.CompilationError as error:
+            entry, line, code = error.locations[0] if error.locations else ("src/main.ts", "0", "")
+            owner = target(supervisor.tasks, entry) if code else None
+            record(run, attempt, step, "Angular", entry if owner else "src/main.ts", "Build failed " + code,
+                   1, 0, int(line))
+            if not owner:
+                return "BEHAVIOR_FAILED", "Angular build failed", None
+            issues.setdefault(owner, []).append(f"Angular compilation error {code} at {entry} line {line}.")
+        except Problem:
+            record(run, attempt, step, "Angular", "src/main.ts", "Build unavailable")
+            return "RUNTIME_ERROR", "", None
+        else:
+            record(run, attempt, step, "Angular", "src/main.ts", "Passed", 1, 1)
     if issues:
         return "BEHAVIOR_FAILED", "Application checks failed", {k: "\n".join(v) for k, v in issues.items()}
     return "", "", None

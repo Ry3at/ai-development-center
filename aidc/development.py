@@ -50,6 +50,9 @@ def message(request, files, thread, include):
         "expected console output after trimming. Each step must exit zero. Examples share disposable data "
         "in order. Use only synthetic inputs. Specify the same CLI interface in the implementation task. "
         "Otherwise use an empty examples array. "
+        "For FastAPI include one to six requests in sequence with exact JSON responses, numeric HTTP status, "
+        "relative paths and synthetic JSON input or null. Use the same proposed Python entry for all requests. "
+        "Each request loads a fresh app with the same temporary data files. Otherwise use an empty requests array. "
         "Include behavior, interfaces and acceptance criteria in standalone instructions. "
         "Choose 1 to 12 editable files, one worker per file, in prerequisite order. "
         "Use relative paths, supply earlier file paths in after, never assign existing test_*.py files. "
@@ -57,7 +60,9 @@ def message(request, files, thread, include):
         "No commands, checks, tools, credentials or other fields. "
         'Return exactly {"title":"short title","summary":"explain the design and how to verify it",'
         '"tasks":[{"file":"path","role":"software","after":[],"prompt":"instructions"}],'
-        '"examples":[{"entry":"proposed Python path","args":["literal"],"expect":"output"}]}.\n'
+        '"examples":[{"entry":"proposed Python path","args":["literal"],"expect":"output"}],'
+        '"requests":[{"entry":"api.py","method":"GET","path":"/status","body":null,'
+        '"status":200,"expect":{"ready":true}}]}.\n'
         + json.dumps(data, ensure_ascii=False))
 
 
@@ -107,7 +112,8 @@ def develop(studio, db, body):
     if set(reply) == {"question"}:
         answer = prose(reply["question"], 2000)
     else:
-        require(set(reply) - {"examples"} == {"title", "summary", "tasks"}, "Invalid development plan fields")
+        require(set(reply) - {"examples", "requests"} == {"title", "summary", "tasks"},
+                "Invalid development plan fields")
         answer = prose(reply["summary"], 2000)
         outputs = assignments(reply["tasks"], files)
         name = project[:27] + "-" + uuid.uuid4().hex[:10]
@@ -122,7 +128,7 @@ def develop(studio, db, body):
         spec = planner.assemble(brief, items)
         missions.add_review(brief, spec)
         policy = studio.policy(cfg, row, dict(workers=1), source)
-        policy["behavior"] = acceptance.plan(files, outputs, reply.get("examples", []))
+        policy["behavior"] = acceptance.plan(files, outputs, reply.get("examples", []), reply.get("requests", []))
         studio.insert_draft(db, name, brief, policy, spec, folder.name)
     db.execute("INSERT INTO development_turns VALUES(?,?,?,?,?,?)",
                (project, turn+1, request, answer, name, folder.name))
