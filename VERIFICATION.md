@@ -395,3 +395,20 @@ All 192 Python tests passed in two discovery groups (91 and 101). The dashboard 
 - Pytest returned distinct results for passing, failing and empty files. FastAPI handled an in-process JSON request. Validation rejected remote URLs and malformed runtime data.
 - Strict Angular compilation rejected invalid TypeScript. Chromium extracted a generated ZIP, opened the offline application and checked a button interaction.
 - An independent local check of generated Python outputs exercised a multi-command SQLite workflow with synthetic data. Generated tests passed while additional scenarios found untested behavior. Runtime runs and independent experiments do not grant acceptance or change the job verdict.
+
+## Development build 0.4.0.dev6 · December 28, 2026
+
+The runtime doctor passed, all 200 Python tests passed, and the dashboard built and passed six Chromium suites. The tests used local OpenCode stand-ins. No external inference was used for this phase.
+
+- The API exercised a broken implementation, a failing imported suite, a scoped debug attempt, a passing rerun and independent review. An impossible assertion exhausted the attempt budget without producing a result patch.
+- Tests covered ambiguous ownership, budget persistence after interruption, rejected example fields, literal arguments, truncated output, skipped and empty suites, missing test completion and collection failures.
+- Chromium inspected approved examples, caught a SQLite aggregation defect on the second invocation, verified the corrected total after an isolated rerun, checked the generated suite and reviewed the replacement patch. Accepted runtime data started empty.
+- A separate offline replay of a generated application passed its original 17 tests and failed three additional regressions. The corrected copy passed the revised 17 tests and the three regressions. The replay used disposable files and synthetic inputs. It did not change any mission state.
+
+Run after installing the dashboard and optional Python runtime dependencies.
+
+```bash
+./local doctor --runtime
+.venv/bin/python -m unittest discover -s tests -q
+(cd dashboard && npm run build && npm run test:development && npm run test:workspace && npm run test:experiments && npm run test:management && npm test && npm run test:connected)
+```

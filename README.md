@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev5
+# AI Development Center · 0.4.0.dev6
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -11,7 +11,7 @@ From this configured checkout, run `./local dashboard --workspace` and open the 
    > Build a Python command-line calculator using the standard library. Accept two signed integers, print their sum and return an error on invalid input. Include a separate test file with unittest cases.
 
 2. Select **Start with OpenCode** and check the disclosure before sending. The project manager may ask a question. Answer in the same box, keeping the relevant conversation included. A draft shows the proposed files, agents and prerequisites. No workers start during planning.
-3. Choose **Open draft** and **Review plan**. Inspect the instructions, files, checks and model routes. Use **Revise plan** for task instructions and dependencies. To change the files, return to **Workspace** and request another proposal. Each proposal gets its own draft.
+3. Choose **Open draft** and **Review plan**. Inspect the instructions, files, [behavior checks](#check-behavior-before-acceptance) and model routes. Use **Revise plan** for task instructions and dependencies. To change the files or examples, return to **Workspace** and request another proposal. Each proposal gets its own draft.
 4. Only authorize a project whose entire contents may be shared with the selected providers. Acknowledge the review, choose **Approve and queue**, then **Start live job**. Watch the timeline and usage. Planning and execution can incur separate charges.
 5. After the job passes, choose **Manage** for that mission, then **Review result**. Inspect the patch, including any generated tests. A syntax check alone cannot establish that the program works. Choose **Accept result** only after review.
 6. Under **Try the accepted application**, select the changed Python entry point. Enter `-5` and `8` on separate lines, then choose **Run Python**. Expect `3`. Select a generated `test_*.py` output and choose **Run tests without arguments** to run its unittest suite. Preview runs are separate from the recorded job verdict.
@@ -25,6 +25,20 @@ python3 -m unittest discover -s examples/development -v
 ```
 
 **Current limits.** The guided workflow handles up to 12 editable files per draft with one worker at a time. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes, worker limits and trusted test inputs.
+
+## Check behavior before acceptance
+
+For a new guided Python project, give the manager specific examples of correct behavior. Try this in **Development request**.
+
+> Build a standard-library Python CLI in total.py. Take a single signed integer and add it to a running total in a local SQLite database. Print only the new total. Include a test_total.py suite with invalid input cases. Include two CLI examples on the same empty database. Passing 8 should print 8, then passing -5 should print 3.
+
+In **Review plan**, find **Behavior checks before review**. Verify the proposed arguments and expected values. Check that the plan includes tests. A plan with neither examples nor suites has no automated Python behavior coverage. You can also import your own `test_*.py` files before planning. For independent coverage, write assertions against your requirements. A generated test can repeat the implementation's mistake.
+
+After you approve and start the job, AIDC runs the examples in order with disposable data and then executes each Python suite with pytest. Each example must exit successfully and match the expected console text after trimming. Use pytest for expected errors, variable output and file contents. A suite must run at least one test with no failures or skips. [Install the runtime packages](#run-an-accepted-application) before approving a plan with suites.
+
+On failure, AIDC can ask the OpenCode debugger to repair one assigned file within the existing budget. It reruns verification from scratch before sending the combined changes to the reviewer. Use **Timeline** or `./local status JOB_ID` for progress. Inspect **Verification history** in the mission review for the failing step and rerun. If the owner is unclear or retries run out, review the failed plan and revise it. Only a passing job can reach **Accept result**.
+
+These checks apply to new guided drafts. Existing jobs and manual plans keep their previous checks.
 
 ## Run an accepted application
 
@@ -206,6 +220,7 @@ For a new checkout on Linux x86-64, build the optional components once. The test
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dashboard.txt
+.venv/bin/python -m pip install --only-binary=:all: --no-compile --target .venv/aidc-runtime -r requirements-runtime.txt
 (cd dashboard && npm ci && npm run build)
 ./local dashboard
 ```

@@ -170,3 +170,11 @@ The manager currently sees filenames and optional conversation context. Source-a
 The [accepted application controls](README.md#run-an-accepted-application) support Python packages with persistent SQLite and CSV files, isolated pytest runs, local FastAPI requests and offline Angular 22 builds. The project manager now receives guidance on entry points, file dependencies and behavior tests. Running tasks show activity and their idle limits. The management view briefly retries when job completion precedes publication of the result digest.
 
 Runtime files belong to a single accepted job. Longer-lived integrated web services, arbitrary dependencies and automated execution of generated tests before acceptance remain open.
+
+## Pre-acceptance verification and repair · 0.4.0.dev6
+
+New guided Python drafts include [reviewable behavior checks](README.md#check-behavior-before-acceptance). The supervisor runs approved CLI examples and Python suites on the combined implementation before review. A failed check can reopen one implementation for a bounded debugger attempt. The gate runs again from empty temporary data. The timeline, mission review and terminal status show structured results.
+
+An offline replay of a previously generated SQLite application demonstrated the value of independent tests. All 17 generated tests passed on the original project, while three extra regression tests exposed defects. A separate corrected copy passed the revised 17 tests and all three regressions. The existing accepted delivery was preserved.
+
+Automatic repair currently needs a single eligible file owner. Browser-driven acceptance scenarios for generated web applications and multi-file diagnosis remain open.

@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev5
+## Software architecture · laptop edition 0.4.0.dev6
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -343,6 +343,14 @@ One response is either a question or a proposal for up to twelve edits. The supe
 Source edits and follow-up requests use independent Git copies. A local edit commits a single existing file with a complete preview. A follow-up replays the accepted patch after checking its digest. Both remove the clone remote, preserve ancestry and begin without inherited approvals.
 
 The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
+
+### Guided Python behavior checks
+
+New guided missions freeze up to six literal CLI examples and twelve Python suite paths in the approved mission snapshot. Existing and proposed `test_*.py` files are included when the proposal edits Python. Examples can select a proposed Python implementation and pass literal arguments. The manager cannot choose the interpreter or runner. Management exposes the exact plan before approval and structured evidence for each gate attempt. Jobs created without this policy keep their original verification semantics.
+
+After combined format checks, `mission-check` runs each example in a fresh Bubblewrap sandbox, carrying only validated temporary data between examples. Nonzero exits, truncated or redacted output and mismatches fail the step. Each suite runs separately with pytest and no example data. The runner reports collected, passing, failing and skipped counts and the first failing test definition line. Missing completion, skips, expected failures, empty suites and nonzero exits block success. The supervisor stores structured results in the job database. Console output and tracebacks stay out of the debugger feedback and dashboard. Project code and tests share an interpreter inside the sandbox. Review test quality and trustworthiness before accepting.
+
+For a failed example the debugger can edit only its eligible entry file. A failed suite can select the sole eligible implementation or its single direct implementation prerequisite. Ambiguous failures, unavailable runtimes and exhausted attempts stop the job. The supervisor atomically reopens the gate and owner and retains the prior candidate in SQLite. The repair worktree includes other verified outputs for context. Git scope checks enforce single-file edits. The scheduler waits for all ancestors before replaying the complete gate from empty data. Interruptions retain the issue, prior candidate and consumed attempts. Review sees the replacement patch, and human acceptance remains mandatory.
 
 ### Accepted application runtime
 
