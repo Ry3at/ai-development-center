@@ -75,11 +75,16 @@
               </div>
               @for(delivery of [m];track delivery.job){
                 <application-preview [mission]="delivery" [request]="manageApi"/>
+                <div class="editor">
+                  <label>Next change (optional)
+                    <textarea #changeRequest rows="2" maxlength="4000" placeholder="Describe the change you want to make after trying the application."></textarea>
+                  </label>
+                  <div class="actions">
+                    <button [disabled]="busy()" (click)="nextProject(m,changeRequest.value)">Request another change</button>
+                    <small>Open a local copy with your draft request. Saved data stays here. You choose when to send it to OpenCode.</small>
+                  </div>
+                </div>
               }
-              <div class="actions">
-                <button [disabled]="busy()" (click)="nextProject(m)">Request another change</button>
-                <small>Continue in a new local copy with the accepted changes.</small>
-              </div>
               <details class="follow-up editor">
                 <summary>Continue from accepted result</summary>
                 <p>Create a new local project with all original inputs and the verified changes. The original stays unchanged. New work requires its own approval.</p>

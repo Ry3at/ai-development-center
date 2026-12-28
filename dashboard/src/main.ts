@@ -228,15 +228,17 @@ class Panel implements OnDestroy {
       if(open)this.showManaged(name);
     }catch(e){this.error.set(String(e));}
   }
-  nextProject(m:Mission){
-    void this.followUp(m,'next-'+crypto.randomUUID().slice(0,8));
+  nextProject(m:Mission,message:string){
+    void this.followUp(m,'next-'+crypto.randomUUID().slice(0,8),message);
   }
-  async followUp(m:Mission,project:string){
+  async followUp(m:Mission,project:string,message=''){
     if(this.busy())return;
     this.busy.set(true);this.error.set('');
     try{
       await this.manageApi('workspace',{action:'continue',mission:m.name,revision:m.revision,job:m.job,project});
-      await this.workspace()?.load(project);
+      const workspace=this.workspace();
+      await workspace?.load(project);
+      if(workspace&&workspace.selected()?.name===project)workspace.message=message.trim();
       this.showMissions.set(false);
       this.showWorkspace.set(true);
       window.scrollTo({top:0});

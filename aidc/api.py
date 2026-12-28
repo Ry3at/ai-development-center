@@ -1,6 +1,8 @@
 """Single-user, single-process local API. No arbitrary check, project or provider input."""
 from collections import OrderedDict
 import asyncio
+import base64
+import hashlib
 import hmac
 import json
 import re
@@ -45,6 +47,18 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
         headers = request.headers
         if headers.get("host") != host or headers.get("origin", "http://" + host) != "http://" + host:
             return Response(status_code=403)
+        if workspace and request.url.path == "/app-frame" and request.method == "GET":
+            # Public bootloader only. The accepted bundle arrives over a private MessageChannel.
+            script = (DIST / "frame.js").read_bytes()
+            digest = base64.b64encode(hashlib.sha256(script).digest()).decode()
+            return Response(b'<!doctype html><meta charset="utf-8"><title>Application preview</title>'
+                            b'<body><app-root></app-root><script>' + script + b'</script>',
+                            media_type="text/html", headers={
+                "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff", "Referrer-Policy":"no-referrer",
+                "Permissions-Policy":"camera=(), microphone=(), geolocation=(), display-capture=()",
+                "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; "
+                    f"script-src 'sha256-{digest}' blob:; style-src 'unsafe-inline'; img-src data:; "
+                    "connect-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'"})
         if request.url.path in assets and request.method == "GET":
             name, mime = assets[request.url.path]
             response = Response((DIST / name).read_bytes(), media_type=mime)

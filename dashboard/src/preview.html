@@ -1,17 +1,27 @@
-@if(files().length||angular()){
+@if(files().length||angular()||busy()||error()){
   <div class="editor app-preview">
     <div class="between">
       <h3>Try the accepted application</h3>
-      @if(files().length){<button [disabled]="!!busy()" (click)="refresh()">Refresh runtime</button>}
+      <button [disabled]="!!busy()" (click)="refresh()">Refresh runtime</button>
     </div>
     @if(angular()){
-      <div class="actions">
-        <button [disabled]="!!busy()" (click)="build()">Build Angular ZIP</button>
-        <small>Standalone Angular 22 · src/main.ts · app-root</small>
-      </div>
-      <p>Review the source, then extract the ZIP and open index.html in your browser.</p>
+      @if(bundle();as app){
+        <web-preview [bundle]="app" [send]="send" (stop)="bundle.set(null)"/>
+      } @else {
+        <div class="actions launch-app">
+          <label>Connect FastAPI
+            <select [disabled]="!!busy()||!data()?.api" [value]="backend" (change)="backend=$any($event.target).value">
+              <option value="">Frontend only</option>
+              @for(name of data()?.modules;track name){<option [value]="name">{{name}}</option>}
+            </select>
+          </label>
+          <button class="primary" [disabled]="!!busy()" (click)="launch()">Launch application</button>
+          <button [disabled]="!!busy()" (click)="build()">Build Angular ZIP</button>
+        </div>
+        <p>Choose the Python module exposing <code>app</code> for local JSON requests. The downloaded ZIP runs offline without a backend.</p>
+      }
     }
-    @if(files().length){
+    @if(files().length&&!bundle()){
     <p>Read-only source · no network or interactive input · up to 12 seconds per command</p>
     <fieldset [disabled]="!!busy()">
       <div class="manager-grid">
@@ -37,21 +47,10 @@
       }
       @if(data();as d){
         @if(!d.api||!d.pytest){<p>Optional Python tools are missing. See requirements-runtime.txt in the setup guide.</p>}
-        @if(d.files.length){
-          <div class="runtime-files">
-            <div class="between">
-              <strong>Saved data · version {{d.version}}</strong>
-              <button (click)="download()">Download data ZIP</button>
-            </div>
-            @for(file of d.files;track file.name){
-              <div class="between"><code>{{file.name}}</code><small>{{file.size.toLocaleString()}} bytes</small></div>
-            }
-          </div>
-        }
         @if(!suite()&&d.api){
           <details class="runtime-http">
             <summary>Test a FastAPI endpoint</summary>
-            <p>Use a module exposing <code>app</code>. One in-process request runs with no saved data or server port.</p>
+            <p>Use a module exposing <code>app</code>. Each request starts a new instance. Only the saved data option keeps changes from successful responses.</p>
             <div class="manager-grid">
               <label>HTTP method<select [value]="method" (change)="method=$any($event.target).value;clear()">
                 @for(v of ['GET','POST','PUT','PATCH','DELETE'];track v){<option>{{v}}</option>}
@@ -60,10 +59,64 @@
             </div>
             <label>JSON body (optional)<textarea [value]="body" maxlength="8192" rows="2" (input)="body=$any($event.target).value;clear()"></textarea></label>
             <button (click)="run('api')">Send local request</button>
+            <button (click)="run('web')">Send with saved data</button>
           </details>
         }
       }
     </fieldset>
+    }
+    @if(data();as d){
+      @if(d.files.length){
+        <div class="runtime-files">
+          <div class="between">
+            <strong>Saved data · version {{d.version}}</strong>
+            <button [disabled]="!!busy()" (click)="download()">Download data ZIP</button>
+          </div>
+          @for(file of d.files;track file.name){
+            <div class="between">
+              <code>{{file.name}}</code>
+              <div class="actions">
+                <small>{{file.size.toLocaleString()}} bytes</small>
+                @if(file.sqlite){
+                  <button [disabled]="!!busy()" (click)="inspect(file.name)">Inspect SQLite</button>
+                }
+              </div>
+            </div>
+          }
+          @if(page();as p){
+            <section class="sqlite-view">
+              <div class="between">
+                <strong>{{p.file}} · Read-only</strong>
+                <button (click)="page.set(null)">Close inspector</button>
+              </div>
+              @if(p.table!==null){
+                <label>Database table
+                  <select [disabled]="!!busy()" (change)="inspect(p.file,$any($event.target).value)">
+                    @for(name of p.tables;track name){<option [value]="name" [selected]="name===p.table">{{name}}</option>}
+                  </select>
+                </label>
+                <div class="sqlite-grid" tabindex="0" role="region" aria-label="Saved table rows">
+                  <table>
+                    <thead><tr>@for(col of p.columns;track $index){<th>{{col}}</th>}</tr></thead>
+                    <tbody>
+                      @for(row of p.rows;track $index){
+                        <tr>@for(cell of row;track $index){<td [class.empty-cell]="cell===null">{{cell??'NULL'}}</td>}</tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                <div class="between">
+                  <small>{{p.rows.length?'Rows '+(p.offset+1)+'–'+(p.offset+p.rows.length):'No rows'}}{{p.wide?' · First 20 columns':''}}</small>
+                  <div class="actions">
+                    <button [disabled]="!!busy()||!p.offset" (click)="inspect(p.file,p.table,p.offset-25)">Previous rows</button>
+                    <button [disabled]="!!busy()||!p.more" (click)="inspect(p.file,p.table,p.offset+25)">Next rows</button>
+                  </div>
+                </div>
+              } @else {<p>No regular tables in this database.</p>}
+            </section>
+          }
+        </div>
+      }
     }
     @if(busy()){<p role="status">{{busy()}}</p>}
     @if(error()){<p role="alert" class="alert">{{error()}}</p>}

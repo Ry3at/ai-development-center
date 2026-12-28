@@ -19,5 +19,5 @@ await build({
   }]
 });
 if(!process.argv.includes('--bundle-only')){
-  for(const f of ['index.html','styles.css']) await copyFile('src/'+f,'dist/'+f);
+  for(const f of ['index.html','styles.css','frame.js']) await copyFile('src/'+f,'dist/'+f);
 }

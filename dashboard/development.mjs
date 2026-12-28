@@ -19,6 +19,7 @@ const state=join(home,'state');
 const prefix=['-m','aidc','--home',state];
 const cli=(...args)=>execFileSync('.venv/bin/python',[...prefix,...args],{cwd:'..',encoding:'utf8'});
 let server,exited,browser,page;
+const errors=[];
 try{
   cli('init');
   const config=join(state,'config.json'), exe=join(home,'worker');
@@ -34,8 +35,10 @@ try{
     exited.then(()=>{throw Error('Dashboard failed to start')})]);
   browser=await chromium.launch({executablePath:process.env.CHROME_BIN || undefined,chromiumSandbox:true});
   page=await browser.newPage();
-  const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',message=>{
+    if(message.type()==='error')console.error('Chromium',message.text().replace(/https?:\S+/g,'[URL]'));
+  });
   page.setDefaultTimeout(12000);
   await page.goto(url);
   const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
@@ -147,31 +150,37 @@ try{
   if(existsSync('../.venv/aidc-runtime/fastapi')){
     await page.getByRole('combobox',{name:'Python output'}).selectOption('api.py');
     await page.getByText('Test a FastAPI endpoint').click();
-    await page.getByRole('combobox',{name:'HTTP method'}).selectOption('POST');
-    await field('Request path').fill('/sum');
-    // Only this test fixture gets a bridge. The downloaded ZIP retains its offline policy.
-    const front=await browser.newPage({offline:true,serviceWorkers:'block'});
-    await front.route('**/*',async route=>{
-      const req=route.request(),url=new URL(req.url());
-      if(url.origin!=='https://aidc.invalid')return route.abort();
-      if(url.pathname==='/')return route.fulfill({contentType:'text/html',
-        body:'<app-root></app-root><script src="/app.js"></script>'});
-      if(url.pathname==='/app.js')return route.fulfill({path:join(site,'app.js')});
-      if(url.pathname!=='/sum'||req.method()!=='POST')return route.abort();
-      assert.deepEqual(req.postDataJSON(),[12,14]);
-      await field('JSON body (optional)').fill(req.postData());
-      confirm();
-      await button('Send local request').click();
-      const output=page.locator('pre.console').filter({hasText:'HTTP 200'});
-      const body=(await output.innerText()).match(/^HTTP 200\n(\{.*\})$/m);
-      if(!body)return route.abort();
-      const result=JSON.parse(body[1]);
-      await route.fulfill({json:result});
-    });
-    await front.goto('https://aidc.invalid/');
-    await front.getByRole('button',{name:'Calculate'}).click();
-    await front.getByText('Server total 26').waitFor({timeout:15000});
-    await front.close();
+    await field('Request path').fill('/ping');
+    confirm();
+    await button('Send local request').click();
+    await page.locator('pre.console').filter({hasText:'"ready":true'}).waitFor();
+    await button('Inspect SQLite').click();
+    const grid=page.getByRole('region',{name:'Saved table rows'});
+    await grid.getByText('3',{exact:true}).first().waitFor();
+    assert.equal(await grid.locator('tbody tr').count(),2);
+    await button('Close inspector').click();
+    await page.getByRole('combobox',{name:'Connect FastAPI'}).selectOption('api.py');
+    page.once('dialog',d=>d.dismiss());
+    await button('Launch application').click();
+    assert.equal(await page.locator('web-preview').count(),0);
+    confirm();
+    await button('Launch application').click();
+    const app=page.frameLocator('iframe[title="Running application"]');
+    await app.getByRole('button',{name:'Total 3'}).waitFor({timeout:45000});
+    assert(await app.locator('body').evaluate(()=>{
+      try {void parent.document; return false;} catch {return window.origin==='null';}
+    }));
+    await app.getByRole('button',{name:'Calculate'}).click();
+    await app.getByText('Server total 26').waitFor();
+    await page.getByText('Saved data · version 3').waitFor();
+    await button('Inspect SQLite').click();
+    await grid.getByText('26',{exact:true}).waitFor();
+    await page.getByRole('combobox',{name:'Database table'}).selectOption('sums');
+    await grid.getByText('3',{exact:true}).first().waitFor();
+    await mobile();
+    await button('Stop preview').click();
+    await page.locator('web-preview iframe').waitFor({state:'detached'});
+    await button('Close inspector').click();
   }
   await page.getByRole('combobox',{name:'Python output'}).selectOption('test_add.py');
   confirm();
@@ -183,13 +192,15 @@ try{
     await page.locator('pre.console').filter({hasText:'1 passed'}).waitFor();
   }
   await mobile();
+  await field('Next change (optional)').fill('Add support for subtraction');
   await button('Request another change').click();
   await workspace.getByText(/Previous delivery · /).waitFor();
   await button('add.py').click();
   await workspace.locator('pre.preview').filter({hasText:'return a+b'}).waitFor();
-  await request.fill('Add support for subtraction');
+  assert.equal(await request.inputValue(),'Add support for subtraction');
   await page.getByLabel(/Include up to three/).check();
-  writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',requests:[],tasks:[
+  writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',requests:[],
+    examples:[{entry:'add.py',args:['8','5','--subtract'],expect:'3'}],tasks:[
     {...design.tasks[0],prompt:'Extend the existing command with subtraction'}]}));
   confirm();
   await button('Send to manager').click();
@@ -200,6 +211,31 @@ try{
   await draft.click();
   await status('DRAFT');
   await page.getByRole('heading',{name:'Subtraction',exact:true}).waitFor();
+  await button('Review plan').click();
+  await manager.getByRole('checkbox').check();
+  confirm();
+  await button('Approve and queue').click();
+  await page.locator('.summary [data-state=QUEUED]').waitFor();
+  confirm();
+  await button('Start live job').click();
+  await page.locator('.summary [data-state=PASSED]').waitFor({timeout:30000});
+  await button(/^Manage next-/).click();
+  await button('Review result').click();
+  await manager.locator('pre.result').filter({hasText:'--subtract'}).waitFor();
+  await manager.getByRole('checkbox').check();
+  confirm();
+  await button('Accept result').click();
+  await status('ACCEPTED');
+  await button('Launch application').waitFor();
+  assert.equal(await button('Inspect SQLite').count(),0);
+  await page.getByRole('combobox',{name:'Connect FastAPI'}).selectOption('api.py');
+  confirm();
+  await button('Launch application').click();
+  const inherited=page.frameLocator('iframe[title="Running application"]');
+  await inherited.getByRole('button',{name:'Calculate'}).click({timeout:45000});
+  await inherited.getByText('Server total 26').waitFor();
+  await page.getByText('Saved data · version 1').waitFor();
+  await button('Stop preview').click();
   await button('Workspace').click();
   await button('add.py').click();
   await button('Edit a copy').click();
@@ -211,9 +247,9 @@ try{
   await workspace.locator('pre.preview').filter({hasText:'return a + b'}).waitFor();
   assert.equal(await workspace.locator('.exchange').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Goal, clarification, restored plan, execution, acceptance, Python preview, tests and follow-up passed');
+  console.log('Two accepted revisions, live Angular preview, local API, SQLite inspection and follow-up passed');
 } catch(error){
-  if(page)console.error('UI alerts',await page.getByRole('alert').allTextContents());
+  if(page)console.error('UI alerts',await page.getByRole('alert').allTextContents(),await page.locator('web-preview p').allTextContents(),errors);
   throw error;
 } finally {
   await browser?.close();

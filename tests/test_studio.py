@@ -64,6 +64,21 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         await self.post(self.project)
         self.plan["base"] = (await self.client.get("/v1/workspace")).json()[0]["base"]
 
+    @unittest.skipUnless((Path(__file__).parents[1]/"dashboard/dist/frame.js").is_file(), "build dashboard first")
+    async def test_preview_frame_is_an_empty_sandbox_without_dashboard_authority(self):
+        response = await self.client.get("/app-frame", headers={"Authorization":""})
+        self.assertEqual(response.status_code, 200)
+        csp = response.headers["content-security-policy"]
+        for rule in ("sandbox allow-scripts", "frame-ancestors 'self'", "connect-src 'none'",
+                     "worker-src 'none'", "default-src 'none'", "script-src 'sha256-"):
+            self.assertIn(rule, csp)
+        self.assertNotIn("allow-same-origin", csp)
+        self.assertNotIn("Bearer", response.text)
+        self.assertNotIn("PRIVATE", response.text)
+        self.assertEqual((await self.session(False).get("/app-frame", headers={"Authorization":""})).status_code,401)
+        denied = await self.client.get("/v1/workspace", headers={"Origin":"null"})
+        self.assertEqual(denied.status_code, 403)
+
     async def test_access_and_persistence(self):
         await self.create()
         plain = self.session(False)

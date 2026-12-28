@@ -317,3 +317,16 @@ progress{display:block;width:100%;accent-color:var(--green);margin:8px 0 18px}
 .app-preview summary{cursor:pointer;font-weight:600;color:var(--green)}
 .worker-progress{margin:12px 0;padding:10px 12px;border-left:3px solid var(--green);background:var(--soft);border-radius:4px;overflow-wrap:anywhere}
 .worker-progress.quiet{border-color:#b4641a;background:#fff3dd}
+.launch-app{align-items:flex-end;margin-bottom:8px}
+.web-app,.sqlite-view{margin:14px 0;padding:14px;border:1px solid var(--edge);background:#fff;border-radius:10px}
+.web-app iframe{display:block;width:100%;height:clamp(340px,56vh,720px);border:1px solid var(--edge);border-radius:8px;margin:12px 0}
+.web-app p{color:var(--green)}
+.web-app p.problem{color:#89390d}
+.app-preview .between{flex-wrap:wrap}
+.sqlite-view{min-width:0;background:#f8fafb}
+.sqlite-grid{max-height:360px;overflow:auto;background:white;border:1px solid var(--edge);border-radius:6px;margin:10px 0}
+.sqlite-grid table{width:100%;border-collapse:collapse;font:13px/1.5 ui-monospace,monospace;text-align:left}
+.sqlite-grid td,.sqlite-grid th{padding:9px 12px;border-bottom:1px solid var(--edge);min-width:80px;max-width:320px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sqlite-grid th{position:sticky;top:0;background:#e6f4f0;color:#145045}
+.sqlite-grid .empty-cell{color:var(--muted);font-style:italic}
+@media(max-width:600px){.app-preview,.app-preview .runtime-files,.web-app,.sqlite-view{padding:9px}.app-preview .actions{flex-wrap:wrap}}

@@ -50,6 +50,11 @@ elif (root / "cli-team").exists():
             assert "CLI example failed" in prompt
             source = Path("add.py")
             source.write_text(source.read_text().replace("max(n)", "sum(n)"))
+    elif agent == "aidc-software" and "Extend the existing command with subtraction" in prompt:
+        assert not Path("saved.db").exists()
+        source = Path("add.py")
+        source.write_text(source.read_text().replace("    if '--save'", "    if '--subtract' in sys.argv:\n"
+                          "        total = int(sys.argv[1])-int(sys.argv[2])\n    if '--save'"))
     elif agent == "aidc-software" and "src/main.ts" in prompt:
         Path("src").mkdir(exist_ok=True)
         Path("src/main.ts").write_text("""import {Component, signal} from '@angular/core';
@@ -67,9 +72,18 @@ bootstrapApplication(Panel);
 """)
     elif agent == "aidc-software" and "api.py" in prompt:
         Path("api.py").write_text("""from fastapi import FastAPI
+import sqlite3
 app=FastAPI()
+@app.get('/ping')
+def ping():
+    return {'ready':True}
 @app.post('/sum')
 def total(numbers:list[int]):
+    conn=sqlite3.connect('saved.db')
+    conn.execute('CREATE TABLE IF NOT EXISTS calculations(value INTEGER)')
+    conn.execute('INSERT INTO calculations VALUES (?)', (sum(numbers),))
+    conn.commit()
+    conn.close()
     return {'total':sum(numbers)+1}
 """)
     elif agent == "aidc-software":
