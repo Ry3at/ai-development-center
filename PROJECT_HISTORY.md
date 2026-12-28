@@ -178,3 +178,9 @@ New guided Python drafts include [reviewable behavior checks](README.md#check-be
 An offline replay of a previously generated SQLite application demonstrated the value of independent tests. All 17 generated tests passed on the original project, while three extra regression tests exposed defects. A separate corrected copy passed the revised 17 tests and all three regressions. The existing accepted delivery was preserved.
 
 Automatic repair currently needs a single eligible file owner. Browser-driven acceptance scenarios for generated web applications and multi-file diagnosis remain open.
+
+## Multi-file repair and web verification · 0.4.0.dev7
+
+New guided projects can repair several independently identified files in one verification cycle. Each debugger stays within its own task and the original budget. CLI, pytest, FastAPI and Angular results appear together in the timeline and review. Ordered API checks support SQLite-backed operations with synthetic data. Angular compilation uses the local offline toolchain.
+
+The public repository is [Ry3at/ai-development-center](https://github.com/Ry3at/ai-development-center). Workspace jobs and provider credentials remain local. Generated web applications still need separate end-to-end browser verification before deployment.

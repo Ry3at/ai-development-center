@@ -412,3 +412,18 @@ Run after installing the dashboard and optional Python runtime dependencies.
 .venv/bin/python -m unittest discover -s tests -q
 (cd dashboard && npm run build && npm run test:development && npm run test:workspace && npm run test:experiments && npm run test:management && npm test && npm run test:connected)
 ```
+
+## Development build 0.4.0.dev7 · December 28, 2026
+
+All 203 Python tests passed in two discovery groups (99 and 104). The Angular dashboard built and all six Chromium suites passed. Model interactions used local OpenCode stand-ins.
+
+- Two independent Python implementations failed separate suites. Two scoped debugger attempts repaired the candidates, then both suites passed on the next gate attempt. An exhausted or ineligible owner prevented partial reopening.
+- The FastAPI runner persisted synthetic SQLite data across fresh application instances and checked HTTP 400, HTTP 200 and exact JSON values. A mismatched response blocked later dependent requests. Validation rejected remote URLs, unsupported methods, unassigned files and invalid JSON values.
+- The development browser suite caught a CLI persistence error, an incorrect API response and a TypeScript compiler error in a single mission. Three debugger attempts repaired three separate files before one shared verification rerun and independent review.
+- Chromium exercised an Angular button, forwarded its request to the isolated FastAPI preview through a test-only bridge, and rendered the result. The ordinary offline ZIP was tested separately. The automated gate compiles Angular and tests FastAPI independently. Nested Chromium sandbox startup failed on the test host, so generated applications do not run in a browser during the gate.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_[a-m]*.py' -q
+.venv/bin/python -m unittest discover -s tests -p 'test_[n-z]*.py' -q
+(cd dashboard && npm run build && npm run test:development && npm run test:workspace && npm run test:experiments && npm run test:management && npm test && npm run test:connected)
+```

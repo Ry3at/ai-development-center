@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev6
+# AI Development Center · 0.4.0.dev7
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -36,7 +36,15 @@ In **Review plan**, find **Behavior checks before review**. Verify the proposed 
 
 After you approve and start the job, AIDC runs the examples in order with disposable data and then executes each Python suite with pytest. Each example must exit successfully and match the expected console text after trimming. Use pytest for expected errors, variable output and file contents. A suite must run at least one test with no failures or skips. [Install the runtime packages](#run-an-accepted-application) before approving a plan with suites.
 
-On failure, AIDC can ask the OpenCode debugger to repair one assigned file within the existing budget. It reruns verification from scratch before sending the combined changes to the reviewer. Use **Timeline** or `./local status JOB_ID` for progress. Inspect **Verification history** in the mission review for the failing step and rerun. If the owner is unclear or retries run out, review the failed plan and revise it. Only a passing job can reach **Accept result**.
+On failure, AIDC can ask the OpenCode debugger to repair multiple files within the existing budget. Each debugger edits one file. It reruns verification from scratch before sending the combined changes to the reviewer. Use **Timeline** or `./local status JOB_ID` for progress. Inspect **Verification history** in the mission review for the failing step and rerun. If the owner is unclear or retries run out, review the failed plan and revise it. Only a passing job can reach **Accept result**.
+
+**FastAPI and Angular.** For a web project try this request.
+
+> Create a FastAPI application in api.py exposing app and a standalone Angular 22 frontend in src/main.ts. POST /add with [8, -5] should insert the sum into a relative SQLite database and return {"total":3}. GET /total on the same database should return {"total":3}. Include both requests as checks in this order. Reject an empty list with HTTP 400. Include a separate Python regression suite. The Angular app should display the running total and support a local demo without a server.
+
+Review each method, path, JSON body, expected status and response. The gate runs up to six requests in sequence, sharing temporary data files across fresh app instances. CLI examples and API checks have separate storage. Use a relative filename for SQLite. Each JSON body and expected response must fit 2,048 characters in compact JSON. Check `test_*.py` coverage for other cases.
+
+When the plan includes changes under `src/` and the project has `src/main.ts`, AIDC also compiles Angular before review. This checks TypeScript, templates and bundling. The gate does not run browser interactions or deploy a server. Verify browser integration separately before release.
 
 These checks apply to new guided drafts. Existing jobs and manual plans keep their previous checks.
 
