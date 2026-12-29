@@ -85,9 +85,13 @@ class Management:
                           lesson_ids=[item["id"] for item in meta.get("lessons", [])])
             if "behavior" in meta:
                 result.update(behavior=meta["behavior"], evidence=[])
+                if "loop" in meta:
+                    result["loop"] = dict(**meta["loop"], used=0, history=[])
                 if row["job"] and state != "MISSING":
                     with record(self.home, row["job"]) as run:
                         result["evidence"] = run.behavior()
+                        if "loop" in meta:
+                            result["loop"] = run.loop_status()
             if state == "AWAITING_ACCEPTANCE":
                 with record(self.home, row["job"]) as run:
                     path = run.path / "result.patch"
@@ -170,6 +174,18 @@ class Management:
         with exclusive(self.home), missions.database(self.home, write=True) as db:
             row = self.current(db, name)
             require(type(body.get("revision")) is int and body["revision"] == row["n"], "Stale mission revision")
+            if action in ("approve_repairs", "cancel_repairs"):
+                require(set(body) == {"action", "mission", "revision", "job", "attempt"}
+                        and row["job"] and body["job"] == row["job"] and not row["decision"],
+                        "Invalid repair checkpoint or stale job")
+                with record(self.home, row["job"]) as run:
+                    meta = run.meta()
+                    require(meta.get("loop", {}).get("mode") == "checkpoint", "No repair checkpoint")
+                    if action == "approve_repairs":
+                        missions.verify(self.home, cfg, meta, row["job"])
+                    run.decide_repair(body["attempt"], action == "approve_repairs")
+                missions.remember(db, name, row["n"], action.upper(), str(body["attempt"]))
+                return dict(name=name, job=row["job"])
             if action in ("schedule", "pause_schedule", "resume_schedule"):
                 fields = {"action", "mission", "revision", "job", "version"}
                 if action == "schedule":
@@ -226,6 +242,8 @@ class Management:
             policy["workspace"] = parent["workspace"]
         if "behavior" in parent:
             policy["behavior"] = parent["behavior"]
+        if "loop" in parent:
+            policy["loop"] = parent["loop"]
         policy["policy"] = settings
 
         source = db.execute("SELECT brief FROM missions WHERE name=?", (parent["mission"],)).fetchone()

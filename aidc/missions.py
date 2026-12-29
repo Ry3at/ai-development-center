@@ -212,7 +212,7 @@ def finished(home, run):
     result = dict(state=run.state(), attempts=attempts)
     if run.state() == "FAILED":
         note = run.db.execute("SELECT note FROM events WHERE task IS NULL ORDER BY seq DESC LIMIT 1").fetchone()[0]
-        if note in {"METER_UNAVAILABLE", "COST_LIMIT", "TOKEN_LIMIT"}:
+        if note in {"METER_UNAVAILABLE", "COST_LIMIT", "TOKEN_LIMIT", "TIME_LIMIT"}:
             result["budget_stop"] = note
     if run.state() == "PASSED":
         result["patch_sha256"] = patch_digest(home, run.path.name)

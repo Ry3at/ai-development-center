@@ -189,8 +189,11 @@ class Supervisor:
                                           self.sandbox, self.worker_fds)
             if not reason and key == "mission-check" and "behavior" in self.meta:
                 reason, detail, issues = await acceptance.verify(self, clean, n)
-                if issues and self.run.reopen(key, issues, self.limit):
-                    return "REPAIR_QUEUED", "", None
+                if issues:
+                    if self.run.reopen(key, issues, self.limit):
+                        return "REPAIR_QUEUED", "", None
+                    if "loop" in self.meta:
+                        reason = "REPAIR_LIMIT"
         if reason:
             return reason, detail, None
         return "", "", patch
@@ -226,6 +229,8 @@ class Supervisor:
         active = {}
         try:
             while True:
+                if self.run.state() == "REPAIR_PENDING":
+                    return False
                 rows = self.run.rows()
                 # Re-evaluate admission between waves. Never cancel a sibling for pressure.
                 host = resources(self.run.path)
@@ -282,14 +287,30 @@ class Supervisor:
             await asyncio.gather(*active.values(), return_exceptions=True)
 
     async def execute(self):
+        state = self.run.state()
+        if state == "REPAIR_PENDING":
+            raise Problem("Review the pending repairs in the dashboard before resuming")
+        if state in {"QUEUED", "CANCELLED", "PASSED", "FAILED"}:
+            raise Problem("Only a claimed, unfinished job may run")
         with self.run.worker_lease() as self.worker_fds:
-            return await self._execute()
+            loop = self.meta.get("loop")
+            if not loop:
+                return await self._execute()
+            remaining = loop["seconds"] - self.run.execution_seconds()
+            if remaining > 0:
+                deadline = asyncio.timeout(remaining)
+                try:
+                    async with deadline:
+                        return await self._execute()
+                except TimeoutError:
+                    if not deadline.expired():
+                        raise
+                    if self.run.state() == "REPAIR_PENDING":
+                        return False
+            self.run.expire()
+            return False
 
     async def _execute(self):
-        if self.run.state() in {"QUEUED", "CANCELLED"}:
-            raise Problem("Only a claimed queue job may run")
-        if self.run.state() in {"PASSED", "FAILED"}:
-            raise Problem("Job already finished. Submit a new job for another run")
         if self.run.state() in {"RUNNING", "VERIFYING"}:
             self.run.interrupt()
         # A crash after a fatal task transition must not reopen admission for unrelated work.
@@ -306,6 +327,8 @@ class Supervisor:
                     agents.install(Path(tmp), profiles)
                 self.repo = ws.snapshot(Path(tmp), Path(self.meta["source"]), self.base)
                 if not await self.schedule():
+                    if self.run.state() == "REPAIR_PENDING":
+                        return False
                     self.run.job("FAILED", self.budget_failure or "One or more tasks failed. No result published")
                     return False
                 self.run.job("VERIFYING", "combined patch")
@@ -318,6 +341,9 @@ class Supervisor:
                     if reason:
                         self.run.job("FAILED", "Integration check failed")
                         return False
+            if "loop" in self.meta and self.run.execution_seconds() >= self.meta["loop"]["seconds"]:
+                self.run.expire()
+                return False
             save(self.run.path / "result.patch", result)
             self.run.job("PASSED", "Review result.patch before applying")
             return True

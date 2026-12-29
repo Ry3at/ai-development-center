@@ -268,7 +268,7 @@ def cli(home, args, drain, prepare, execute):
             print(item["id"], item["state"], item["kind"], item["name"], "priority", item["priority"],
                   utc(item["due"]), f"{item['count']}/{item['runs']} jobs", item["job"] or "")
         for mission in missions.catalog(home):
-            if mission["state"] in {"DRAFT", "AWAITING_ACCEPTANCE"}:
+            if mission["state"] in {"DRAFT", "AWAITING_ACCEPTANCE", "REPAIR_PENDING"}:
                 print("Decision", mission["name"], "r"+str(mission["revision"]), mission["state"])
         return 0
     if action == "run":

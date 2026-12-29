@@ -258,7 +258,7 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
                     cursor = event["seq"]
                     yield f"id: {cursor}\ndata: {json.dumps(event)}\n\n"
                 if len(rows) < 500:
-                    if state in {"PASSED", "FAILED", "CANCELLED", "INTERRUPTED"}:
+                    if state in {"PASSED", "FAILED", "CANCELLED", "INTERRUPTED", "REPAIR_PENDING"}:
                         return
                     if time.monotonic() - heartbeat >= 10:
                         yield ": keepalive\n\n"

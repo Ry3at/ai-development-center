@@ -4,7 +4,7 @@ import json
 from pathlib import PurePosixPath
 import uuid
 
-from . import acceptance, agents, missions, planner, workspace
+from . import acceptance, agents, missions, planner, routing, workspace
 from .config import load_config
 from .spec import require
 
@@ -119,9 +119,24 @@ def discussion_files(source, row, files, share):
     return attachments
 
 
+def execution_limits(options, cfg):
+    """Only operator settings can set the loop policy. Never take limits from planner output."""
+    keys = {"mode", "rounds", "seconds", "workers"}
+    require(isinstance(options, dict) and keys <= options.keys() <= keys | {"token_limit", "cost_limit_usd"},
+            "Specify the repair mode, rounds, execution time and worker limit")
+    require(options["mode"] in ("automatic", "checkpoint")
+            and type(options["rounds"]) is int and 0 <= options["rounds"] < cfg["attempts"]
+            and type(options["seconds"]) is int and 60 <= options["seconds"] <= 86400,
+            "Choose a valid repair mode, rounds within the task attempt limit and 1–1440 minutes")
+    loop = {key: options[key] for key in ("mode", "rounds", "seconds")}
+    return loop, routing.validate({k: v for k, v in options.items() if k not in loop}, cfg["model"])
+
+
 def develop(studio, db, body):
     discuss = body["action"] == "discuss"
     fields = {"action", "project", "base", "turn", "request", "context", "model"}
+    if not discuss and "loop" in body:
+        fields.add("loop")
     require(set(body) == (fields | {"share"} if discuss else fields), "Invalid development request")
     source, row = studio.project(db, body["project"])
     project, files = row["name"], json.loads(row["files"])
@@ -130,6 +145,7 @@ def develop(studio, db, body):
     require(type(body["turn"]) is int and body["turn"] == turn and row["base"] == body["base"],
             "Project or conversation changed. Reload before sending")
     cfg = load_config(studio.home)
+    loop, settings = execution_limits(body["loop"], cfg) if "loop" in body else (None, dict(workers=1))
     require(body["model"] == cfg["model"] == studio.models[0] and type(body["context"]) is bool,
             "Check the configured model and conversation settings")
     request = prose(body["request"], 4000)
@@ -159,7 +175,9 @@ def develop(studio, db, body):
         brief, items = studio.brief(plan, files)
         spec = planner.assemble(brief, items)
         missions.add_review(brief, spec)
-        policy = studio.policy(cfg, row, dict(workers=1), source)
+        policy = studio.policy(cfg, row, settings, source)
+        if loop:
+            policy["loop"] = loop
         policy["behavior"] = acceptance.plan(files, outputs, reply.get("examples", []), reply.get("requests", []))
         studio.insert_draft(db, name, brief, policy, spec, folder.name)
     db.execute("INSERT INTO development_turns VALUES(?,?,?,?,?,?)",

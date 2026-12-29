@@ -197,6 +197,8 @@ def submission(home, args, cfg):
 
 def prepare(home, args, cfg, run):
     meta = run.meta()
+    if run.state() == "REPAIR_PENDING":
+        raise Problem("Review the pending repairs in the dashboard before resuming")
     if run.state() == "QUEUED" and (reason := portfolio.hold(home, run.path.name)):
         raise Problem(reason)
     missions.verify(home, cfg, meta, run.path.name)
@@ -238,13 +240,13 @@ def execute(run, home, cfg, exe, sandbox, worker):
         ok = asyncio.run(launch(run, cfg, exe, sandbox))
     finally:
         run.control(False)
-    if "mission" in meta:
+    if "mission" in meta and run.state() != "REPAIR_PENDING":
         missions.finished(home, run)
     run.status()
     if exe and (cooldown := quota.active(home, meta["model"])):
         print(cooldown)
     print("Report", report.write(run), flush=True)
-    return 0 if ok else 1
+    return 2 if run.state() == "REPAIR_PENDING" else (0 if ok else 1)
 
 
 def main(argv=None, *, worker=False):

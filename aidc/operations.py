@@ -10,7 +10,8 @@ def snapshot(home, manager=None, approved=None):
     cfg = load_config(home)
     today = usage.daily(home, cfg)
     schedules = portfolio.catalog(home, approved=approved)
-    decisions = [item for item in missions.catalog(home) if item["state"] in {"DRAFT", "AWAITING_ACCEPTANCE"}]
+    decisions = [item for item in missions.catalog(home)
+                 if item["state"] in {"DRAFT", "AWAITING_ACCEPTANCE", "REPAIR_PENDING"}]
     project = None
     if approved:
         project = dict(id=approved["registration"], name=approved["project"], base=approved["base"],
@@ -24,7 +25,7 @@ def snapshot(home, manager=None, approved=None):
         with record(home, key) as run:
             run.db.execute("BEGIN")
             state = run.state()
-            if state not in ACTIVE | {"QUEUED", "INTERRUPTED"}:
+            if state not in ACTIVE | {"QUEUED", "INTERRUPTED", "REPAIR_PENDING"}:
                 continue
             meta = run.meta()
             rows = run.rows()
@@ -39,10 +40,11 @@ def snapshot(home, manager=None, approved=None):
                     role = assigned.get((name, row["tries"]), role)
                     bucket = "active"
                 else:
-                    if meta.get("mission") and role in {"software", "ai"} and run.failed_check(name):
+                    if meta.get("mission") and (run.repair(name) or
+                                                (role in {"software", "ai"} and run.failed_check(name))):
                         role = "debug"
                     bucket = "ready" if all(rows[d]["state"] == "PASSED" for d in task["depends_on"]) else "waiting"
-                    if state == "INTERRUPTED":
+                    if state in {"INTERRUPTED", "REPAIR_PENDING"}:
                         bucket = "paused"
                 if meta["mode"] == "demo":
                     role = "demo"

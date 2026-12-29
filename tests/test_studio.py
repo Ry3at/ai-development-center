@@ -548,7 +548,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")
 
-    async def guided_job(self, suite=None, tasks=None):
+    async def guided_job(self, suite=None, tasks=None, loop=None):
         if suite:
             self.project["files"].append(upload("tests/test_add.py", suite))
         await self.create()
@@ -556,7 +556,10 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         proposal = dict(title="Math", summary="Add numbers", tasks=tasks or [
             dict(file="add.py", role="software", prompt="Add integers", after=[])])
         (self.root / "proposal.json").write_text(json.dumps(proposal))
-        mission = (await self.post(self.development_request()))["mission"]
+        request = self.development_request()
+        if loop is not None:
+            request["loop"] = loop
+        mission = (await self.post(request))["mission"]
         path = "/v1/management/" + mission
         draft = (await self.client.get(path)).json()
         if suite:
@@ -567,12 +570,76 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(200):
             await asyncio.sleep(.1)
             data = (await self.client.get("/v1/jobs/" + job)).json()
-            if data["state"] in ("PASSED", "FAILED"):
+            if data["state"] in ("PASSED", "FAILED", "REPAIR_PENDING"):
                 break
         result = (await self.client.get(path)).json()
         self.assertNotIn("PRIVATE", json.dumps(data))
         self.assertNotIn("PRIVATE", json.dumps(result))
         return data, result
+
+    async def test_invalid_loop_never_calls_planner(self):
+        await self.create()
+        loop = dict(mode="automatic", seconds=600, rounds=1, workers=1)
+        for change in (dict(mode="anything"), dict(rounds=True), dict(rounds=2), dict(rounds=-1),
+                       dict(seconds=59), dict(seconds=True), dict(seconds=86401), dict(workers=3),
+                       dict(token_limit=0), dict(cost_limit_usd=-1), dict(models={"debug": "test/other"})):
+            await self.post(dict(self.development_request(), loop=dict(loop, **change)), 409)
+        self.assertFalse((self.root/"planner-input").exists())
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_checkpoint_round_survives_restart_and_requires_bound_approval(self):
+        loop = dict(mode="checkpoint", seconds=180, rounds=1, workers=1, token_limit=1000, cost_limit_usd=1)
+        data, result = await self.guided_job(b"import add\ndef test_sum(): assert add.add(2,3)==5\n", loop=loop)
+        self.assertEqual(result["state"], "REPAIR_PENDING", data["attempts"])
+        self.assertEqual(data["loop"]["history"], [dict(attempt=1, owners=["task1"], decision="pending")])
+        self.assertEqual(result["policy"]["token_limit"], 1000)
+        self.assertEqual([a["role"] for a in data["attempts"]], ["software", "gate"])
+        key = result["job"]
+        path = "/v1/jobs/" + key
+        self.assertFalse((self.home/"jobs"/key/"result.patch").exists())
+        self.assertEqual((await self.client.post(path+"/resume")).status_code, 409)
+        decision = dict(action="approve_repairs", job=key, revision=1, mission=result["name"], attempt=1)
+        readonly = self.session(False)
+        self.assertEqual((await readonly.post("/v1/management", json=decision)).status_code, 400)
+        self.assertEqual((await readonly.post(path+"/resume")).status_code, 403)
+        self.client = self.session()
+        for change in (dict(job="other"), dict(revision=2), dict(attempt=True), dict(attempt=2), dict(rounds=3)):
+            await self.post(dict(decision, **change), 409, path="/v1/management")
+        self.assertEqual((await self.client.get(path)).json()["loop"]["used"], data["loop"]["used"])
+        await self.post(decision, path="/v1/management")
+        await self.post(decision, 409, path="/v1/management")
+        self.assertEqual((await self.client.post(path+"/resume")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.1)
+            final = (await self.client.get(path)).json()
+            if final["state"] in {"PASSED", "FAILED"}:
+                break
+        self.assertEqual(final["state"], "PASSED", final["events"])
+        self.assertEqual([a["role"] for a in final["attempts"]], ["software", "gate", "debug", "gate", "review"])
+        self.assertEqual(final["loop"]["history"][0]["decision"], "approved")
+        self.assertGreater(final["loop"]["used"], data["loop"]["used"])
+        self.assertEqual((await self.client.get("/v1/workspace/"+result["name"]+"/delivery")).status_code, 409)
+        self.assertEqual((self.root/"state-workspaces/math/add.py").read_text(), "pass\n")
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_checkpoint_cancel_preserves_original(self):
+        data, result = await self.guided_job(b"def test_failure(): assert False\n",
+            loop=dict(mode="checkpoint", seconds=120, rounds=1, workers=1))
+        decision = dict(action="cancel_repairs", job=data["id"], revision=1, mission=result["name"], attempt=1)
+        await self.post(decision, path="/v1/management")
+        await self.post(dict(decision, action="approve_repairs"), 409, path="/v1/management")
+        final = (await self.client.get("/v1/jobs/"+data["id"])).json()
+        self.assertEqual(final["state"], "CANCELLED")
+        self.assertEqual(final["loop"]["history"][0]["decision"], "cancelled")
+        self.assertEqual((self.root/"state-workspaces/math/add.py").read_text(), "pass\n")
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_zero_rounds_blocks_debugger(self):
+        data, result = await self.guided_job(b"def test_failure(): assert False\n",
+            loop=dict(mode="automatic", seconds=120, rounds=0, workers=1))
+        self.assertEqual(result["state"], "FAILED")
+        self.assertEqual(data["attempts"][-1]["reason"], "REPAIR_LIMIT")
+        self.assertEqual(data["loop"]["history"], [])
 
     @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
     async def test_behavior_two_repairs_share_one_gate_retry(self):
@@ -581,7 +648,9 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
                  for name in ("add", "product")]
         tasks.extend(dict(file=f"test_{name}.py", role="qa", prompt="Exercise operation", after=[f"{name}.py"])
                      for name in ("add", "product"))
-        data, result = await self.guided_job(tasks=tasks)
+        data, result = await self.guided_job(tasks=tasks,
+            loop=dict(mode="automatic", seconds=180, rounds=1, workers=1))
+        self.assertEqual(data["loop"]["history"], [dict(attempt=1, owners=["task1", "task2"], decision="automatic")])
         self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", data["attempts"])
         self.assertEqual([a["task"] for a in data["attempts"] if a["role"] == "debug"], ["task1", "task2"])
         self.assertEqual([r["passed"] for r in result["evidence"]], [0, 0, 1, 1])

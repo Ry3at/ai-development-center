@@ -85,7 +85,7 @@ def details(run, after=0):
     integration = functional.evidence(run.path, meta["spec"]["checks"]) if meta.get("workspace") else []
     return dict(**summary(run), integration=integration, base=meta["base"], model=meta["model"] if meta["mode"] != "demo" else "",
                 tasks=projects.graph(meta["spec"], tasks), registration=meta.get("registration"),
-                budget=meta.get("attempts", 0), policy=meta.get("policy", {}),
+                budget=meta.get("attempts", 0), policy=meta.get("policy", {}), loop=run.loop_status(),
                 attempts=attempts, usage=vars(run.total_usage()), events=events)
 
 

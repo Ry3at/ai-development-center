@@ -123,7 +123,8 @@ class Studio(Management):
         super().__init__(home, names, extra_models)
 
     def settings(self):
-        return dict(super().settings(), workspace=True, models=self.models, root="")
+        return dict(super().settings(), workspace=True, models=self.models, root="",
+                    attempts=load_config(self.home)["attempts"])
 
     def catalog(self):
         members = self.members

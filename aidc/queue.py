@@ -68,10 +68,11 @@ def snapshot(home, items):
     """Render a static view without copying manifests, worker text or credentials."""
     now = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M:%S UTC")
     waiting = [i for i in items if i.state == "QUEUED"]
-    active = [i for i in items if i.state in {"PENDING", "RUNNING", "VERIFYING", "INTERRUPTED"}]
+    paused = {"INTERRUPTED", "REPAIR_PENDING"}
+    active = [i for i in items if i.state in {"PENDING", "RUNNING", "VERIFYING"} | paused]
     history = [i for i in reversed(items) if i.state in {"PASSED", "FAILED", "CANCELLED"}]
-    stats = [("Waiting", len(waiting)), ("In progress", sum(i.state != "INTERRUPTED" for i in active)),
-             ("Interrupted", sum(i.state == "INTERRUPTED" for i in active)),
+    stats = [("Waiting", len(waiting)), ("In progress", sum(i.state not in paused for i in active)),
+             ("Paused", sum(i.state in paused for i in active)),
              ("Passed", sum(i.state == "PASSED" for i in history))]
     html = [f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -168,7 +169,10 @@ def drain(home, args, cfg, worker, prepare, execute):
                 print("Paused", item.key, exc, flush=True)
                 deferred += 1
                 continue
-            if status:
+            if run.state() == "REPAIR_PENDING":
+                print("Awaiting repair approval", item.key, flush=True)
+                deferred += 1
+            elif status:
                 failed += 1
                 reasons = {r[0] for r in run.db.execute("SELECT reason FROM attempts")}
                 if live and reasons & FATAL:

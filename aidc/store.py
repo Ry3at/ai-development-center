@@ -170,6 +170,10 @@ class Run:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             rows = self.rows()
+            loop = self.meta().get("loop")
+            rounds = self.repair_rounds()
+            if loop and len(rounds) >= loop["rounds"]:
+                return False
             if (not issues or rows[gate]["state"] != "VERIFYING" or rows[gate]["tries"] >= limit
                     or any(rows[k]["state"] != "PASSED" or rows[k]["tries"] >= limit for k in issues)):
                 return False
@@ -182,7 +186,59 @@ class Run:
                             (time.time(), gate))
             self.db.execute("UPDATE tasks SET state='RETRY',patch=NULL,feedback='' WHERE id=?", (gate,))
             self.event(gate, "RETRY", "Recheck after repairs to " + ", ".join(issues))
+            if loop:
+                paused = loop["mode"] == "checkpoint"
+                self.db.execute("""CREATE TABLE IF NOT EXISTS repair_rounds(
+                    attempt INTEGER PRIMARY KEY, owners TEXT, decision TEXT)""")
+                self.db.execute("INSERT INTO repair_rounds VALUES(?,?,?)",
+                                (rows[gate]["tries"], json.dumps(list(issues)), "pending" if paused else "automatic"))
+                if paused:
+                    self.db.execute("UPDATE job SET state='REPAIR_PENDING'")
+                    self.event(None, "REPAIR_PENDING", "Review the proposed repairs before continuing")
         return True
+
+    def repair_rounds(self):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repair_rounds'").fetchone():
+            return []
+        return [dict(attempt=n, owners=json.loads(owners), decision=decision) for n, owners, decision in
+                self.db.execute("SELECT attempt,owners,decision FROM repair_rounds ORDER BY attempt")]
+
+    def decide_repair(self, attempt, approve):
+        """Bind authorization to one failed gate attempt, even across a supervisor restart."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if (self.state() != "REPAIR_PENDING" or type(attempt) is not int
+                    or not self.db.execute("UPDATE repair_rounds SET decision=? WHERE attempt=? AND decision='pending'",
+                                           ("approved" if approve else "cancelled", attempt)).rowcount):
+                raise Problem("Stale or missing repair checkpoint")
+            state = "INTERRUPTED" if approve else "CANCELLED"
+            self.db.execute("UPDATE job SET state=?", (state,))
+            self.event(None, state, "Repairs approved. Resume within the remaining budget" if approve else
+                       "Repairs declined. Original project unchanged")
+
+    def execution_seconds(self):
+        """Count running intervals only. Neither queue time nor waiting for a decision consumes time."""
+        used, start = 0.0, None
+        for ts, state in self.db.execute("SELECT ts,state FROM events WHERE task IS NULL ORDER BY seq"):
+            if start is None and state == "RUNNING":
+                start = ts
+            elif start is not None and state in {"REPAIR_PENDING", "INTERRUPTED", "FAILED", "PASSED", "CANCELLED"}:
+                used += max(0, ts-start)
+                start = None
+        return used + (max(0, time.time()-start) if start is not None else 0)
+
+    def loop_status(self):
+        options = self.meta().get("loop")
+        if not options:
+            return None
+        return dict(**options, used=round(self.execution_seconds(), 2), history=self.repair_rounds())
+
+    def expire(self):
+        with self.db:
+            self.db.execute("UPDATE attempts SET end=?,reason='TIME_LIMIT' WHERE end IS NULL", (time.time(),))
+            self.db.execute("UPDATE tasks SET state='BLOCKED' WHERE state NOT IN ('PASSED','FAILED')")
+            self.db.execute("UPDATE job SET state='FAILED'")
+            self.event(None, "FAILED", "TIME_LIMIT")
 
     def repair(self, key):
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repairs'").fetchone():
@@ -289,6 +345,8 @@ class Run:
     def interrupt(self):
         # Commit all interrupted attempts and the job transition together.
         with self.db:
+            if self.state() == "REPAIR_PENDING":
+                return
             for key, row in self.rows().items():
                 if row["state"] in ("RUNNING", "VERIFYING"):
                     self.db.execute("UPDATE attempts SET end=?,reason='interrupted' "

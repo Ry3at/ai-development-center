@@ -158,6 +158,20 @@ class Jobs(unittest.TestCase):
         self.assertTrue(self.execute(run2, exe))
         self.assertEqual(run2.rows()["addition"]["tries"], 2)
 
+    def test_execution_deadline_includes_previous_attempts_and_stops_worker(self):
+        run = self.job("run")
+        meta = dict(run.meta(), loop=dict(mode="automatic", seconds=60, rounds=1))
+        with run.db:
+            run.db.execute("UPDATE job SET meta=?, state='INTERRUPTED'", (json.dumps(meta),))
+            run.db.execute("INSERT INTO events(ts,state) VALUES(10,'RUNNING'),(69.25,'INTERRUPTED')")
+        exe = self.fake("time.sleep(30)")
+        self.assertFalse(self.execute(run, exe))
+        self.assertEqual(run.state(), "FAILED")
+        self.assertEqual(run.rows()["addition"]["tries"], 1)
+        self.assertEqual(run.db.execute("SELECT note FROM events ORDER BY seq DESC").fetchone()[0], "TIME_LIMIT")
+        self.assertFalse((run.path / "result.patch").exists())
+        self.assertEqual(revision(self.repo), self.base)
+
     def test_resume_reuses_verified_patch(self):
         run = self.job()
         self.assertTrue(self.execute(run))

@@ -11,6 +11,8 @@ EVENT_TYPES = frozenset({"step_start", "step_finish", "tool_use", "text", "text_
                          "reasoning", "error", "session.error", "heartbeat", "ping", "server.heartbeat"})
 
 HINTS = {
+    "REPAIR_LIMIT": "No remaining repair rounds or task attempts. Revise the plan before running again.",
+    "TIME_LIMIT": "Execution time exhausted. The original project is unchanged.",
     "BEHAVIOR_FAILED": "Application check failed. Inspect the mission's behavior checks and repair attempts.",
     "RUNTIME_ERROR": "Check the isolated Python runtime, requirements-runtime.txt and data file limits.",
     "REVIEW_REJECTED": "Reviewer rejected the changes. Inspect the private review.json in the attempt folder.",
