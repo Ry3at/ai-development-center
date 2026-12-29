@@ -22,7 +22,8 @@
   @if(error()){<div class="alert" role="alert">{{error()}}<button (click)="error.set('')">Dismiss</button></div>}
   @if(scope();as access){
     @if(access.workspace){
-      <project-workspace [hidden]="!showWorkspace()" [scope]="access" [request]="manageApi" [missions]="missions()"
+      <project-workspace [hidden]="!showWorkspace()" [active]="showWorkspace()" [scope]="access" [request]="manageApi"
+        [missions]="missions()" [detail]="detail()" (job)="openMissionJob($event)"
         (created)="workspaceCreated($event)" (drafted)="workspaceCreated($event,false)" (open)="showManaged($event)"/>
     }
   }

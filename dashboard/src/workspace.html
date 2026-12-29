@@ -8,7 +8,7 @@
           @if(!selected()){<option disabled selected>Choose project</option>}
         </select>
         @if(selected()){
-          @if(!experiments()){<button [disabled]="!!busy()||edit()!==null" (click)="manual.set(!manual())">{{manual()?'Project manager':'Manual setup'}}</button>}
+          @if(!experiments()&&!delivery()){<button [disabled]="!!busy()||edit()!==null" (click)="manual.set(!manual())">{{manual()?'Project manager':'Manual setup'}}</button>}
           <button [disabled]="!!busy()||edit()!==null" (click)="experiments.set(!experiments())">{{experiments()?'Back to mission':'Experiments'}}</button>
           <button [disabled]="!!busy()||edit()!==null" (click)="choose(null)">＋ New project</button>}
       }
@@ -47,23 +47,29 @@
           }
         </div>
       }
-      <form (submit)="$event.preventDefault();develop()">
+      <form (submit)="$event.preventDefault();submitRequest()">
         <fieldset [disabled]="!!busy()||!ready()">
           <label>Development request
             <textarea rows="4" maxlength="4000" [value]="message" (input)="message=$any($event.target).value"
               placeholder="Build a Python command-line app that converts Celsius to Fahrenheit. Include tests and a usage example."></textarea>
           </label>
-          @if(thread().turns.length||thread().parent){
+          @if(!delivery()&&(thread().turns.length||thread().parent)){
             <label class="include"><input type="checkbox" [checked]="context" (change)="context=$any($event.target).checked">
               Include up to three recent exchanges and the previous delivery objective, if available</label>
           }
-          <div class="between">
-            <small>{{selected()?selected()!.files.length+' file names':'Creates a new empty project'}} · {{scope().models[0]}}</small>
-            <button type="submit" class="primary" [disabled]="!message.trim()">{{selected()?'Send to manager':'Start with OpenCode'}}</button>
-          </div>
+          @if(delivery();as d){
+            <p>Create a local copy of <b>{{d.mission.title}}</b> with all accepted files and your draft request. Review it before sending to OpenCode.</p>
+            <button type="submit" class="primary" [disabled]="edit()!==null">Prepare follow-up</button>
+          } @else {
+            <div class="between">
+              <small>{{selected()?selected()!.files.length+' file names':'Creates a new empty project'}} · {{scope().models[0]}}</small>
+              <button type="submit" class="primary" [disabled]="!message.trim()||edit()!==null">{{selected()?'Send to manager':'Start with OpenCode'}}</button>
+            </div>
+          }
         </fieldset>
         @if(selected()){
-          <p>Each proposal starts from this snapshot. To build on accepted work, open its mission and select <b>Request another change</b>.</p>
+          @if(edit()!==null){<p>Save or cancel the edit before continuing.</p>}
+          @else if(!delivery()){<p>Planning uses the project snapshot. File contents stay local during planning.</p>}
         } @else {
           <p>Already have code? Use <b>Create a local project</b> to select existing files first.</p>
         }
@@ -72,7 +78,7 @@
   </ng-template>
   @if(selected();as p){
     @if(experiments()){<experiment-center [project]="p" [request]="request()"/>}
-    <div class="studio-layout" [hidden]="experiments()">
+    <div class="studio-layout" [class.workbench]="!manual()" [hidden]="experiments()">
       <aside>
         <div class="between"><h3>{{p.name}}</h3><span class="role">Local Git</span></div>
         <p>Snapshot <code>{{p.base.slice(0,12)}}</code></p>
@@ -86,44 +92,133 @@
             <button type="button" (click)="open.emit(origin.mission)">Review accepted mission</button>
           </div>
         }
-        <h3>Inputs · {{p.files.length}}</h3>
-        <p>Workers can read these files once you approve execution. Assign a file to edit its settings manually.</p>
-        @for(file of p.files;track file){
-          <div class="studio-file">
-            <button (click)="inspect(p,$index)" [disabled]="!!busy()||edit()!==null" [attr.aria-pressed]="preview()?.name===file">{{file}}</button>
-            <button [attr.aria-label]="'Assign '+file" [disabled]="!!busy()||assigned(file)||outputs.length>=12"
-              (click)="assign(file)">{{assigned(file)?'Assigned':'Assign'}}</button>
-          </div>
+        <h3>File explorer</h3>
+        @if(!manual()&&accepted().length){
+          <label>Source
+            <select #source aria-label="Source" [disabled]="!!busy()||edit()!==null" (change)="selectSource(source)">
+              <option value="" [selected]="!delivery()">Project snapshot</option>
+              @for(m of accepted();track m.job){
+                <option [value]="m.name" [selected]="delivery()?.mission?.job===m.job">Accepted · {{m.title}} · {{m.name}}</option>
+              }
+            </select>
+          </label>
         }
-        @if(preview();as view){
-          @if(edit()===null){
-          <div class="between"><strong>{{view.name}}</strong><button (click)="preview.set(null)">Close preview</button></div>
-          <pre class="preview">{{view.text}}</pre>
-          @if(view.truncated){<p>Preview limited to the first 32 KiB.</p>}
-          @else {<button [disabled]="!!busy()" (click)="edit.set(view.text)">Edit a copy</button>}
-          } @else {
-            <p>Editing {{view.name}}. Save to open a new project with this change. Existing files and approvals stay with the original.</p>
-            <div class="actions">
-              <button [disabled]="!!busy()" (click)="edit.set(null)">Cancel edit</button>
-            </div>
-          }
+        @if(delivery();as d){
+          <p>{{d.files.length}} files · {{d.changed.length}} changed · r{{d.mission.revision}}</p>
+        } @else {
+          <p>Inputs · {{p.files.length}}</p>
+          @if(manual()){<p>Assign a file to edit its settings manually.</p>}
+        }
+        @if(inventory().length){
+          <input type="search" aria-label="Find a file" placeholder="Find a file…" [disabled]="!!busy()" [value]="search()" (input)="search.set($any($event.target).value)">
+          <div class="explorer">
+            @for(item of entries();track item.path){
+              <div class="studio-file" [style.padding-left.px]="item.depth*8">
+                @if(item.index<0){
+                  <button class="folder" [attr.aria-label]="item.path" [attr.aria-expanded]="!!search().trim()||!collapsed().has(item.path)"
+                    [disabled]="!!busy()||!!search().trim()" (click)="toggleFolder(item.path)">{{item.label}}</button>
+                } @else {
+                  <button [attr.aria-label]="item.path" [title]="item.path" (click)="inspect(p,item.index)"
+                    [disabled]="!!busy()||edit()!==null" [attr.aria-pressed]="preview()?.name===item.path">
+                    {{item.label}} @if(delivery()?.changed?.includes(item.path)){<small>changed</small>}
+                  </button>
+                  @if(!delivery()){
+                    <button [attr.aria-label]="'Assign '+item.path" [disabled]="!!busy()||edit()!==null||assigned(item.path)||outputs.length>=12"
+                      (click)="assign(item.path)">{{assigned(item.path)?'Assigned':'Assign'}}</button>
+                  }
+                }
+              </div>
+            } @empty {<p>No matching files</p>}
+          </div>
+        } @else {<p>{{accepted().length?'Select an accepted result above to browse generated files.':'Files will be available after you accept a result.'}}</p>}
+        @if(manual()&&preview();as view){
+          <strong>{{view.name}}</strong><pre class="preview">{{view.text}}</pre>
+          <button (click)="preview.set(null)">Close preview</button>
         }
         <h3>Missions · {{p.missions.length}}</h3>
         @for(m of p.missions;track m){
           <button class="studio-link" [disabled]="!!busy()" (click)="open.emit(m)">{{m}} <small>{{status(m)}}</small></button>
         } @empty {<p>Save a draft to start your first review.</p>}
       </aside>
-      @if(edit()!==null){
-        <div>
-          <label>Edit source<textarea class="source" [disabled]="!!busy()" spellcheck="false" rows="18" [value]="edit()"
-            (input)="edit.set($any($event.target).value)"></textarea></label>
-          <div class="actions">
-            <button class="primary" [disabled]="!!busy()||!edit()?.trim()||edit()===preview()?.text"
-              (click)="saveEdit(p,preview()!.name)">Save as new project</button>
-            <small>UTF-8 · 32 KiB maximum · local only</small>
-          </div>
+      @if(!manual()){
+        <div class="desk">
+          @if(inventory().length||delivery()){
+            <div class="between desk-bar">
+              <h3>{{delivery()?.mission?.title||'Project snapshot'}}</h3>
+              @if(delivery()){
+                <div class="actions">
+                  <button [attr.aria-pressed]="!application()" (click)="application.set(false)">Code</button>
+                  <button [attr.aria-pressed]="application()" [disabled]="edit()!==null" (click)="application.set(true)">Application</button>
+                </div>
+              }
+            </div>
+            @if(application()){
+              @if(active()&&!experiments()&&delivery();as d){
+                @for(m of [d.mission];track m.job){<application-preview [mission]="m" [request]="request()"/>}
+              }
+            } @else if(preview();as view){
+              <div class="between desk-bar">
+                <code>{{view.name}}</code>
+                @if(edit()===null){
+                  <button [disabled]="message.length+view.name.length+2>4000||!!busy()" (click)="reference(view.name)">Insert path in request</button>
+                  <button (click)="preview.set(null)">Close preview</button>
+                }
+              </div>
+              @if(edit()===null){
+                <pre class="preview">{{view.text}}</pre>
+                @if(view.editable){
+                  <button [disabled]="!!busy()" (click)="edit.set(view.text)">Edit a copy</button>
+                } @else {<p>{{view.truncated?'Preview limited to the first 32 KiB.':'Only complete UTF-8 text can be edited.'}}</p>}
+              } @else {
+                <label>Edit source<textarea class="source" [disabled]="!!busy()" spellcheck="false" rows="18" wrap="off"
+                  [value]="edit()" (input)="edit.set($any($event.target).value)"></textarea></label>
+                <small>{{edit()===view.text?'Unchanged':'Unsaved changes'}} · UTF-8 · 32 KiB maximum</small>
+                <div class="actions">
+                  <button class="primary" [disabled]="!!busy()||!edit()?.trim()||edit()===view.text"
+                    (click)="saveEdit(p,view.name)">Save as new project</button>
+                  <button [disabled]="!!busy()" (click)="edit.set(null)">Cancel edit</button>
+                </div>
+                <p>The new local project includes all files from this source. Originals and approvals stay with the original project.</p>
+              }
+            } @else {
+              <p class="empty-desk">Select a file to read its contents or edit a local copy.</p>
+            }
+          }
+          <section class="activity" aria-label="Agent activity">
+            <div class="between">
+              <h3>Agent activity</h3>
+              @if(projectMissions().length>1){
+                <select aria-label="Tracked mission" (change)="focus.set($any($event.target).value)">
+                  @for(m of projectMissions();track m.name){<option [value]="m.name" [selected]="activity()?.name===m.name">{{m.name}}</option>}
+                </select>
+              }
+            </div>
+            @if(activity();as m){
+              <div class="between"><strong>{{m.title}}</strong><span class="role">{{status(m.name)}}</span></div>
+              <small>{{passed()}} of {{m.tasks.length}} tasks passed · revision {{m.revision}}</small>
+              <progress aria-label="Tasks passed" [max]="m.tasks.length" [value]="passed()"></progress>
+              @for(t of m.tasks;track t.id){
+                <div class="agent-row" [attr.data-state]="t.state">
+                  <i></i>
+                  <div><strong>{{t.role}}</strong> · {{t.id}}<br><code>{{t.files.join(', ')||t.checks+' checks'}}</code></div>
+                  <small>{{t.state}} @if(t.tries){· {{t.tries}}×}</small>
+                </div>
+              }
+              @if(usage();as u){<p>{{u.input}} input · {{u.output}} output tokens @if(u.cost!==null){· USD {{u.cost.toFixed(4)}}}</p>}
+              <div class="actions">
+                @if(m.state==='ACCEPTED'&&delivery()?.mission?.job!==m.job){
+                  <button class="primary" [disabled]="!!busy()||edit()!==null" (click)="browse(m.name)">Browse accepted files</button>
+                }
+                <button (click)="open.emit(m.name)">View mission</button>
+                @if(m.job){<button (click)="job.emit(m.job)">View run</button>}
+              </div>
+            } @else {
+              <p>Send a development request to see the proposed agents and files here. You approve each plan before work starts.</p>
+            }
+          </section>
         </div>
-      } @else if(!manual()){<ng-container [ngTemplateOutlet]="assistant"/>}
+        <ng-container [ngTemplateOutlet]="assistant"/>
+      }
       <form [hidden]="!manual()||edit()!==null" (submit)="$event.preventDefault();plan(p)">
         <fieldset [disabled]="!!busy()">
           <h3>1 · Define the mission</h3>

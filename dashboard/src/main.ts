@@ -232,13 +232,13 @@ class Panel implements OnDestroy {
     void this.followUp(m,'next-'+crypto.randomUUID().slice(0,8),message);
   }
   async followUp(m:Mission,project:string,message=''){
-    if(this.busy())return;
+    const current=this.workspace();
+    if(this.busy()||current?.busy())return;
+    if(current&&current.edit()!==null&&!confirm('Discard the open workspace edit and start a follow-up?'))return;
     this.busy.set(true);this.error.set('');
     try{
       await this.manageApi('workspace',{action:'continue',mission:m.name,revision:m.revision,job:m.job,project});
-      const workspace=this.workspace();
-      await workspace?.load(project);
-      if(workspace&&workspace.selected()?.name===project)workspace.message=message.trim();
+      await current?.load(project,message.trim());
       this.showMissions.set(false);
       this.showWorkspace.set(true);
       window.scrollTo({top:0});
