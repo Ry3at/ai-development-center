@@ -683,3 +683,83 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(workspace.git(root / "edit", "rev-parse", "HEAD^").decode().strip(), original["base"])
         self.assertEqual(workspace.git(root / "edit", "remote"), b"")
         self.assertFalse((self.root / "planner-input").exists())
+
+    async def test_discussion_shares_only_confirmed_files_and_never_drafts(self):
+        self.project["files"].append(upload("big.txt", b"a"*32768))
+        await self.create()
+        body = dict(self.development_request(), action="discuss", request="What is implemented?",
+                    share=dict(approved=True, files=["add.py"]))
+        for change in (dict(share=None), dict(share=dict(approved=False, files=["add.py"])),
+                       dict(share=dict(approved=1, files=[])), dict(action="develop"), dict(base="stale")):
+            await self.post(dict(body, **change), 409)
+        for paths in (["../other"], ["add.py"]*2, ["big.txt", "add.py"], [None], "add.py"):
+            await self.post(dict(body, share=dict(approved=True, files=paths)), 409)
+        prompt = self.root / "planner-input"
+        self.assertFalse(prompt.exists())
+        fixture = self.root / "proposal.json"
+        fixture.write_text(json.dumps(dict(title="Wrong", summary="Plan", tasks=[])))
+        await self.post(body, 409)
+        fixture.write_text(json.dumps(dict(answer="Only a placeholder.")))
+        reply = await self.post(body)
+        self.assertIsNone(reply["mission"])
+        self.assertEqual(reply["reply"], "Only a placeholder.")
+        self.assertEqual(json.loads(prompt.read_text().splitlines()[-1])["attachments"], {"add.py": "pass\n"})
+        self.assertNotIn("PRIVATE", prompt.read_text())
+        await self.post(dict(body, turn=1, context=False, share=dict(approved=True, files=[])))
+        self.assertNotIn("placeholder", prompt.read_text())
+        self.assertEqual(json.loads(prompt.read_text().splitlines()[-1])["attachments"], {})
+        self.assertEqual((await self.client.get("/v1/missions")).json(), [])
+        history = (await self.client.get("/v1/workspace/math/conversation")).json()
+        self.assertEqual(history["turns"][0], reply)
+        self.assertNotIn("pass", str(history))
+
+    async def test_atomic_edit_set_and_review(self):
+        await self.create()
+        origin = dict(parent="math", base=self.plan["base"])
+        changes = [dict(file="add.py", text="def add(a,b): return a+b\n"),
+                   dict(file="docs/usage.md", text="Add two integers.\n", create=True)]
+        review = dict(action="review_changes", origin=origin, changes=changes, suite=None)
+        save = dict(action="save_changes", origin=origin, changes=changes, project="updated")
+        for change in (dict(origin=dict(origin, base="stale")), dict(changes=[]), dict(changes=changes*2),
+                       dict(changes=[*changes, dict(file="other", text="no")]),
+                       dict(changes=[dict(changes[0], create=True)]),
+                       dict(changes=[dict(changes[1], file="add.py/x")]),
+                       dict(changes=[dict(changes[1], file="../other")]),
+                       dict(changes=[dict(changes[1], file=".env")]),
+                       dict(changes=[dict(changes[1], text="a"*32769)]),
+                       dict(changes=[dict(changes[1], file=str(i)) for i in range(13)])):
+            await self.post(dict(save, **change), 409)
+        for change in (dict(suite="add.py"), dict(suite="test_missing.py"), dict(command="git")):
+            await self.post(dict(review, **change), 409)
+        root = self.root / "state-workspaces"
+        result = await self.post(review)
+        self.assertIn("+def add", result["patch"])
+        self.assertIn("+Add two integers.", result["patch"])
+        self.assertIsNone(result["result"])
+        self.assertEqual(list(root.iterdir()), [root / "math"])
+        await self.post(save)
+        self.assertEqual((root / "math/add.py").read_text(), "pass\n")
+        self.assertEqual((root / "updated/docs/usage.md").read_text(), changes[1]["text"])
+        self.assertEqual(workspace.git(root/"updated", "rev-parse", "HEAD^").decode().strip(), origin["base"])
+        self.assertEqual(workspace.git(root/"updated", "diff", "--binary", "--full-index", "--no-renames",
+                                       "HEAD^", "HEAD").decode(), result["patch"])
+        self.assertFalse((self.root / "planner-input").exists())
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_iterative_checks_on_unsaved_edits(self):
+        await self.create()
+        suite = "tests/test_add.py"
+        edits = [dict(file="add.py", text="def add(a,b): return a-b\n"),
+                 dict(file=suite, create=True, text="import add, pathlib\ndef test_add():\n"
+                      "    assert not pathlib.Path('/work/.git').exists()\n    assert add.add(2,3) == 5\n")]
+        command = dict(action="review_changes", origin=dict(parent="math", base=self.plan["base"]),
+                       changes=edits, suite=suite)
+        first = await self.post(command)
+        self.assertEqual(first["result"]["code"], 1, first)
+        edits[0]["text"] = "def add(a,b): return a+b\n"
+        second = await self.post(command)
+        self.assertEqual(second["result"]["code"], 0, second)
+        self.assertIn("1 passed", second["result"]["output"])
+        self.assertNotEqual(first["patch"], second["patch"])
+        self.assertEqual((self.root/"state-workspaces/math/add.py").read_text(), "pass\n")
+        self.assertEqual(len((await self.client.get("/v1/workspace")).json()), 1)

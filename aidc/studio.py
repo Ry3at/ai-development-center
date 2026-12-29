@@ -204,6 +204,9 @@ class Studio(Management):
                 selected = inputs(body["files"])
                 base = files.initialize(root, selected)
                 names = list(selected)
+            elif body["action"] == "save_changes":
+                require(set(body) == {"action", "project", "origin", "changes"}, "Invalid save fields")
+                base, names = self.save_changes(db, body["origin"], body["changes"], root, name)
             elif body["action"] == "edit_file":
                 base, names = self.edit_copy(db, body, root)
             else:
@@ -215,14 +218,16 @@ class Studio(Management):
     def command(self, body):
         if body.get("action") in ("validate_experiment", "run_experiment"):
             return experiments.command(self, body)
+        if body.get("action") == "review_changes":
+            return self.review_changes(body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
             if body.get("action") == "inspect_data":
                 return runtime.inspect_data(self, db, body)
             if body.get("action") in ("preview_python", "run_app", "build_angular", "launch_angular"):
                 return preview.run(self, db, body)
-            if body.get("action") == "develop":
+            if body.get("action") in ("develop", "discuss"):
                 return development.develop(self, db, body)
-            if body.get("action") in ("import", "continue", "edit_file"):
+            if body.get("action") in ("import", "continue", "edit_file", "save_changes"):
                 return self.new_project(db, body)
             shared = {"action", "project", "base", "outputs", "policy"}
             saving = body.get("action") == "save_template"
@@ -349,28 +354,8 @@ class Studio(Management):
 
     def edit_copy(self, db, body, root):
         require(set(body) == {"action", "project", "parent", "base", "file", "text"}, "Invalid edit fields")
-        source, project = self.project(db, body["parent"])
-        require(body["base"] == project["base"], "Stale edit. Reopen the file")
-        names = json.loads(project["files"])
-        self.clone(source, project, root)
-        return self.commit_edit(db, body, root, project["name"], names)
-
-    @staticmethod
-    def commit_edit(db, body, root, parent, names):
-        name, text = filename(body["file"]), body["text"]
-        require(name in names and isinstance(text, str) and text.strip() and "\0" not in text
-                and len(text.encode()) <= PREVIEW, "Edit an existing nonempty UTF-8 file up to 32 KiB")
-        old = workspace.git(root, "cat-file", "blob", "HEAD:" + name)
-        require(len(old) <= PREVIEW and b"\0" not in old and old.decode(errors="ignore").encode() == old
-                and old != text.encode(), "Change a file with a complete UTF-8 preview")
-        target = root / name
-        require(target.is_file() and target.resolve() == target, "Invalid source file")
-        target.write_bytes(text.encode())
-        require(sum((root / n).stat().st_size for n in names) <= MAX_TOTAL, "Limit the project to 16 MiB")
-        workspace.git(root, "add", "--", name)
-        workspace.git(root, "commit", "-qm", "Local edit of " + name)
-        db.execute("INSERT INTO workspace_edits VALUES(?,?,?)", (body["project"], parent, name))
-        return workspace.revision(root), names
+        origin = dict(parent=body["parent"], base=body["base"])
+        return self.save_changes(db, origin, [dict(file=body["file"], text=body["text"])], root, body["project"])
 
     def delivery_tree(self, db, name, revision, job):
         row = self.current(db, name)
@@ -383,7 +368,20 @@ class Studio(Management):
         fields = {"action", "project", "mission", "revision", "job"}
         require(set(body) in (fields, fields | {"file", "text"}),
                 "Specify the accepted mission, revision and job")
-        row, source, project, (_, _, patch) = self.delivery_tree(db, body["mission"], body["revision"], body["job"])
+        origin = {k: body[k] for k in ("mission", "revision", "job")}
+        changes = [dict(file=body["file"], text=body["text"])] if "file" in body else []
+        return self.save_changes(db, origin, changes, root, body["project"], follow=True)
+
+    def checkout(self, db, origin, root):
+        require(isinstance(origin, dict), "Specify a project snapshot or accepted delivery")
+        if set(origin) == {"parent", "base"}:
+            source, project = self.project(db, origin["parent"])
+            require(origin["base"] == project["base"], "Stale edit. Reopen the file")
+            self.clone(source, project, root)
+            return project["name"], json.loads(project["files"])
+        require(set(origin) == {"mission", "revision", "job"}, "Invalid delivery reference")
+        row, source, project, (_, _, patch) = self.delivery_tree(
+            db, origin["mission"], origin["revision"], origin["job"])
         self.clone(source, project, root)
         workspace.git(root, "apply", "--index", "-", data=patch)
         require(workspace.difference(root) == patch, "Follow-up differs from the accepted result")
@@ -391,11 +389,72 @@ class Studio(Management):
         require(len(names) <= 64 and sum((root / n).stat().st_size for n in names) <= MAX_TOTAL,
                 "Follow-up exceeds 64 files or 16 MiB. Download the ZIP and select fewer inputs")
         workspace.git(root, "commit", "-qm", f"Accepted {row['name']} r{row['n']} job {row['job']}")
-        db.execute("INSERT INTO workspace_parents VALUES(?,?,?,?,?)",
-                   (body["project"], project["name"], row["name"], row["n"], row["job"]))
-        if "file" in body:
-            return self.commit_edit(db, body, root, project["name"], names)
+        return project["name"], names
+
+    @staticmethod
+    def stage(root, names, changes):
+        require(isinstance(changes, list) and len(changes) <= 12, "Edit up to 12 files together")
+        edits = {}
+        for item in changes:
+            require(isinstance(item, dict) and set(item) in ({"file", "text"}, {"file", "text", "create"}),
+                    "Invalid edit fields")
+            name, text = filename(item["file"]), item["text"]
+            require(name not in edits and item.get("create", False) is (name not in names),
+                    "Choose each existing file once or explicitly create a new path")
+            require(isinstance(text, str) and text.strip() and "\0" not in text and len(text.encode()) <= PREVIEW,
+                    "Use nonempty UTF-8 text up to 32 KiB per file")
+            if name in names:
+                old = workspace.git(root, "cat-file", "blob", "HEAD:" + name)
+                require(len(old) <= PREVIEW and b"\0" not in old and old.decode(errors="ignore").encode() == old
+                        and old != text.encode(), "Change a file with a complete UTF-8 preview")
+            edits[name] = text.encode()
+        names.extend(n for n in edits if n not in names)
+        validate_tree(names)
+        require(len(names) <= 64, "Limit the project to 64 files")
+        for name, data in edits.items():
+            target = root / name
+            require(target.resolve() == target, "Invalid source path")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        require(sum((root / n).stat().st_size for n in names) <= MAX_TOTAL, "Limit the project to 16 MiB")
+        if edits:
+            workspace.git(root, "add", "-A", "--", ".")
+        return list(edits)
+
+    def save_changes(self, db, origin, changes, root, project, *, follow=False):
+        parent, names = self.checkout(db, origin, root)
+        edited = self.stage(root, names, changes)
+        require(edited or follow, "Make at least one change")
+        if "mission" in origin:
+            db.execute("INSERT INTO workspace_parents VALUES(?,?,?,?,?)",
+                       (project, parent, origin["mission"], origin["revision"], origin["job"]))
+        if edited:
+            summary = ", ".join(edited)
+            workspace.git(root, "commit", "-qm", "Local edit of " + summary)
+            db.execute("INSERT INTO workspace_edits VALUES(?,?,?)", (project, parent, summary))
         return workspace.revision(root), names
+
+    def review_changes(self, body):
+        require(set(body) == {"action", "origin", "changes", "suite"}, "Invalid review fields")
+        with tempfile.TemporaryDirectory(dir=self.folder) as tmp:
+            root = Path(tmp) / "project"
+            with missions.database(self.home) as db:
+                _, names = self.checkout(db, body["origin"], root)
+            self.stage(root, names, body["changes"])
+            patch = workspace.difference(root).decode()
+            suite = body["suite"]
+            result = None
+            if suite is not None:
+                require(isinstance(suite, str) and suite in names, "Choose an existing Python suite")
+                runtime.validate("pytest", suite, [])
+                # Expose only current project files to the isolated runner, never Git history.
+                work = Path(tmp) / "work"
+                for name in names:
+                    path = work / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes((root / name).read_bytes())
+                result, _ = runtime.launch(self.home, work, suite, "pytest", [], {})
+            return dict(patch=patch, result=result)
 
     def archive(self, name):
         with missions.database(self.home) as db:
