@@ -190,6 +190,10 @@ class Supervisor:
             if not reason and key == "mission-check" and "behavior" in self.meta:
                 reason, detail, issues = await acceptance.verify(self, clean, n)
                 if issues:
+                    # Do not request approval for a repair the job can no longer fund.
+                    if "loop" in self.meta and (stop := routing.budget_stop(self.run, self.policy)):
+                        self.budget_failure = stop
+                        return stop, "", None
                     if self.run.reopen(key, issues, self.limit):
                         return "REPAIR_QUEUED", "", None
                     if "loop" in self.meta:

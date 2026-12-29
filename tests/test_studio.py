@@ -642,6 +642,16 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["loop"]["history"], [])
 
     @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_spent_loop_budget_stops_before_requesting_repairs(self):
+        data, result = await self.guided_job(b"def test_failure(): assert False\n",
+            loop=dict(mode="checkpoint", seconds=120, rounds=1, workers=1, cost_limit_usd=0.01))
+        self.assertEqual(result["state"], "FAILED")
+        self.assertEqual(data["attempts"][-1]["reason"], "COST_LIMIT")
+        self.assertEqual(data["events"][-1]["note"], "COST_LIMIT")
+        self.assertEqual(data["loop"]["history"], [])
+        self.assertEqual([a["role"] for a in data["attempts"]], ["software", "gate"])
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
     async def test_behavior_two_repairs_share_one_gate_retry(self):
         (self.root/"pair").touch()
         tasks = [dict(file=f"{name}.py", role="software", prompt="Implement operation", after=[])
