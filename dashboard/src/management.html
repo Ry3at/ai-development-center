@@ -9,7 +9,7 @@
         }
         <button [disabled]="busy()" (click)="inspect('create')">＋ New mission</button>
         <button class="primary" [disabled]="busy()" (click)="inspect('review')">
-          {{state()==='AWAITING_ACCEPTANCE'?'Review result':'Review plan'}}
+          {{state()==='REPAIR_PENDING'?'Review repairs':state()==='AWAITING_ACCEPTANCE'?'Review result':'Review plan'}}
         </button>
       } @else {<button [disabled]="busy()" (click)="close()">Close {{draft()||edits()?'draft':'review'}}</button>}
     </div>
@@ -144,6 +144,28 @@
     } @else {
       <div class="review">
         <h2>Review {{r.name}} · revision {{r.revision}}</h2>
+        @if(r.loop;as loop){
+          <section class="loop-card">
+            <h3>Development loop</h3>
+            <p>{{loop.mode==='checkpoint'?'Ask before each repair round':'Automatic repairs'}} ·
+              {{loop.rounds}} rounds maximum · {{loop.seconds/60}} minutes · up to {{r.policy.workers}} workers</p>
+            <p>{{r.policy.token_limit||'No'}} token threshold ·
+              {{r.policy.cost_limit_usd?'$'+r.policy.cost_limit_usd:'No'}} cost threshold.
+              Running calls can exceed thresholds. Planning is separate.</p>
+            <p>These rounds cover combined behavior checks. Individual task retries still use the per-task limit.
+              The reviewer and your final acceptance are required.</p>
+            @for(round of loop.history;track round.attempt){
+              <p><strong>Round {{$index+1}} · {{round.decision}}</strong> · {{ownerFiles(r,round.owners)}}</p>
+            }
+            @if(r.state==='REPAIR_PENDING'){
+              <p>Review the failures below. Each debugger can edit only its assigned file. After repairs the entire check sequence runs again.</p>
+              <div class="actions">
+                <button class="primary" [disabled]="busy()" (click)="repair(r,true)">Approve repairs</button>
+                <button [disabled]="busy()" (click)="repair(r,false)">Cancel repairs and job</button>
+              </div>
+            }
+          </section>
+        }
         @if(r.project){
           <div class="ops-notice">
             <strong>Project · {{r.project}}</strong>

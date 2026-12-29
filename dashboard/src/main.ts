@@ -1,7 +1,7 @@
 import {ApplicationPreview} from './preview';
 import {ProjectWorkspace} from './workspace';
 import {OperationsPanel} from './operations';
-import {MissionManager, Policy, Scope, Change} from './management';
+import {MissionManager, Policy, Scope, Change, Loop} from './management';
 import {PlanEditor} from './editor';
 import {Component, signal, computed, OnDestroy, viewChild} from '@angular/core';
 import {TaskGraph, Task} from './graph';
@@ -27,6 +27,7 @@ interface Attempt {
 interface Entry {seq:number; ts:number; task:string|null; state:string; note:string}
 interface Patch {text:string; truncated:boolean}
 interface Detail extends Job {
+  loop?:Loop;
   idle_seconds?:number;
   integration?:TestResult[];
   base:string; model:string; usage:Usage; attempts:Attempt[]; events:Entry[];
@@ -77,7 +78,7 @@ class Panel implements OnDestroy {
   error = signal('');
   busy = signal(false);
   patch = signal<Patch|null>(null);
-  filters = ['All','Active','Queued','Passed','Failed','Interrupted','Cancelled'];
+  filters = ['All','Active','Queued','Repair pending','Passed','Failed','Interrupted','Cancelled'];
   active = (j:Job)=>['PENDING','RUNNING','VERIFYING'].includes(j.state);
   working = computed(()=>{
     const d=this.detail();
@@ -90,6 +91,23 @@ class Panel implements OnDestroy {
         waiting:!!d.idle_seconds&&quiet!==null&&quiet>=d.idle_seconds*.75};
     });
   });
+  loopPhase(d:Detail){
+    if(d.state==='VERIFYING')return 'Checking the combined patch';
+    const roles=this.working().map(w=>w.role);
+    if(roles.includes('review'))return 'Independent review in progress';
+    if(roles.includes('gate'))return d.loop?.history.length?'Rechecking the complete application':'Checking application behavior';
+    if(roles.includes('debug'))return 'Debugger working on assigned files';
+    return 'Implementing the approved plan';
+  }
+  loopFailure(d:Detail){
+    const note=d.events.at(-1)?.note;
+    if(note==='TOKEN_LIMIT')return 'Token threshold reached.';
+    if(note==='COST_LIMIT')return 'Cost threshold reached.';
+    if(note==='TIME_LIMIT')return 'Active time exhausted.';
+    if(note==='METER_UNAVAILABLE')return 'Required model usage data was missing.';
+    if(d.state==='CANCELLED')return 'Job cancelled.';
+    return d.attempts.at(-1)?.hint||'Execution stopped without a verified result.';
+  }
   counts = computed(()=>{
     const jobs=this.data().jobs;
     return [
@@ -103,7 +121,7 @@ class Panel implements OnDestroy {
   waiting = computed(()=>this.data().jobs.some(j=>j.state==='QUEUED' && j.mode==='demo'));
   visible = computed(()=>this.data().jobs.filter(j=>{
     const f=this.filter();
-    return (f==='All'||(f==='Active'?this.active(j):f.toUpperCase()===j.state)) &&
+    return (f==='All'||(f==='Active'?this.active(j):f.toUpperCase().replace(' ','_')===j.state)) &&
       (j.title+' '+j.id+' '+j.mode).toLowerCase().includes(this.query().trim().toLowerCase());
   }));
   private timer?:number;
@@ -218,7 +236,7 @@ class Panel implements OnDestroy {
       this.scope.set(await this.api<Scope>('management'));
       this.missionName.set(change.name);
       await this.refresh();
-      if(change.action==='approve'&&change.job)this.openMissionJob(change.job);
+      if(['approve','approve_repairs'].includes(change.action)&&change.job)this.openMissionJob(change.job);
     }catch(e){this.error.set(String(e));}
   }
   async workspaceCreated(name:string,open=true){

@@ -172,6 +172,34 @@
             <span><b>{{d.elapsed.toFixed(2)}} s</b> elapsed</span><span>Base <code>{{d.base.slice(0,9)}}</code></span>
           </div>
           @if(streaming()){<p class="stream"><i></i> Streaming job events</p>}
+          @if(d.loop;as loop){
+            <section class="loop-card" aria-label="Development loop">
+              <div class="between">
+                <strong>Development loop</strong>
+                <span class="role">{{loop.mode==='automatic'?'Automatic':'Checkpoints'}}</span>
+              </div>
+              <p>{{loop.history.length}} / {{loop.rounds}} repair rounds · {{loop.used.toFixed(0)}} / {{loop.seconds}} s active</p>
+              <progress aria-label="Active execution time" [max]="loop.seconds" [value]="loop.used"></progress>
+              <p>{{d.usage.input+d.usage.output}} tokens @if(d.policy?.token_limit){ / {{d.policy.token_limit}}}
+                · {{d.usage.cost===null?'Cost unavailable':'$'+d.usage.cost.toFixed(4)}}
+                @if(d.policy?.cost_limit_usd){ / {{'$'+d.policy.cost_limit_usd}}}</p>
+              @for(round of loop.history;track round.attempt){
+                <p>Round {{$index+1}} · {{round.decision}} · {{round.owners.join(', ')}}</p>
+              }
+              @if(d.state==='RUNNING'||d.state==='VERIFYING'){
+                <strong>{{loopPhase(d)}}</strong>
+              } @else if(d.state==='REPAIR_PENDING'){
+                <strong>Waiting for repair approval</strong>
+                <p>Open the mission to inspect failures and the proposed files. The execution clock is paused.</p>
+              } @else if(d.state==='INTERRUPTED'&&loop.history.at(-1)?.decision==='approved'){
+                <p>Repairs authorized. Resume to continue with the remaining budget.</p>
+              } @else if(d.state==='FAILED'||d.state==='CANCELLED'){
+                <p>{{loopFailure(d)}} Original project unchanged. Use Revise plan to try again.</p>
+              } @else if(d.state==='PASSED'){
+                <p>Verification complete. Open the mission to review the result.</p>
+              }
+            </section>
+          }
           @for(w of working();track w.id){
             <div class="worker-progress" [class.quiet]="w.waiting&&!w.verifying">
               <strong>{{w.files||w.id}} · {{w.role}}</strong>

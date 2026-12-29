@@ -7,12 +7,18 @@ export interface Policy {
   models?:Record<string,string>; workers?:number; token_limit?:number; cost_limit_usd?:number; recover_abandoned?:boolean;
 }
 export interface Scope {
+  attempts?:number;
   workspace?:boolean;root:string; model_options:Record<string,string[]>; members:Record<string,number>; models:string[]; workers:Record<string,string>;
+}
+export interface Loop {
+  mode:'automatic'|'checkpoint';rounds:number;seconds:number;used:number;
+  history:{attempt:number;owners:string[];decision:string}[];
 }
 interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];
 }
 interface Review {
+  loop?:Loop;
   name:string; revision:number; state:string; job:string|null; model:string; attempts:number;
   behavior?:{examples:{entry:string;args:string[];expect:string}[];suites:string[];grouped?:boolean;angular?:boolean;
     requests?:{entry:string;method:string;path:string;body:unknown;status:number;expect:unknown}[]};
@@ -124,6 +130,17 @@ export class MissionManager implements OnChanges {
         ' for planning? This can incur charges outside the execution budget.'))return;
     void this.send(r,'create',{name:d.name,title:d.title,goal:d.goal,mode:d.live?'live':'offline',
       assignments:d.assignments,prompts:d.live?{}:d.prompts,policy});
+  }
+  ownerFiles(r:Review,ids:string[]){
+    return r.spec.tasks.filter(t=>ids.includes(t.id)).flatMap(t=>t.files).join(', ');
+  }
+  repair(r:Review,approve:boolean){
+    const round=r.loop?.history.at(-1);
+    if(!round||round.decision!=='pending')return;
+    const message=approve?'Authorize repairs to '+this.ownerFiles(r,round.owners)+
+      '? Resume the job separately to start the debugger. Existing spending and time limits apply.':
+      'Cancel this job and leave the original project unchanged? You can revise the plan afterward.';
+    if(confirm(message))void this.send(r,approve?'approve_repairs':'cancel_repairs',{job:r.job,attempt:round.attempt});
   }
   decide(r:Review,action:'approve'|'accept'|'reject'){
     if(action!=='reject'&&!this.checked)return;

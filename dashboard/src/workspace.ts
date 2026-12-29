@@ -53,6 +53,10 @@ export class ProjectWorkspace implements OnChanges {
   ready=signal(false);
   message='';
   context=false;
+  loopEnabled=false;
+  loopMode='automatic';
+  loopMinutes='30';loopRounds='1';loopWorkers='1';loopTokens='';loopCost='';
+  maxRounds=computed(()=>Math.max(0,(this.scope().attempts??2)-1));
   uploaded=false;
   preview=signal<Preview|null>(null);
   drafts=signal(new Map<string,BufferEdit>());
@@ -137,6 +141,8 @@ export class ProjectWorkspace implements OnChanges {
   async choose(project:Project|null,draft=''){
     ++this.sequence;
     this.manual.set(false);this.message=draft;this.uploaded=false;this.context=false;
+    this.loopEnabled=false;this.loopMode='automatic';this.loopMinutes='30';
+    this.loopRounds=String(Math.min(1,this.maxRounds()));this.loopWorkers='1';this.loopTokens=this.loopCost='';
     this.thread.set({turns:[],parent:null});this.ready.set(!project);
     this.experiments.set(false);
     this.selected.set(project);
@@ -179,6 +185,11 @@ export class ProjectWorkspace implements OnChanges {
       this.error.set('Create the local project with your selected files before sending.');return;
     }
     const include=this.context, asking=this.asking(), attachments=this.attachments();
+    const loop=this.loopEnabled&&!asking?{
+      mode:this.loopMode,seconds:Number(this.loopMinutes)*60,rounds:Number(this.loopRounds),workers:Number(this.loopWorkers),
+      ...(this.loopTokens?{token_limit:Number(this.loopTokens)}:{}),
+      ...(this.loopCost?{cost_limit_usd:Number(this.loopCost)}:{})
+    }:undefined;
     const files=this.selected()?.files||[];
     const detail=(files.length?' and these file names: '+files.join(', '):'')+
       (include?' plus the last three exchanges and any previous delivery objective':'');
@@ -192,10 +203,15 @@ export class ProjectWorkspace implements OnChanges {
         await this.request()('workspace',{action:'import',project,files:[]});
         await this.load(project,message);
         if(!this.ready()||this.selected()?.name!==project)throw Error('Refresh the new project before planning.');
+        if(loop){
+          this.loopEnabled=true;this.loopMode=loop.mode;this.loopMinutes=String(loop.seconds/60);
+          this.loopRounds=String(loop.rounds);this.loopWorkers=String(loop.workers);
+          this.loopTokens=String(loop.token_limit??'');this.loopCost=String(loop.cost_limit_usd??'');
+        }
       }
       const p=this.selected()!;
       const {turns,parent}=this.thread();
-      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop'};
+      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop};
       const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
         request:message,model,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;

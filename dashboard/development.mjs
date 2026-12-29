@@ -54,12 +54,20 @@ try{
   const workspace=page.locator('project-workspace');
   const request=field('Development request');
   await request.fill('Build a public integer calculator');
+  await field('Configure development loop').check();
+  await field('Repair mode').selectOption('checkpoint');
+  await field('Active minutes').fill('10');
+  await field('Token limit').fill('3000');
+  await field('Cost limit (USD)').fill('0.5');
+  await mobile();
   page.once('dialog',d=>d.dismiss());
   await button('Start with OpenCode').click();
   assert(!existsSync(join(home,'planner-input')));
   confirm();
   await button('Start with OpenCode').click();
   await workspace.getByText('Which operation?',{exact:true}).waitFor();
+  assert.equal(await field('Repair mode').inputValue(),'checkpoint');
+  assert.equal(await field('Token limit').inputValue(),'3000');
   assert.equal(await page.locator('.row').count(),0);
   const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',
     requests:[{entry:'api.py',method:'POST',path:'/sum',body:[12,14],status:200,expect:{total:26}}],
@@ -86,6 +94,7 @@ try{
   await status('DRAFT');
   await button('Review plan').click();
   await manager.getByText('Requires task1',{exact:true}).waitFor();
+  await manager.locator('.loop-card').getByText(/Ask before each repair round.*10 minutes/).waitFor();
   const checks=manager.locator('.behavior');
   await checks.getByText('Run pytest · test_add.py').waitFor();
   await checks.getByText(/Expected "6"/).waitFor();
@@ -104,8 +113,27 @@ try{
   await activity.locator('.agent-row[data-state=RUNNING]').filter({hasText:'add.py'}).waitFor();
   assert.equal(await button('Browse accepted files').count(),0);
   await button('View run').click();
+  await page.getByText('Implementing the approved plan').waitFor();
   writeFileSync(join(home,'monitor-ready'),'');
+  await page.locator('.summary [data-state=REPAIR_PENDING]').waitFor({timeout:60000});
+  await page.getByText('Waiting for repair approval').waitFor();
+  assert.equal(await button('Resume live job').count(),0);
+  await button(/^Manage app-/).click();
+  await button('Review repairs').click();
+  await manager.getByText(/Round 1 · pending.*add.py, api.py, src\/main.ts/).waitFor();
+  await checks.getByText(/Attempt 1 .* CLI 2 .* Output mismatch/).waitFor();
+  assert.equal(await button('Accept result').count(),0);
+  await mobile();
+  page.once('dialog',d=>d.dismiss());
+  await button('Approve repairs').click();
+  await status('REPAIR PENDING');
+  confirm();
+  await button('Approve repairs').click();
+  await page.locator('.summary [data-state=INTERRUPTED]').waitFor();
+  confirm();
+  await button('Resume live job').click();
   await page.locator('.summary [data-state=PASSED]').waitFor({timeout:60000});
+  await page.getByText('Verification complete. Open the mission to review the result.').waitFor();
   await button(/^Manage app-/).click();
   await button('Review result').click();
   await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();

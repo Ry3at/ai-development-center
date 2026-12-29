@@ -75,6 +75,35 @@
             <label class="include"><input type="checkbox" [checked]="context" (change)="context=$any($event.target).checked">
               Include up to three recent exchanges and the previous delivery objective, if available</label>
           }
+          @if(!delivery()&&!asking()&&!editing()){
+            <label class="include"><input type="checkbox" [checked]="loopEnabled" (change)="loopEnabled=$any($event.target).checked">
+              Configure development loop</label>
+            @if(loopEnabled){
+              <div class="loop-card">
+                <label>Repair mode
+                  <select aria-label="Repair mode" [value]="loopMode" (change)="loopMode=$any($event.target).value">
+                    <option value="automatic">Automatic repairs</option>
+                    <option value="checkpoint">Ask before each repair round</option>
+                  </select>
+                </label>
+                <div class="loop-fields">
+                  <label>Repair rounds<input type="number" min="0" [max]="maxRounds()" required
+                    [value]="loopRounds" (input)="loopRounds=$any($event.target).value"></label>
+                  <label>Active minutes<input type="number" min="1" max="1440" required
+                    [value]="loopMinutes" (input)="loopMinutes=$any($event.target).value"></label>
+                  <label>Worker limit<input type="number" min="1" max="2" required
+                    [value]="loopWorkers" (input)="loopWorkers=$any($event.target).value"></label>
+                  <label>Token limit<input type="number" min="1" max="1000000000000" placeholder="Optional"
+                    [value]="loopTokens" (input)="loopTokens=$any($event.target).value"></label>
+                  <label>Cost limit (USD)<input type="number" min="0.000001" step="any" max="1000000" placeholder="Optional"
+                    [value]="loopCost" (input)="loopCost=$any($event.target).value"></label>
+                </div>
+                <p>Up to {{maxRounds()}} rounds for combined test failures. Zero disables these repairs.
+                  Task retries use the existing attempt limit. Execution pauses while waiting for approval.</p>
+                <p>Token and cost limits stop new calls. Running calls can exceed them. Planning is billed separately.</p>
+              </div>
+            }
+          }
           @if(delivery();as d){
             <p>Create a local copy of <b>{{d.mission.title}}</b> with all accepted files and your draft request. Review it before sending to OpenCode.</p>
             <button type="submit" class="primary" [disabled]="editing()">Prepare follow-up</button>
@@ -276,7 +305,7 @@
                 @if(m.state==='ACCEPTED'&&delivery()?.mission?.job!==m.job){
                   <button class="primary" [disabled]="!!busy()||editing()" (click)="browse(m.name)">Browse accepted files</button>
                 }
-                <button (click)="open.emit(m.name)">View mission</button>
+                <button (click)="open.emit(m.name)">{{m.state==='REPAIR_PENDING'?'Open repair checkpoint':'View mission'}}</button>
                 @if(m.job){<button (click)="job.emit(m.job)">View run</button>}
               </div>
             } @else {
