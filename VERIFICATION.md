@@ -444,3 +444,12 @@ The runtime doctor, both Python groups (99 and 108 tests), the Angular build and
 - Workspace API tests covered denied access outside workspace mode, unaccepted results, stale revisions and jobs, invalid indices and tampered patches. They compared generated and inherited file contents and checked that a local edit preserved the accepted commit as its Git parent.
 - Chromium followed a running specialist back to the run monitor, switched between original and accepted sources, searched inside a collapsed directory and opened an inherited Angular file. The application view ran the accepted CLI with a subtraction example. The suite also exercised Angular, FastAPI, SQLite and a 390-pixel viewport.
 - A local document edit kept the generated Python implementation and left the original input unchanged. A separate follow-up carried a file path and draft request into the new project without invoking the planner. Repeated runs exposed source switching and draft initialization timing issues. The explorer now waits for source verification and the new project displays the draft while loading conversation history.
+
+## Development build 0.4.0.dev10 · December 29, 2026
+
+The runtime doctor, 210 Python tests (99 and 111 across the two discovery groups), Angular build and all six Chromium suites passed. Tests used disposable local projects and an OpenCode stand-in. No provider request was made for this phase.
+
+- The editor tests compared the reviewed patch with the saved Git commit, verified that the original was unchanged and rejected invalid edits, path conflicts, duplicate files, stale bases and unsupported test targets.
+- Isolated pytest checks ran against unsaved source and a new nested test file without Git history. A failing assertion passed after the implementation changed. The temporary review created no persistent project.
+- Chromium highlighted the agents’ verified patch and a local two-file diff, including literal HTML text. The local suite showed two failing tests, cleared the result on edit and then passed all three tests. The browser saved the code and new document together and reopened both.
+- Chromium cancelled a sharing confirmation before any planner invocation, then confirmed a question with one selected document. API tests checked that the stand-in received only the approved attachment and that discussion replies could not create missions. The tests also rejected stale, oversized and unapproved requests.

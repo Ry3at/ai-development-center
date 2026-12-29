@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev9
+## Software architecture · laptop edition 0.4.0.dev10
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -336,7 +336,9 @@ The Angular client opens a bearer-authenticated fetch stream for the selected wa
 
 ## Guided development
 
-The workspace exposes a project manager through the existing read-only OpenCode planner profile. It uses the same metering, provider admission and process watchdogs as manual planning. The browser confirms the request, file inventory and optional history before sending. The server verifies the selected model, Git revision and latest turn number under the supervisor lock. The planner runs in an empty directory and receives no project file bodies from AIDC.
+The workspace exposes a project manager through the existing read-only OpenCode planner profile. It uses the same metering, provider admission and process watchdogs as manual planning. The browser confirms the request, file inventory and optional history before sending. The server verifies the selected model, Git revision and latest turn number under the supervisor lock. The planner runs in an empty directory. The `develop` action accepts no attachments.
+
+The separate `discuss` action requires an affirmative sharing flag and a list of zero to four saved files. The server resolves unique paths against the pinned project inventory and reads complete UTF-8 Git blobs up to 32 KiB combined. The browser's confirmation identifies the model and selected files. The server accepts only a JSON answer and stores the question and reply in the existing thread. A response may quote code. The browser clears attachment selection and turns off history inclusion after each successful discussion turn.
 
 One response is either a question or a proposal for up to twelve edits. The supervisor translates file dependencies into task IDs, restricts roles to editing profiles, protects existing Python test suites and selects checks by file suffix. It reuses workspace path validation, mission storage, the combined verification gate and independent review. The manager cannot supply commands or approve execution. A successful response and any new draft share a SQLite transaction. The workspace shows the latest twenty turns, with up to three available for planning context. Failed planning leaves the conversation unchanged.
 
@@ -344,7 +346,9 @@ The workspace filters the dashboard's mission graph updates by project membershi
 
 Workspace-only GET requests to `/v1/workspace/{mission}/source/{revision}/{job}` return a sorted inventory and the changed paths. Appending a numeric index reads a bounded preview. Each read checks the session snapshot, revision, job, acceptance, clean base and patch digest. The server merges verified outputs with remaining input blobs, omitting deleted paths. The client cannot request arbitrary filesystem paths.
 
-Source edits and follow-up requests use independent Git copies. A local edit commits a single existing file with a complete UTF-8 preview. A follow-up replays the accepted patch after checking its digest. A follow-up with an edit records the accepted commit first and the local edit second in the same new project. Both operations remove the clone remote, preserve ancestry and begin without inherited approvals.
+Source edits and follow-up requests use independent Git copies. Both `review_changes` and `save_changes` validate the snapshot or replay the verified delivery, check paths and enforce limits before staging the entire edit set. New files require an explicit creation flag. A review returns the staged Git diff. Optional pytest runs use only the reconstructed working files, excluding Git history and saved runtime data. The local diff viewer and mission review share a text-only renderer. The original verified patch digest still controls mission acceptance.
+
+Saving commits all changes together. An edit based on an accepted mission records the accepted commit first and the local changes second in the same new project. Both operations remove the clone remote, preserve ancestry and begin without inherited approvals. Legacy single-file edit and continuation requests use the same path.
 
 The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
 

@@ -196,3 +196,9 @@ The browser test went through two accepted missions, including a follow-up that 
 The [development workspace](README.md#work-on-an-existing-project) brings the file explorer, editor, OpenCode project manager, application preview and agent activity together. Users can inspect the complete accepted project, including unchanged inputs, and switch back to the original snapshot. A file reference adds only its path to a draft.
 
 Editing an accepted file creates one independent project with separate commits for the verified delivery and the local change. Preparing a follow-up copies the verified files and carries the unsent request into the new workspace. Both actions stay local.
+
+## Continuous editing and testing · 0.4.0.dev10
+
+The [project editor](README.md#edit-test-and-ask-questions) keeps several files open, creates new files and reviews changes together. Users can run a selected pytest suite against unsaved changes and save the complete set as one local commit. The same highlighted diff viewer displays verified agent patches before acceptance.
+
+The OpenCode project manager can answer questions without drafting a mission. A user can explicitly attach saved files for one question, review the disclosure and decide whether to share conversation history. The existing plan, worker and acceptance approvals remain separate.
