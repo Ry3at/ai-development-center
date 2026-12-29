@@ -213,7 +213,7 @@
         <p>Failed software and AI checks may retry with the debugger using {{r.policy.models?.['debug']||r.model}}.</p>
         @if(r.patch){
           <h3>Verified patch · {{r.job}}</h3>
-          <pre class="result">{{r.patch}}</pre>
+          <change-diff [text]="r.patch"/>
         }
         @if(r.state==='DRAFT'||r.state==='AWAITING_ACCEPTANCE'){
           <label class="tick"><input type="checkbox" [checked]="checked" (change)="checked=$any($event.target).checked">

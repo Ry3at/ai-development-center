@@ -1,3 +1,4 @@
+import {ChangeDiff} from './diff';
 import {Task} from './graph';
 import {NgTemplateOutlet} from '@angular/common';
 import {ExperimentCenter} from './experiments';
@@ -10,6 +11,8 @@ interface Project { edit?:{parent:string;file:string}; origin?:{parent:string;mi
 interface Turn {turn:number; request:string; reply:string; mission:string|null}
 interface Thread {turns:Turn[]; parent:null|{mission:string; goal:string}}
 interface Preview { name:string; text:string; truncated:boolean; editable:boolean }
+interface BufferEdit {original:Preview; text:string; create:boolean}
+interface LocalReview {patch:string;result:{code:number;output:string;reason:string|null;seconds:number}|null}
 interface Mission {name:string;title:string;state:string;revision:number;job:string|null;tasks:Task[]}
 interface Delivery {mission:Mission; files:string[]; changed:string[]}
 interface Entry {path:string;label:string;depth:number;index:number}
@@ -31,7 +34,7 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
   });
 }
 
-@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview],selector:'project-workspace',templateUrl:'./workspace.html'})
+@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff],selector:'project-workspace',templateUrl:'./workspace.html'})
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
@@ -52,7 +55,17 @@ export class ProjectWorkspace implements OnChanges {
   context=false;
   uploaded=false;
   preview=signal<Preview|null>(null);
-  edit=signal<string|null>(null);
+  drafts=signal(new Map<string,BufferEdit>());
+  editing=computed(()=>this.drafts().size>0);
+  edit=computed(()=>this.drafts().get(this.preview()?.name||'')?.text??null);
+  pending=computed(()=>[...this.drafts()].filter(([,d])=>d.create||d.text!==d.original.text)
+    .map(([file,d])=>({file,text:d.text,create:d.create})));
+  invalid=computed(()=>this.pending().some(c=>!c.text.trim()||new TextEncoder().encode(c.text).length>32768));
+  localReview=signal<LocalReview|null>(null);
+  newPath='';
+  testFile=signal('');
+  asking=signal(false);
+  attachments=signal<string[]>([]);
   delivery=signal<Delivery|null>(null);
   application=signal(false);
   search=signal('');
@@ -67,7 +80,10 @@ export class ProjectWorkspace implements OnChanges {
   });
   passed=computed(()=>this.activity()?.tasks.filter(t=>t.state==='PASSED').length||0);
   usage=computed(()=>this.detail()?.id===this.activity()?.job?this.detail()?.usage:null);
-  inventory=computed(()=>this.delivery()?.files||this.selected()?.files||[]);
+  inventory=computed(()=>[...(this.delivery()?.files||this.selected()?.files||[]),
+    ...[...this.drafts()].filter(([,d])=>d.create).map(([path])=>path)]);
+  localSuites=computed(()=>this.inventory().filter(path=>/(^|\/)test_[a-zA-Z0-9_]+\.py$/.test(path)));
+  suite=computed(()=>this.localSuites().find(name=>name===this.testFile())||this.localSuites()[0]);
   entries=computed(()=>{
     const result:Entry[]=[], seen=new Set<string>(), term=this.search().trim().toLowerCase();
     const sorted=this.inventory().map((path,index)=>({path,index})).sort((a,b)=>a.path<b.path?-1:1);
@@ -124,7 +140,7 @@ export class ProjectWorkspace implements OnChanges {
     this.thread.set({turns:[],parent:null});this.ready.set(!project);
     this.experiments.set(false);
     this.selected.set(project);
-    this.error.set('');this.resetSource();this.edit.set(null);this.focus.set('');
+    this.error.set('');this.resetSource();this.focus.set('');
     this.projectId=this.name=this.title=this.goal=this.tokens=this.cost='';
     this.models={};this.live=false;this.workers=1;
     this.outputs=[target()];
@@ -144,22 +160,33 @@ export class ProjectWorkspace implements OnChanges {
   submitRequest(){
     const project=this.selected();
     if(project&&this.delivery()){
-      if(this.edit()===null)void this.run('Preparing local follow-up…',()=>this.copyProject(project));
+      if(!this.editing())void this.run('Preparing local follow-up…',()=>this.copyProject(project));
     }else this.develop();
   }
+  questionMode(enabled:boolean){
+    this.asking.set(enabled);this.attachments.set([]);this.context=false;
+  }
+  attach(path:string){
+    const files=this.attachments();
+    if(!this.asking())this.questionMode(true);
+    this.attachments.set(files.includes(path)?files.filter(f=>f!==path):[...files,path]);
+  }
   develop(){
-    if(this.delivery()||this.edit()!==null)return;
+    if(this.delivery()||this.editing())return;
     const message=this.message.trim(), model=this.scope().models[0];
     if(!message||!this.ready()||this.busy())return;
     if(!this.selected()&&(this.uploaded||this.chosen().length)){
       this.error.set('Create the local project with your selected files before sending.');return;
     }
-    const include=this.context;
+    const include=this.context, asking=this.asking(), attachments=this.attachments();
     const files=this.selected()?.files||[];
     const detail=(files.length?' and these file names: '+files.join(', '):'')+
       (include?' plus the last three exchanges and any previous delivery objective':'');
-    if(!confirm('Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. File contents stay local during planning. No workers start.'))return;
-    void this.run('Planning with OpenCode…',async()=>{
+    const sharing=asking&&attachments.length?
+      'Share the full saved contents of '+attachments.join(', ')+' with '+model+'? Only approve files you may share.\n':'';
+    if(!confirm(sharing+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
+      (sharing?'':'No file contents are attached. ')+'No workers start.'))return;
+    void this.run(asking?'Asking OpenCode…':'Planning with OpenCode…',async()=>{
       if(!this.selected()){
         const project=this.projectId.trim()||'app-'+crypto.randomUUID().slice(0,8);
         await this.request()('workspace',{action:'import',project,files:[]});
@@ -168,11 +195,12 @@ export class ProjectWorkspace implements OnChanges {
       }
       const p=this.selected()!;
       const {turns,parent}=this.thread();
-      const reply=await this.request()('workspace',{action:'develop',project:p.name,base:p.base,
+      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop'};
+      const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
         request:message,model,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;
       this.thread.set({turns:[...turns.slice(-19),reply],parent});
-      this.context=true;this.message='';
+      this.context=!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
       if(reply.mission){this.focus.set(reply.mission);this.drafted.emit(reply.mission);}
     });
   }
@@ -215,6 +243,8 @@ export class ProjectWorkspace implements OnChanges {
   resetSource(){
     this.preview.set(null);this.delivery.set(null);this.application.set(false);
     this.search.set('');this.collapsed.set(new Set());
+    this.drafts.set(new Map());this.localReview.set(null);this.newPath='';this.testFile.set('');
+    this.questionMode(false);
   }
   toggleFolder(path:string){
     const closed=new Set(this.collapsed());
@@ -228,7 +258,7 @@ export class ProjectWorkspace implements OnChanges {
     this.browse(name);
   }
   browse(name:string){
-    if(this.busy()||this.edit()!==null)return;
+    if(this.busy()||this.editing())return;
     const m=this.accepted().find(item=>item.name===name);
     if(!m){this.resetSource();return;}
     const project=this.selected()?.name;
@@ -241,7 +271,10 @@ export class ProjectWorkspace implements OnChanges {
   }
   inspect(project:Project,index:number){
     const source=this.delivery(), name=this.inventory()[index];
-    this.preview.set(null);this.application.set(false);
+    const draft=this.drafts().get(name);
+    this.application.set(false);
+    if(draft){this.preview.set(draft.original);return;}
+    this.preview.set(null);
     void this.run('Reading snapshot…',async()=>{
       const path=source?this.endpoint(source.mission):'workspace/'+project.name+'/files';
       const data=await this.request()(path+'/'+index) as Preview;
@@ -251,19 +284,57 @@ export class ProjectWorkspace implements OnChanges {
   reference(name:string){
     this.message=(this.message.trimEnd()+' '+name+' ').trimStart();
   }
-  async copyProject(p:Project,change?:{file:string;text:string}){
-    const m=this.delivery()?.mission, message=this.message;
-    const project=(change?'edit-':'next-')+crypto.randomUUID().slice(0,8);
-    const origin=m?{action:'continue',mission:m.name,revision:m.revision,job:m.job}
-      :{action:'edit_file',parent:p.name,base:p.base};
-    await this.request()('workspace',{...origin,project,...change});
+  origin(p:Project){
+    const m=this.delivery()?.mission;
+    return m?{mission:m.name,revision:m.revision,job:m.job}:{parent:p.name,base:p.base};
+  }
+  async copyProject(p:Project,save=false){
+    const message=this.message;
+    const project=(save?'edit-':'next-')+crypto.randomUUID().slice(0,8);
+    const origin=this.origin(p);
+    const payload=save?{action:'save_changes',origin,changes:this.pending()}:{action:'continue',...origin};
+    await this.request()('workspace',{...payload,project});
     await this.load(project,message);
   }
-  saveEdit(p:Project,file:string){
-    const text=this.edit();
-    if(text===null||!text.trim()||this.busy())return;
-    if(new TextEncoder().encode(text).length>32768){this.error.set('Limit edits to 32 KiB.');return;}
-    void this.run('Saving local copy…',()=>this.copyProject(p,{file,text}));
+  startEdit(original:Preview,create=false){
+    this.questionMode(false);
+    this.drafts.set(new Map(this.drafts()).set(original.name,{original,text:original.text,create}));
+    this.preview.set(original);this.application.set(false);
+    if(create)this.localReview.set(null);
+  }
+  createFile(){
+    const name=this.newPath.trim();
+    if(!name||this.inventory().includes(name)||this.drafts().size>=12||name.split('/').some(part=>!part||/^[.-]/.test(part))){
+      this.error.set('Choose a new relative file path with visible folders.');return;
+    }
+    this.error.set('');this.newPath='';this.search.set('');
+    this.startEdit({name,text:'',editable:true,truncated:false},true);
+  }
+  typeEdit(path:string,text:string){
+    const draft=this.drafts().get(path)!;
+    this.drafts.set(new Map(this.drafts()).set(path,{...draft,text}));
+    this.localReview.set(null);
+  }
+  discard(path:string){
+    const next=new Map(this.drafts());
+    if(next.get(path)?.create)this.preview.set(null);
+    next.delete(path);
+    this.drafts.set(next);this.localReview.set(null);
+  }
+  reviewChanges(p:Project,test:boolean){
+    if(this.busy()||this.invalid())return;
+    const suite=test?this.suite():null;
+    if(test&&(!suite||!confirm('Run '+suite+' with the current project and all unsaved edits in the local pytest sandbox? Only run code you trust.')))return;
+    this.localReview.set(null);
+    void this.run(test?'Running local tests…':'Preparing diff…',async()=>{
+      const result=await this.request()('workspace',{action:'review_changes',origin:this.origin(p),
+        changes:this.pending(),suite}) as LocalReview;
+      this.localReview.set(result);
+    });
+  }
+  saveEdit(p:Project){
+    if(!this.pending().length||this.invalid()||this.busy())return;
+    void this.run('Saving local copy…',()=>this.copyProject(p,true));
   }
   assign(name:string){
     this.manual.set(true);

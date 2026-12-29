@@ -107,6 +107,8 @@ try{
   await button('Manage sum').click();
   await button('Review result').click();
   await manager.locator('pre').filter({hasText:'return a+b'}).waitFor();
+  await manager.locator('change-diff .result .added').filter({hasText:'return a+b'}).waitFor();
+  await manager.locator('change-diff .result .removed').filter({hasText:'pass'}).waitFor();
   await mobile();
   await manager.getByRole('checkbox').check();
   confirm();
@@ -234,6 +236,59 @@ try{
   await button('notes.md').click();
   await workspace.locator('pre.preview').filter({hasText:'Updated local notes'}).waitFor();
   assert.equal(readFileSync(join(home,'state-workspaces','math','add.py'),'utf8'),'pass\n');
+  const promptFile=join(home,'planner-input'),previous=readFileSync(promptFile,'utf8');
+  writeFileSync(raw,JSON.stringify({answer:'The saved notes describe local changes.'}));
+  await button('Attach for question').click();
+  await field('Development request').fill('What do these notes describe?');
+  let disclosure='';
+  page.once('dialog',dialog=>{disclosure=dialog.message();return dialog.dismiss();});
+  await button('Ask OpenCode').click();
+  assert(disclosure.includes('full saved contents of notes.md')&&disclosure.includes('test/local'));
+  assert.equal(readFileSync(promptFile,'utf8'),previous);
+  confirm();
+  await button('Ask OpenCode').click();
+  await workspace.getByText('The saved notes describe local changes.').waitFor();
+  assert.deepEqual(JSON.parse(readFileSync(promptFile,'utf8').trim().split('\n').at(-1)).attachments,
+    {'notes.md':'Updated local notes'});
+  assert.equal(await button('Remove attachment notes.md').count(),0);
+  assert.equal(await workspace.locator('.proposed').count(),0);
+  await button('Plan change').click();
+  await button('add.py').click();
+  await button('Edit a copy').click();
+  await field('Edit source').fill('def add(a,b): return a-b\n');
+  await workspace.getByText('New file',{exact:true}).click();
+  await field('New file path').fill('docs/guide.md');
+  await button('Create in editor').click();
+  await button('Resume docs/guide.md').waitFor();
+  await field('Edit source').fill('Usage <b>literal</b>\n');
+  await button('Review changes').click();
+  const edits=workspace.locator('.local-changes');
+  await edits.locator('.result .added').filter({hasText:'Usage <b>literal</b>'}).waitFor();
+  await edits.getByText('2 files',{exact:true}).waitFor();
+  await mobile();
+  const pytest=existsSync('../.venv/aidc-runtime/pytest');
+  if(pytest){
+    confirm();
+    await button('Test current files').click();
+    await edits.locator('.test-report.problem').waitFor();
+    await edits.locator('pre.preview').filter({hasText:'2 failed'}).waitFor();
+  }
+  await button('Resume add.py').click();
+  await page.waitForFunction(()=>document.querySelector('textarea.source').value.includes('return a-b'));
+  await field('Edit source').fill('def add(a,b): return a + b\n');
+  await edits.locator('.test-report').waitFor({state:'detached'});
+  if(pytest){
+    confirm();
+    await button('Test current files').click();
+    await edits.locator('pre.preview').filter({hasText:'3 passed'}).waitFor();
+  }
+  await button('Save as new project').click();
+  await workspace.getByText(/Local edit of add.py, docs\/guide.md/).waitFor();
+  await button('docs/guide.md').click();
+  await workspace.locator('pre.preview').filter({hasText:'Usage <b>literal</b>'}).waitFor();
+  await button('add.py').click();
+  await workspace.locator('pre.preview').filter({hasText:'return a + b'}).waitFor();
+  console.log('Confirmed file discussion, multi-file diff, local testing and combined save passed');
   await button('＋ New project').click();
   const tree=join(home,'tree');
   for(const name of ['src','tests','docs'])mkdirSync(join(tree,name),{recursive:true});

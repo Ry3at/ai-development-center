@@ -234,7 +234,7 @@ class Panel implements OnDestroy {
   async followUp(m:Mission,project:string,message=''){
     const current=this.workspace();
     if(this.busy()||current?.busy())return;
-    if(current&&current.edit()!==null&&!confirm('Discard the open workspace edit and start a follow-up?'))return;
+    if(current?.editing()&&!confirm('Discard all open workspace edits and start a follow-up?'))return;
     this.busy.set(true);this.error.set('');
     try{
       await this.manageApi('workspace',{action:'continue',mission:m.name,revision:m.revision,job:m.job,project});

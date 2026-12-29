@@ -1,3 +1,4 @@
+import {ChangeDiff} from './diff';
 import {Component, input, output, signal, OnChanges, SimpleChanges} from '@angular/core';
 
 import {MissionHistory} from './history';
@@ -27,7 +28,7 @@ interface Draft {
 }
 export interface Change { name:string; job?:string|null; action:string }
 
-@Component({imports:[MissionHistory],selector:'mission-manager',templateUrl:'./management.html'})
+@Component({imports:[MissionHistory,ChangeDiff],selector:'mission-manager',templateUrl:'./management.html'})
 export class MissionManager implements OnChanges {
   scope=input.required<Scope>();
   name=input.required<string>();

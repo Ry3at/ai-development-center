@@ -371,3 +371,26 @@ progress{display:block;width:100%;accent-color:var(--green);margin:8px 0 18px}
   .workbench>.assistant{grid-row:auto;padding:0;border:none}
   .workbench .explorer{max-height:230px}
 }
+
+.studio .add-path{margin:8px 0}
+.studio .add-path summary{font-size:13px;font-weight:600;cursor:pointer;color:var(--green)}
+.studio .add-path button{margin-top:5px}
+.studio .local-changes,.assistant .shared{border-radius:10px;background:#f4f9fa;padding:14px;margin:14px 0}
+.studio .files-open button,.assistant .shared button{overflow-wrap:anywhere;max-width:100%;text-align:left}
+.studio .files-open [aria-pressed=true],.studio .request-kind [aria-pressed=true]{color:var(--green);background:var(--soft);border-color:#168172}
+.studio .run-suite{align-items:center}
+.studio .run-suite label{min-width:0;max-width:100%;flex:1;margin:0}
+.studio .run-suite button{align-self:end;margin-bottom:6px}
+.studio .test-report{font-weight:600;color:var(--green)}
+.studio .test-report.problem{color:#982f18}
+.studio .local-changes .preview{min-height:0;max-height:220px}
+.assistant .shared{display:grid;gap:6px;background:#fff3dd;font-size:13px}
+change-diff{display:block;min-width:0;margin:12px 0}
+.diff-summary{padding:7px 10px;background:#e8eef2;border-radius:8px 8px 0 0;font-size:13px}
+.diff-summary .added{color:#006550}
+.diff-summary .removed{color:#962f21}
+change-diff pre.result,.review change-diff pre.result{padding:12px;color:#e4edf5;background:#112637;max-height:420px;white-space:pre;tab-size:4;overflow:auto;border-radius:0 0 8px 8px;margin:0}
+.result .file{color:#fff;font-weight:bold}
+.result .hunk{color:#99ceff}
+.result .added{color:#9df2c7;background:#134639}
+.result .removed{color:#ffc1b8;background:#572f38}
