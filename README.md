@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev10
+# AI Development Center · 0.4.0.dev11
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -24,7 +24,23 @@ python3 examples/development/add.py --subtract 8 5
 python3 -m unittest discover -s examples/development -v
 ```
 
-**Current limits.** The guided workflow handles up to 12 editable files per draft with one worker at a time. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes, worker limits and trusted test inputs.
+**Current limits.** The guided workflow handles up to 12 editable files per draft. It defaults to one worker. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes and trusted test inputs.
+
+## Run a development loop
+
+Start `./local dashboard --workspace`. In **Development request**, describe the feature and give concrete examples of correct behavior. For an expense tracker, try this request.
+
+> Add monthly totals to the existing expense tracker. Support a month with no transactions and exclude transactions outside the selected month. Preserve the existing CLI. Add a new pytest suite for both month boundaries, refunds and empty months. Use temporary test data.
+
+1. Select **Configure development loop** before sending the request. Start with **Ask before each repair round**, one round, 30 active minutes and one worker. Set optional input-plus-output token and USD thresholds. The profile's attempt limit determines how many rounds are available.
+2. Send the request and open the draft. Check **Development loop**, the files, model choices and **Behavior checks before review**. If the proposed checks miss an important case, ask for a revised proposal before approval. AIDC can only diagnose failures in checks it actually runs.
+3. After reviewing what the workers can access, choose **Approve and queue**, then **Start live job**. The monitor shows the current phase, repair rounds, active time and reported usage. Up to two workers can run independent tasks when the profile and available resources permit.
+4. On **REPAIR PENDING**, open the mission and select **Review repairs**. Inspect the failed checks and proposed files. Choose **Approve repairs** and then **Resume live job** to continue. **Cancel repairs and job** ends this run without changing the source project. Use **Revise plan** to create a fresh draft after cancellation or failure.
+5. After repairs, AIDC reruns the combined checks with fresh test data. The independent reviewer sees the revised patch. Inspect **Review result** and the verification history before **Accept result**. Acceptance keeps the original project intact. Use **Prepare follow-up** to work on a copy of the accepted result.
+
+**Automatic repairs** skips the intermediate repair decision. Both modes require initial plan authorization and final acceptance. Zero rounds disables repairs for combined behavior failures. Per-task retries for individual checks still follow the profile. AIDC stops if a failure cannot be assigned safely, any proposed owner has exhausted its attempts, or a required runtime is unavailable.
+
+**Budget behavior.** Active time covers execution, checks and review across resumes. Queue time and checkpoint waits are excluded. The limit is 1–1,440 minutes. Token and cost thresholds stop new model calls based on reported usage. Running calls can exceed them. Missing required usage blocks further calls. The planner call is billed separately. Leaving the option unchecked preserves the existing guided workflow.
 
 ## Work on an existing project
 

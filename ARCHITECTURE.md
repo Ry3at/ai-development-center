@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev10
+## Software architecture · laptop edition 0.4.0.dev11
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -351,6 +351,16 @@ Source edits and follow-up requests use independent Git copies. Both `review_cha
 Saving commits all changes together. An edit based on an accepted mission records the accepted commit first and the local changes second in the same new project. Both operations remove the clone remote, preserve ancestry and begin without inherited approvals. Legacy single-file edit and continuation requests use the same path.
 
 The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
+
+### Development loop controls
+
+An optional `loop` on a guided `develop` request sets the repair mode, maximum behavior repair rounds, active execution seconds, worker ceiling and optional usage thresholds. Local validation runs before planning. The supervisor stores the repair and time controls in the mission snapshot. Worker and usage settings use the existing mission policy. Planner output cannot change these settings. Revisions and derived missions retain the loop controls.
+
+When verification identifies eligible owners, the job database transaction that stores prior candidates and reopens the gate also records the failed gate attempt, task IDs and decision in `repair_rounds`. A group of owners consumes one repair round. Each attempt also counts against the configured per-task limit. A spent mission threshold prevents a fresh repair request.
+
+Automatic rounds continue in the same scheduler. Checkpoint rounds enter `REPAIR_PENDING` and release the supervisor lock. The dashboard event stream closes, Operations lists the decision, and ordinary resume, batch recovery and reconciliation cannot launch the repairs. A managed decision must match the session snapshot, revision, job and pending gate attempt. Approval moves the job to `INTERRUPTED` for explicit resume. Cancellation moves it to `CANCELLED`. Both decisions are recorded locally. A repair pause publishes no result or completion digest.
+
+The active-time budget sums job-level running intervals in the event log. Explicit interruptions and pending checkpoints end an interval. An abandoned run counts until interruption is recorded. Each execution uses the remaining duration for an asynchronous timeout and checks the budget again before publication. Timeout cleanup stops child processes, blocks unfinished tasks and records `TIME_LIMIT`. Synchronous Git operations and cleanup may extend elapsed wall time. Failed and cancelled jobs leave the baseline intact.
 
 ### Guided Python behavior checks
 

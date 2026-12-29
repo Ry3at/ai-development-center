@@ -202,3 +202,9 @@ Editing an accepted file creates one independent project with separate commits f
 The [project editor](README.md#edit-test-and-ask-questions) keeps several files open, creates new files and reviews changes together. Users can run a selected pytest suite against unsaved changes and save the complete set as one local commit. The same highlighted diff viewer displays verified agent patches before acceptance.
 
 The OpenCode project manager can answer questions without drafting a mission. A user can explicitly attach saved files for one question, review the disclosure and decide whether to share conversation history. The existing plan, worker and acceptance approvals remain separate.
+
+## Autonomous development loops · 0.4.0.dev11
+
+Guided plans can now [set limits and choose when to pause](README.md#run-a-development-loop). Automatic mode coordinates repairs within the reviewed limits. Checkpoint mode records a pending decision for the failed verification attempt, lists the files and releases the supervisor until the operator approves and resumes or cancels.
+
+The run monitor shows active time, reported model usage, repair history and the current phase. A fresh verification pass and independent review remain mandatory before the operator can accept a result. The original source project stays unchanged across failed, cancelled and successful attempts.

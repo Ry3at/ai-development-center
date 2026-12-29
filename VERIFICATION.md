@@ -453,3 +453,12 @@ The runtime doctor, 210 Python tests (99 and 111 across the two discovery groups
 - Isolated pytest checks ran against unsaved source and a new nested test file without Git history. A failing assertion passed after the implementation changed. The temporary review created no persistent project.
 - Chromium highlighted the agents’ verified patch and a local two-file diff, including literal HTML text. The local suite showed two failing tests, cleared the result on edit and then passed all three tests. The browser saved the code and new document together and reopened both.
 - Chromium cancelled a sharing confirmation before any planner invocation, then confirmed a question with one selected document. API tests checked that the stand-in received only the approved attachment and that discussion replies could not create missions. The tests also rejected stale, oversized and unapproved requests.
+
+## Development build 0.4.0.dev11 · December 29, 2026
+
+The runtime doctor, Angular build, 216 Python tests (100 and 116 across the two discovery groups) and all six Chromium suites passed. Tests used disposable local projects, real isolated verification tools and an OpenCode stand-in. No provider inference was used during this phase.
+
+- The Chromium development workflow preserved loop settings across a clarification, reviewed the plan, ran a job and paused on failed CLI, FastAPI and Angular checks. The review identified three files. Dismissing the approval dialog kept the job paused. Approval and explicit resume led to repairs, fresh checks, independent review and human acceptance. The follow-up application also passed.
+- A restarted API session recovered a pending round. The tests rejected read-only execution, premature resume, stale job and revision references, the wrong attempt and duplicate decisions. Waiting for approval consumed no active time. Cancelling preserved the original files.
+- Automatic mode repaired two implementations in one round. Zero rounds prevented debugger dispatch. A spent cost threshold stopped the job before a repair decision. Invalid operator settings failed before planning.
+- A sleeping worker with most of its active time already consumed was stopped at the remaining deadline. The run failed without publishing a patch or modifying the source checkout.
