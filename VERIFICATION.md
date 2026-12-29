@@ -462,3 +462,12 @@ The runtime doctor, Angular build, 216 Python tests (100 and 116 across the two 
 - A restarted API session recovered a pending round. The tests rejected read-only execution, premature resume, stale job and revision references, the wrong attempt and duplicate decisions. Waiting for approval consumed no active time. Cancelling preserved the original files.
 - Automatic mode repaired two implementations in one round. Zero rounds prevented debugger dispatch. A spent cost threshold stopped the job before a repair decision. Invalid operator settings failed before planning.
 - A sleeping worker with most of its active time already consumed was stopped at the remaining deadline. The run failed without publishing a patch or modifying the source checkout.
+
+## Development build 0.4.0.dev12 · December 29, 2026
+
+The runtime doctor, Angular build, 219 Python tests (100 and 119 across the two discovery groups) and all six Chromium suites passed. Verification used disposable projects, an OpenCode stand-in and real local verification tools. No external model requests were made for this phase.
+
+- Chromium drafted a note from a reply, saved notes, ranked matches, searched, checked the mobile layout and cancelled sharing before a planner call. Two multibyte notes exceeded the byte budget. Clearing the selection re-enabled submission.
+- Reloading the dashboard preserved saved notes. Editing a convention after planning left the original version visible at mission review. The accepted follow-up inherited the updated convention with sharing off. Its next planner request omitted project notes. The browser also drafted a note from implementation history and deleted a copied issue.
+- API tests rejected stale, cross-project, duplicate, forged, unapproved and oversized selections before planning. A worker handoff contained the reviewed version after the source note changed. General job and mission summaries omitted the note text.
+- A separate in-memory SQLite check filled a project to 64 notes and verified rejection of the next insert. A chain of 15 copies retained independent note identities and showed only the 12 most recent changes.

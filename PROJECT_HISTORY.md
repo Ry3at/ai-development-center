@@ -208,3 +208,9 @@ The OpenCode project manager can answer questions without drafting a mission. A 
 Guided plans can now [set limits and choose when to pause](README.md#run-a-development-loop). Automatic mode coordinates repairs within the reviewed limits. Checkpoint mode records a pending decision for the failed verification attempt, lists the files and releases the supervisor until the operator approves and resumes or cancels.
 
 The run monitor shows active time, reported model usage, repair history and the current phase. A fresh verification pass and independent review remain mandatory before the operator can accept a result. The original source project stays unchanged across failed, cancelled and successful attempts.
+
+## Persistent project memory · 0.4.0.dev12
+
+The workspace now supports [searchable notes](README.md#manage-project-memory) for goals, decisions, conventions, issues and implementation details. Users can draft notes from a conversation or the project's implementation history. Saved copies and accepted follow-ups inherit independent notes.
+
+The browser ranks relevant notes locally and shows the size and contents of a selection before sharing. The supervisor checks each version before contacting OpenCode. A mission retains the versions used during planning for review, live replanning and approved editing workers.

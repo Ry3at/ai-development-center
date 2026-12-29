@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev11
+## Software architecture · laptop edition 0.4.0.dev12
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -351,6 +351,14 @@ Source edits and follow-up requests use independent Git copies. Both `review_cha
 Saving commits all changes together. An edit based on an accepted mission records the accepted commit first and the local changes second in the same new project. Both operations remove the clone remote, preserve ancestry and begin without inherited approvals. Legacy single-file edit and continuation requests use the same path.
 
 The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
+
+### Workspace project memory
+
+The workspace stores categorized notes in the `project_notes` table in the mission database, outside the project Git tree. The workspace API serves `GET /v1/workspace/{name}/memory` and accepts `add_note`, `edit_note` and `delete_note` on the existing workspace action endpoint. Writes check the project base under the supervisor lock. Edits and deletions additionally match the project, non-reused note ID and version. Local copies and accepted follow-ups fork current notes in the same transaction as project registration. History follows up to twelve parent links through local edits and accepted plan records.
+
+Search and request matching run locally in Angular. Matching counts distinct shared words of at least three characters. It never selects a note. Both guided requests accept an optional `memory` object with `approved: true` and one to eight distinct ID and version references. The server resolves them against the named project before calling OpenCode. Compact UTF-8 JSON for the resolved records must fit 8 KiB. Only category and text go into the initial prompt.
+
+A guided proposal stores the selected records in the existing mission lessons field. The management view displays the frozen versions. Live replanning and editing worker handoffs reuse that snapshot as background data. The general job and mission lists omit note bodies. Generated responses can repeat context, so the browser clears note selection and disables history inclusion after a successful turn with notes.
 
 ### Development loop controls
 

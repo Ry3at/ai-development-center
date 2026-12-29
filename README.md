@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev11
+# AI Development Center · 0.4.0.dev12
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -51,6 +51,18 @@ Start `./local dashboard --workspace`, open the private link and select your pro
 3. Use **Find a file** to search paths, including collapsed folders. Open a file to read its first 32 KiB. **Insert path in request** adds the name to your draft without copying the contents. **Edit a copy** lets you change a complete UTF-8 text file up to 32 KiB. **Save as new project** keeps the other files, preserves Git history and opens the new project.
 4. On an accepted result, choose **Application** to [run the application](#run-an-accepted-application). Return to **Code** to inspect the files. Leaving the preview closes its running browser frame.
 5. To ask OpenCode for a change, type your request and choose **Prepare follow-up**. The workspace opens a new project with the accepted files and your unsent request. Saved runtime data stays with the original delivery. Check the request, choose whether to include the previous objective, then select **Send to manager**. You still review and approve the new plan separately.
+
+## Manage project memory
+
+Open an existing project in **Workspace** and expand **Project memory** in the project manager. If you're viewing an accepted result, choose **Prepare follow-up** first.
+
+1. Save a goal, decision, convention, issue or implementation detail. For an expense tracker, try the convention “Store amounts as integer cents. Round only for display.” You can also choose **Draft note from reply** or open **Implementation history** and choose **Draft implementation note**. Review the text and choose **Save note**.
+2. Choose **Plan change** or **Ask a question** and type a request such as “Add a monthly total for amounts in each category.” Notes with matching words appear first. Search or filter by category, then check **Include in request** on the notes you want to share.
+3. Review **Selected project memory** beside the request. Confirm the disclosure to send those notes through OpenCode. A question uses the selection for that turn. A plan preserves those versions for live revisions and approved editing workers. Check them again under **Review plan**. Answers and generated tasks may quote shared text.
+
+The local database holds up to 64 notes of 2,000 characters each per project. A selection can contain up to eight notes and 8 KiB including metadata. Selecting notes is optional. Changing request mode clears the selection. Sharing recent exchanges is a separate choice. Keep secrets out of notes.
+
+Saving local edits as a new project or preparing a follow-up copies the current notes with sharing off. Later edits and deletions apply only to the selected project. Copies and earlier mission records keep their saved text. Implementation history shows up to 12 steps leading to this project, including planned targets and locally edited file names. Review the accepted patch for actual changes.
 
 ## Edit, test and ask questions
 
