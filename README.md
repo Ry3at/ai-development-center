@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev8
+# AI Development Center · 0.4.0.dev9
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -25,6 +25,16 @@ python3 -m unittest discover -s examples/development -v
 ```
 
 **Current limits.** The guided workflow handles up to 12 editable files per draft with one worker at a time. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes, worker limits and trusted test inputs.
+
+## Work on an existing project
+
+Start `./local dashboard --workspace`, open the private link and select your project in **Workspace**.
+
+1. In **Agent activity**, select the mission you want to follow. The panel refreshes every two seconds with each specialist’s files, task state and attempt count. Use **View run** for the timeline and model usage or **View mission** for review and approval.
+2. Choose **Browse accepted files** to see what the agents delivered. **Source** switches between the original project snapshot and accepted missions. A project started from a prompt can have zero inputs and still have a complete accepted application.
+3. Use **Find a file** to search paths, including collapsed folders. Open a file to read its first 32 KiB. **Insert path in request** adds the name to your draft without copying the contents. **Edit a copy** lets you change a complete UTF-8 text file up to 32 KiB. **Save as new project** keeps the other files, preserves Git history and opens the new project.
+4. On an accepted result, choose **Application** to [run the application](#run-an-accepted-application). Return to **Code** to inspect the files. Leaving the preview closes its running browser frame.
+5. To ask OpenCode for a change, type your request and choose **Prepare follow-up**. The workspace opens a new project with the accepted files and your unsent request. Saved runtime data stays with the original delivery. Check the request, choose whether to include the previous objective, then select **Send to manager**. You still review and approve the new plan separately.
 
 ## Check behavior before acceptance
 

@@ -190,3 +190,9 @@ The public repository is [Ry3at/ai-development-center](https://github.com/Ry3at/
 Accepted Angular applications can [run inside the dashboard](README.md#launch-an-angular-and-fastapi-app) with an optional connection to a selected FastAPI module. The CLI and connected requests share versioned data within the delivery. Users can inspect saved SQLite tables, describe the next change, and open a separate project with the request ready for review.
 
 The browser test went through two accepted missions, including a follow-up that reused unchanged frontend and API files with a new data store. The pre-acceptance gate still checks frontend compilation and API behavior separately.
+
+## Unified project workspace · 0.4.0.dev9
+
+The [development workspace](README.md#work-on-an-existing-project) brings the file explorer, editor, OpenCode project manager, application preview and agent activity together. Users can inspect the complete accepted project, including unchanged inputs, and switch back to the original snapshot. A file reference adds only its path to a draft.
+
+Editing an accepted file creates one independent project with separate commits for the verified delivery and the local change. Preparing a follow-up copies the verified files and carries the unsent request into the new workspace. Both actions stay local.

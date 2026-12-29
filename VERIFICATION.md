@@ -436,3 +436,11 @@ The runtime doctor, all 207 Python tests (99 and 108 in the two groups above), t
 - A draft change request carried over to a fresh workspace. A second approval, execution and acceptance exercised a changed CLI with the previous frontend and backend. The inherited application launched with empty saved data and made a fresh request.
 - Runtime tests verified persistence, HTTP failure rollback, bounded responses, stale job and data version rejection, and SQLite inspection including a quoted column name, pagination, binary values, nulls, invalid tables and pending journals.
 - An offline replay of a previously accepted SQLite CLI stored one synthetic transaction. The new inspector returned the expected values across a six-column table. No existing runtime files or approval states changed.
+
+## Development build 0.4.0.dev9 · December 29, 2026
+
+The runtime doctor, both Python groups (99 and 108 tests), the Angular build and all six Chromium suites passed. These checks used temporary projects and a local OpenCode stand-in. No external inference was used.
+
+- Workspace API tests covered denied access outside workspace mode, unaccepted results, stale revisions and jobs, invalid indices and tampered patches. They compared generated and inherited file contents and checked that a local edit preserved the accepted commit as its Git parent.
+- Chromium followed a running specialist back to the run monitor, switched between original and accepted sources, searched inside a collapsed directory and opened an inherited Angular file. The application view ran the accepted CLI with a subtraction example. The suite also exercised Angular, FastAPI, SQLite and a 390-pixel viewport.
+- A local document edit kept the generated Python implementation and left the original input unchanged. A separate follow-up carried a file path and draft request into the new project without invoking the planner. Repeated runs exposed source switching and draft initialization timing issues. The explorer now waits for source verification and the new project displays the draft while loading conversation history.
