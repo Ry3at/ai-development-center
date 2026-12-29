@@ -1,0 +1,76 @@
+<details #panel class="memory-panel">
+  <summary>Project memory · {{data().notes.length}} notes
+    @if(picked().length){<span class="role">{{picked().length}} selected</span>}
+    @else {<small>Local only</small>}
+  </summary>
+  <p>Notes stay in this project and are copied into new follow-ups. Select notes to share in your next question or plan.</p>
+  @if(loading()){<p role="status">Loading project memory…</p>}
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  <fieldset [disabled]="loading()||busy()" class="memory-grid">
+    <div>
+      <form (submit)="$event.preventDefault();save()">
+        <h3>{{editing()?'Edit note':'New note'}}</h3>
+        <label>Note category
+          <select aria-label="Note category" (change)="kind=$any($event.target).value">
+            @for(k of kinds;track k){<option [selected]="k===kind">{{k}}</option>}
+          </select>
+        </label>
+        <label>Note text
+          <textarea required rows="4" maxlength="2000" [value]="text()" placeholder="Keep currency values in integer cents."
+            (input)="text.set($any($event.target).value)"></textarea>
+        </label>
+        <small>{{text().length}} / 2000 · Keep credentials out of notes.</small>
+        <div class="actions">
+          <button type="submit" class="primary" [disabled]="!text().trim()||text().length>2000">{{editing()?'Update note':'Save note'}}</button>
+          @if(editing()||text()){<button type="button" (click)="reset()">Clear editor</button>}
+        </div>
+      </form>
+    </div>
+    <div>
+      <div class="memory-tools">
+        <input aria-label="Search memory" type="search" placeholder="Search notes" [value]="filter()" (input)="filter.set($any($event.target).value)">
+        <select aria-label="Filter notes" (change)="category.set($any($event.target).value)">
+          <option value="" [selected]="!category()">All categories</option>
+          @for(k of kinds;track k){<option [selected]="category()===k">{{k}}</option>}
+        </select>
+        <button (click)="load()">Refresh memory</button>
+      </div>
+      <p>Matches to your development request appear first.</p>
+      <p role="status" [class.alert]="overLimit()">{{picked().length}} / 8 notes · {{bytes()}} / 8192 bytes
+        @if(overLimit()){<strong>Remove a note to fit the 8 KiB limit.</strong>}
+      </p>
+      <div class="note-list">
+        @for(row of visible();track row.note.id){
+          @let n = row.note;
+          <div class="note" [class.chosen]="picked().includes(n)">
+            <div class="between">
+              <strong>{{n.kind}} · v{{n.version}}</strong>
+              @if(n.inherited){<small>Copied from {{n.inherited}}</small>}
+              @if(row.score){<small>Matches request</small>}
+            </div>
+            <p>{{n.text}}</p>
+            <div class="actions">
+              <label><input type="checkbox" [checked]="picked().includes(n)" [disabled]="picked().length>=8&&!picked().includes(n)"
+                (change)="pick(n)"> Include in request</label>
+              <button (click)="fill(n.text,n.kind,n)">Edit note</button>
+              <button [disabled]="!!text()" (click)="remove(n)">Delete note</button>
+            </div>
+          </div>
+        } @empty {<p>{{data().notes.length?'No matching notes':'Save a decision, convention, issue, implementation detail or goal to get started.'}}</p>}
+      </div>
+      @if(data().history.length){
+        <details class="lineage">
+          <summary>Implementation history · {{data().history.length}}</summary>
+          <p>Up to 12 previous steps in this project's history.</p>
+          @for(item of data().history;track item.project){
+            <div class="note">
+              <strong>{{item.parent}} → {{item.project}}</strong>
+              <p>{{summary(item)}}</p>
+              <button (click)="fill(summary(item),'Implementation')">Draft implementation note</button>
+            </div>
+          }
+        </details>
+      }
+    </div>
+  </fieldset>
+</details>

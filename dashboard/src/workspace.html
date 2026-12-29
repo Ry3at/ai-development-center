@@ -30,6 +30,9 @@
             <div class="exchange">
               <strong>You</strong><p>{{t.request}}</p>
               <strong>Project manager</strong><p>{{t.reply}}</p>
+              @if(memory();as panel){
+                <button type="button" [disabled]="!!busy()||panel.loading()" (click)="panel.fill(t.reply,'Decision')">Draft note from reply</button>
+              }
               @if(t.mission;as id){
                 @for(task of changes(id);track task.id){
                   <div class="proposed">
@@ -71,6 +74,19 @@
             <textarea rows="4" maxlength="4000" [value]="message" (input)="message=$any($event.target).value"
               placeholder="Build a Python command-line app that converts Celsius to Fahrenheit. Include tests and a usage example."></textarea>
           </label>
+          @if(memory();as panel){
+            @if(panel.picked().length){
+              <div class="shared">
+                <strong>Selected project memory</strong>
+                @if(panel.overLimit()){<p role="alert" class="alert">Select fewer notes to fit the 8 KiB limit.</p>}
+                @for(n of panel.picked();track n.id){
+                  <p class="memory-text">{{n.kind}} · {{n.text}}</p>
+                }
+                <small>{{asking()?'Shared for this question only.':'Shared for planning and saved with the mission for live revisions and approved editing workers.'}} Replies may quote notes.</small>
+                <button type="button" (click)="panel.clear()">Clear selected notes</button>
+              </div>
+            }
+          }
           @if(!delivery()&&(thread().turns.length||thread().parent)){
             <label class="include"><input type="checkbox" [checked]="context" (change)="context=$any($event.target).checked">
               Include up to three recent exchanges and the previous delivery objective, if available</label>
@@ -110,7 +126,7 @@
           } @else {
             <div class="between">
               <small>{{selected()?selected()!.files.length+' file names':'Creates a new empty project'}} · {{scope().models[0]}}</small>
-              <button type="submit" class="primary" [disabled]="!message.trim()||editing()">{{asking()?'Ask OpenCode':selected()?'Send to manager':'Start with OpenCode'}}</button>
+              <button type="submit" class="primary" [disabled]="!message.trim()||editing()||memory()?.loading()||memory()?.overLimit()">{{asking()?'Ask OpenCode':selected()?'Send to manager':'Start with OpenCode'}}</button>
             </div>
           }
         </fieldset>
@@ -124,6 +140,11 @@
     </div>
   </ng-template>
   @if(selected();as p){
+    @if(!experiments()&&!manual()&&!delivery()){
+      @for(project of [p];track project.name){
+        <project-memory [project]="project" [query]="message" [busy]="!!busy()" [request]="request()"/>
+      }
+    }
     @if(experiments()){<experiment-center [project]="p" [request]="request()"/>}
     <div class="studio-layout" [class.workbench]="!manual()" [hidden]="experiments()">
       <aside>

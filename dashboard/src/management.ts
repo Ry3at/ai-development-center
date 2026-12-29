@@ -18,6 +18,7 @@ interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];
 }
 interface Review {
+  project_notes?:{id:number;version:number;text:string}[];
   loop?:Loop;
   name:string; revision:number; state:string; job:string|null; model:string; attempts:number;
   behavior?:{examples:{entry:string;args:string[];expect:string}[];suites:string[];grouped?:boolean;angular?:boolean;

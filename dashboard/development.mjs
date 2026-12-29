@@ -69,6 +69,43 @@ try{
   assert.equal(await field('Repair mode').inputValue(),'checkpoint');
   assert.equal(await field('Token limit').inputValue(),'3000');
   assert.equal(await page.locator('.row').count(),0);
+  const memory=workspace.locator('project-memory');
+  const notes=memory.locator('.note-list .note');
+  const memoryToggle=memory.locator('.memory-panel > summary');
+  await button('Draft note from reply').click();
+  await page.waitForFunction(()=>document.querySelector('project-memory textarea')?.value==='Which operation?');
+  assert.equal(await field('Note text').inputValue(),'Which operation?');
+  await field('Note category').selectOption('Convention');
+  await field('Note text').fill('Display signed whole numbers.');
+  await button('Save note').click();
+  await notes.filter({hasText:'Display signed'}).waitFor();
+  await field('Note category').selectOption('Issue');
+  await field('Note text').fill('PRIVATE local issue');
+  await button('Save note').click();
+  await notes.filter({hasText:'PRIVATE'}).waitFor();
+  await request.fill('Signed addition');
+  for(const char of ['数','字']){
+    await field('Note text').fill(char.repeat(1400));
+    await button('Save note').click();
+    await notes.filter({hasText:char}).waitFor();
+  }
+  await notes.first().getByText('Matches request').waitFor();
+  for(const char of ['数','字'])await notes.filter({hasText:char}).getByRole('checkbox').check();
+  await memory.getByText(/Remove a note to fit/).waitFor();
+  assert(await button('Send to manager').isDisabled());
+  await button('Clear selected notes').click();
+  await memory.getByText(/Remove a note to fit/).waitFor({state:'detached'});
+  assert(await button('Send to manager').isEnabled());
+  for(const char of ['数','字']){
+    confirm();
+    await notes.filter({hasText:char}).getByRole('button',{name:'Delete note'}).click();
+    await notes.filter({hasText:char}).waitFor({state:'detached'});
+  }
+  await field('Search memory').fill('SIGNED');
+  await notes.filter({hasText:'PRIVATE'}).waitFor({state:'detached'});
+  await field('Include in request').check();
+  await mobile();
+  await memoryToggle.click();
   const design={title:'Integer addition',summary:'Two signed inputs, one sum. Try -5 and 8.',
     requests:[{entry:'api.py',method:'POST',path:'/sum',body:[12,14],status:200,expect:{total:26}}],
     examples:['3','6'].map(expect=>({entry:'add.py',args:['-5','8','--save'],expect})),tasks:[
@@ -79,20 +116,35 @@ try{
   ]};
   writeFileSync(raw,JSON.stringify(design));
   await request.fill('Addition with signed integers');
+  const previousPrompt=readFileSync(join(home,'planner-input'),'utf8');
+  let disclosure='';
+  page.once('dialog',d=>{disclosure=d.message();return d.dismiss();});
+  await button('Send to manager').click();
+  assert(disclosure.includes('Convention · Display signed whole numbers.')&&!disclosure.includes('PRIVATE'));
+  assert.equal(readFileSync(join(home,'planner-input'),'utf8'),previousPrompt);
   confirm();
   await button('Send to manager').click();
   const draft=button(/^Open draft/);
   await draft.waitFor();
   await workspace.locator('.proposed').filter({hasText:'qa · after task1'}).waitFor();
   assert(readFileSync(join(home,'planner-input'),'utf8').includes('Which operation?'));
+  assert(readFileSync(join(home,'planner-input'),'utf8').includes('Convention · Display signed whole numbers.'));
+  assert.equal(await button('Clear selected notes').count(),0);
   assert.equal(await page.locator('.row').count(),0);
   await mobile();
   await page.goto('about:blank');
   await page.goto(url);
   await draft.waitFor();
+  await memoryToggle.click();
+  await notes.filter({hasText:'Display signed'}).getByRole('button',{name:'Edit note'}).click();
+  await field('Note text').fill('Revised convention');
+  await button('Update note').click();
+  await notes.filter({hasText:'Revised convention'}).waitFor();
+  await memoryToggle.click();
   await draft.click();
   await status('DRAFT');
   await button('Review plan').click();
+  await manager.getByText(/Convention · Display signed whole numbers/).waitFor();
   await manager.getByText('Requires task1',{exact:true}).waitFor();
   await manager.locator('.loop-card').getByText(/Ask before each repair round.*10 minutes/).waitFor();
   const checks=manager.locator('.behavior');
@@ -228,6 +280,18 @@ try{
   await field('Next change (optional)').fill('Add support for subtraction');
   await button('Request another change').click();
   await workspace.getByText(/Previous delivery · /).waitFor();
+  await memoryToggle.click();
+  await notes.filter({hasText:'Revised convention'}).getByText(/Copied from/).waitFor();
+  assert.equal(await memory.locator('input:checked').count(),0);
+  await memory.getByText(/Implementation history/).click();
+  await memory.getByText(/Planned files.*src\/main.ts/).waitFor();
+  await button('Draft implementation note').click();
+  await button('Save note').click();
+  await notes.filter({hasText:'Integer addition'}).waitFor();
+  confirm();
+  await notes.filter({hasText:'PRIVATE'}).getByRole('button',{name:'Delete note'}).click();
+  await notes.filter({hasText:'PRIVATE'}).waitFor({state:'detached'});
+  await memoryToggle.click();
   await button('add.py').click();
   await workspace.locator('pre.preview').filter({hasText:'return a+b'}).waitFor();
   assert.equal(await request.inputValue(),'Add support for subtraction');
@@ -239,6 +303,7 @@ try{
   await button('Send to manager').click();
   await draft.waitFor();
   const input=readFileSync(join(home,'planner-input'),'utf8');
+  assert(!input.includes('Revised convention')&&!input.includes('project_notes'));
   assert(input.includes('Addition with signed integers') && input.includes('test_add.py'));
   assert(!input.includes('return a+b'));
   await draft.click();

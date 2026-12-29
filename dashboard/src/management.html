@@ -24,6 +24,15 @@
       <span>Base <code>{{r.base.slice(0,12)}}</code></span><span>{{r.attempts}} attempts per task</span>
       <span>{{r.isolated?'Isolated checks':'Host checks'}}</span>
     </div>
+    @if(r.project_notes?.length&&!draft()){
+      <section class="loop-card">
+        <h3>Project memory for this mission</h3>
+        <p>These saved versions are included in live replanning and sent to editing workers after approval.</p>
+        @for(note of r.project_notes;track note.id){
+          <p class="memory-text"><strong>Note {{note.id}} · v{{note.version}}</strong> · {{note.text}}</p>
+        }
+      </section>
+    }
     @if(edits();as changes){
       <div class="editor">
         <h2>Revise {{r.name}} · revision {{r.revision}}</h2>
@@ -174,7 +183,7 @@
             <p>Only assigned outputs can change. Format checks validate syntax and structure. Python tests execute the selected suite and project code in isolation.</p>
           </div>
         }
-        @if(r.lesson_ids.length){<p>Selected project lessons {{r.lesson_ids.join(', ')}} will reach workers. Inspect their text locally before approval.</p>}
+        @if(r.lesson_ids.length&&!r.project_notes?.length){<p>Selected project lessons {{r.lesson_ids.join(', ')}} will reach workers. Inspect their text locally before approval.</p>}
         @if(r.behavior;as checks){
           <section class="review-stage behavior">
             <h3>Behavior checks before review</h3>

@@ -1,4 +1,5 @@
 import {ChangeDiff} from './diff';
+import {ProjectMemory} from './memory';
 import {Task} from './graph';
 import {NgTemplateOutlet} from '@angular/common';
 import {ExperimentCenter} from './experiments';
@@ -34,7 +35,7 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
   });
 }
 
-@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff],selector:'project-workspace',templateUrl:'./workspace.html'})
+@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff,ProjectMemory],selector:'project-workspace',templateUrl:'./workspace.html'})
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
@@ -118,6 +119,7 @@ export class ProjectWorkspace implements OnChanges {
   models:Record<string,string>={};
   outputs=[target()];
   library=viewChild(WorkflowLibrary);
+  memory=viewChild(ProjectMemory);
   workflow:TemplateRef|null=null;
   templateId='';description='';saved=signal('');
   readonly placeholder='{{objective}}';
@@ -171,6 +173,7 @@ export class ProjectWorkspace implements OnChanges {
   }
   questionMode(enabled:boolean){
     this.asking.set(enabled);this.attachments.set([]);this.context=false;
+    this.memory()?.clear();
   }
   attach(path:string){
     const files=this.attachments();
@@ -180,11 +183,13 @@ export class ProjectWorkspace implements OnChanges {
   develop(){
     if(this.delivery()||this.editing())return;
     const message=this.message.trim(), model=this.scope().models[0];
-    if(!message||!this.ready()||this.busy())return;
+    if(!message||!this.ready()||this.busy()||this.memory()?.loading()||this.memory()?.overLimit())return;
     if(!this.selected()&&(this.uploaded||this.chosen().length)){
       this.error.set('Create the local project with your selected files before sending.');return;
     }
     const include=this.context, asking=this.asking(), attachments=this.attachments();
+    const notes=this.memory()?.picked()||[];
+    const memory=notes.length?{approved:true,notes:notes.map(({id,version})=>({id,version}))}:undefined;
     const loop=this.loopEnabled&&!asking?{
       mode:this.loopMode,seconds:Number(this.loopMinutes)*60,rounds:Number(this.loopRounds),workers:Number(this.loopWorkers),
       ...(this.loopTokens?{token_limit:Number(this.loopTokens)}:{}),
@@ -195,7 +200,10 @@ export class ProjectWorkspace implements OnChanges {
       (include?' plus the last three exchanges and any previous delivery objective':'');
     const sharing=asking&&attachments.length?
       'Share the full saved contents of '+attachments.join(', ')+' with '+model+'? Only approve files you may share.\n':'';
-    if(!confirm(sharing+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
+    const noteDisclosure=memory?'Share '+notes.length+' selected project notes with '+model+
+      (asking?' for this question?':' for planning, later live revisions and approved editing workers?')+'\n'+
+      notes.map(n=>n.kind+' · '+n.text).join('\n')+'\n':'';
+    if(!confirm(sharing+noteDisclosure+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
       (sharing?'':'No file contents are attached. ')+'No workers start.'))return;
     void this.run(asking?'Asking OpenCode…':'Planning with OpenCode…',async()=>{
       if(!this.selected()){
@@ -213,10 +221,11 @@ export class ProjectWorkspace implements OnChanges {
       const {turns,parent}=this.thread();
       const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop};
       const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
-        request:message,model,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
+        request:message,model,memory,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;
       this.thread.set({turns:[...turns.slice(-19),reply],parent});
-      this.context=!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
+      this.context=!memory&&!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
+      this.memory()?.clear();
       if(reply.mission){this.focus.set(reply.mission);this.drafted.emit(reply.mission);}
     });
   }
