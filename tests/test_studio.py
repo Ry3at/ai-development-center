@@ -217,7 +217,13 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.root / "state-workspaces/math/add.py").read_text(), "pass\n")
         for change in (dict(revision=2), dict(job="other"), dict(project="../other"), dict(project="math")):
             await self.post(dict(follow, **change), 409)
+        await self.post(dict(action="add_note", project="math", base=self.plan["base"],
+                             kind="Convention", text="Keep APIs small"))
         await self.post(follow)
+        memory = (await self.client.get("/v1/workspace/math-next/memory")).json()
+        self.assertEqual(memory["notes"][0]["inherited"], "math")
+        self.assertEqual(memory["history"][0]["mission"], "sum")
+        self.assertEqual(memory["history"][0]["targets"], ["add.py"])
         await self.post(follow, 409)
         child = self.root / "state-workspaces/math-next"
         self.assertEqual(workspace.git(child, "rev-parse", "HEAD^").decode().strip(), self.plan["base"])
@@ -842,3 +848,96 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first["patch"], second["patch"])
         self.assertEqual((self.root/"state-workspaces/math/add.py").read_text(), "pass\n")
         self.assertEqual(len((await self.client.get("/v1/workspace")).json()), 1)
+
+    async def test_project_memory_versioning_and_independent_copies(self):
+        await self.create()
+        path = "/v1/workspace/math/memory"
+        self.assertEqual((await self.session(False).get(path)).status_code, 403)
+        self.assertEqual((await self.client.get(path)).json(), dict(notes=[], history=[]))
+        add = dict(action="add_note", base=self.plan["base"], project="math", kind="Decision", text="Use SQLite")
+        for change in (dict(base="old"), dict(kind="command"), dict(text=" "), dict(text="x"*2001),
+                       dict(text="bad\0"), dict(version=0)):
+            await self.post(dict(add, **change), 409)
+        note = (await self.post(add))["notes"][0]
+        self.assertEqual((await self.session().get(path)).json()["notes"], [note])
+        edit = dict(add, action="edit_note", id=note["id"], version=1, text="Use local SQLite")
+        await self.post(dict(edit, version=True), 409)
+        updated = (await self.post(edit))["notes"][0]
+        self.assertEqual(updated["version"], 2)
+        await self.post(edit, 409)
+        await self.post(dict(action="edit_file", parent="math", project="child", file="add.py",
+                             base=add["base"], text="def add(a,b): return a+b\n"))
+        child = (await self.client.get("/v1/workspace/child/memory")).json()
+        self.assertEqual(child["history"], [dict(parent="math", project="child", edited="add.py")])
+        copy = child["notes"][0]
+        self.assertNotEqual(copy["id"], note["id"])
+        self.assertEqual(copy["inherited"], "math")
+        self.assertEqual(copy["text"], updated["text"])
+        delete = dict(action="delete_note", project="math", base=add["base"], id=note["id"], version=2)
+        await self.post(dict(delete, version=1), 409)
+        await self.post(dict(delete, id=copy["id"], version=1), 409)
+        self.assertEqual((await self.post(delete))["notes"], [])
+        self.assertEqual((await self.client.get("/v1/workspace/child/memory")).json(), child)
+        self.assertNotEqual((await self.post(add))["notes"][0]["id"], note["id"])
+        self.assertFalse((self.root / "planner-input").exists())
+
+    async def test_project_memory_requires_explicit_current_selection(self):
+        await self.create()
+        add = dict(action="add_note", base=self.plan["base"], project="math", kind="Goal", text="Add signed values")
+        note = (await self.post(add))["notes"][0]
+        await self.post(dict(add, kind="Issue", text="PRIVATE"))
+        request = self.development_request()
+        ref = dict(id=note["id"], version=1)
+        selection = dict(approved=True, notes=[ref])
+        for change in (dict(approved=False), dict(approved=1), dict(notes=[]), dict(notes=[ref,ref]),
+                       dict(notes=[dict(ref, version=2)]), dict(notes=[dict(ref, id=True)]),
+                       dict(notes=[dict(ref, text="forged")]), dict(notes=[ref]*9)):
+            await self.post(dict(request, memory=dict(selection, **change)), 409)
+        await self.post(dict(self.project, project="sibling"))
+        sibling = (await self.client.get("/v1/workspace")).json()[0]
+        await self.post(dict(request, project="sibling", base=sibling["base"], memory=selection), 409)
+        prompt = self.root / "planner-input"
+        self.assertFalse(prompt.exists())
+        fixture = self.root / "proposal.json"
+        fixture.write_text(json.dumps(dict(question="Which operation?")))
+        await self.post(request)
+        self.assertNotIn("Add signed values", prompt.read_text())
+        fixture.write_text(json.dumps(dict(answer="An integer sum.")))
+        await self.post(dict(request, action="discuss", turn=1, memory=selection,
+                             share=dict(approved=True, files=[])))
+        self.assertIn("Add signed values", prompt.read_text())
+        fixture.write_text(json.dumps(dict(title="Math", summary="Sum",
+            tasks=[dict(file="add.py", role="software", prompt="Add integers", after=[])])))
+        draft = await self.post(dict(request, turn=2, memory=selection))
+        name = draft["mission"]
+        self.assertEqual(json.loads(prompt.read_text().splitlines()[-1])["project_notes"], ["Goal · Add signed values"])
+        await self.post(dict(add, action="edit_note", **ref, text="Updated text"))
+        await self.post(dict(request, turn=3, memory=selection), 409)
+        view = (await self.session().get("/v1/management/"+name)).json()
+        self.assertEqual(view["project_notes"], [dict(ref, text="Goal · Add signed values")])
+        self.assertNotIn("Add signed values", (await self.client.get("/v1/missions")).text)
+        self.assertNotIn("PRIVATE", str(view))
+        job = (await self.post(dict(action="approve", mission=name, revision=1, job=None),
+                               path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.1)
+            data = (await self.client.get("/v1/jobs/"+job)).json()
+            if data["state"] in ("PASSED", "FAILED"):
+                break
+        self.assertEqual(data["state"], "PASSED")
+        self.assertNotIn("Add signed values", str(data))
+        handoff = json.loads((self.home/"jobs"/job/"task1/1/handoff.json").read_text())
+        self.assertEqual(handoff["background_data_only"], ["Goal · Add signed values"])
+
+    async def test_project_memory_checks_encoded_size_before_planning(self):
+        await self.create()
+        add = dict(action="add_note", base=self.plan["base"], project="math", kind="Goal")
+        notes = (await self.post(dict(add, text="数"*1400)))["notes"]
+        first = dict(id=notes[0]["id"], version=1)
+        notes = (await self.post(dict(add, text="字"*1400)))["notes"]
+        second = dict(id=notes[0]["id"], version=1)
+        request = self.development_request()
+        error = await self.post(dict(request, memory=dict(approved=True, notes=[first, second])), 409)
+        self.assertIn("8 KiB", str(error))
+        self.assertFalse((self.root / "planner-input").exists())

@@ -152,6 +152,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     def conversation(name: str):
         return studio().conversation(name)
 
+    @app.get("/v1/workspace/{name}/memory")
+    def project_memory(name: str):
+        return studio().memory(name)
+
     @app.get("/v1/workspace/{name}/files/{index}")
     def workspace_preview(name: str, index: int):
         return studio().preview(name, index)

@@ -8,7 +8,8 @@ import re
 import tempfile
 import zipfile
 
-from . import development, experiments, files, functional, missions, planner, preview, routing, runtime, workflows, workspace
+from . import development, experiments, files, functional, missions, planner, preview, project_memory
+from . import routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -110,6 +111,7 @@ class Studio(Management):
             experiments.initialize(db)
             runtime.initialize(db)
             development.initialize(db)
+            project_memory.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
@@ -138,6 +140,10 @@ class Studio(Management):
     def conversation(self, name):
         with missions.database(self.home) as db:
             return development.history(db, name)
+
+    def memory(self, name):
+        with missions.database(self.home) as db:
+            return project_memory.read(db, name)
 
     def templates(self):
         with missions.database(self.home) as db:
@@ -222,6 +228,8 @@ class Studio(Management):
         if body.get("action") == "review_changes":
             return self.review_changes(body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
+            if body.get("action") in ("add_note", "edit_note", "delete_note"):
+                return project_memory.update(self, db, body)
             if body.get("action") == "inspect_data":
                 return runtime.inspect_data(self, db, body)
             if body.get("action") in ("preview_python", "run_app", "build_angular", "launch_angular"):
@@ -433,6 +441,7 @@ class Studio(Management):
             summary = ", ".join(edited)
             workspace.git(root, "commit", "-qm", "Local edit of " + summary)
             db.execute("INSERT INTO workspace_edits VALUES(?,?,?)", (project, parent, summary))
+        project_memory.inherit(db, parent, project)
         return workspace.revision(root), names
 
     def review_changes(self, body):

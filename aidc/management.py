@@ -83,6 +83,8 @@ class Management:
                           base=meta["base"], model=meta["model"], attempts=meta["attempts"],
                           policy=meta.get("policy", {}), isolated=meta["isolate_checks"],
                           lesson_ids=[item["id"] for item in meta.get("lessons", [])])
+            if meta.get("workspace") and meta.get("lessons"):
+                result["project_notes"] = meta["lessons"]
             if "behavior" in meta:
                 result.update(behavior=meta["behavior"], evidence=[])
                 if "loop" in meta:
