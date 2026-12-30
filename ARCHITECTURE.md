@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev12
+## Software architecture · laptop edition 0.4.0.dev13
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -359,6 +359,16 @@ The workspace stores categorized notes in the `project_notes` table in the missi
 Search and request matching run locally in Angular. Matching counts distinct shared words of at least three characters. It never selects a note. Both guided requests accept an optional `memory` object with `approved: true` and one to eight distinct ID and version references. The server resolves them against the named project before calling OpenCode. Compact UTF-8 JSON for the resolved records must fit 8 KiB. Only category and text go into the initial prompt.
 
 A guided proposal stores the selected records in the existing mission lessons field. The management view displays the frozen versions. Live replanning and editing worker handoffs reuse that snapshot as background data. The general job and mission lists omit note bodies. Generated responses can repeat context, so the browser clears note selection and disables history inclusion after a successful turn with notes.
+
+### Guided specialist teams
+
+The browser enables team coordination by default for guided planning. An optional `team` object accepts only a worker limit of one or two, which must match the development loop when present. Discussion requests and model responses cannot set this policy. Existing requests without it retain their previous scheduling behavior.
+
+The supervisor maps generic software assignments to editing profiles by path and reserves proposed Python test suites for QA. For tasks without dependencies it considers design outputs, named data inputs for AI tasks, and implementation outputs for QA and documentation. Matching test and implementation stems narrow QA dependencies. It excludes descendants before adding edges and validates the graph after each change. These inferences use paths and roles only.
+
+The reviewed graph fixes the initial assignments. A local revision can change editing roles, instructions and prerequisites while preserving test ownership, checks, target files and limits. Later revisions derive roles from the latest saved graph. Live replanning can propose a new graph for those assignments. Each revision requires approval.
+
+Dispatch prioritizes ready tasks by the length of the longest downstream dependency chain, preserving topological order for ties. The dashboard groups tasks by prerequisite depth. These groups impose no extra barriers. Concurrency remains subject to resource admission. On a recorded check failure or missing edit, the next eligible software, AI, data or operations attempt uses the debugger. Handoffs include the prior role, failure reason and actual roles of verified prerequisites. The workload monitor uses the same retry rules.
 
 ### Development loop controls
 

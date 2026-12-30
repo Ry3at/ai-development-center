@@ -214,3 +214,9 @@ The run monitor shows active time, reported model usage, repair history and the 
 The workspace now supports [searchable notes](README.md#manage-project-memory) for goals, decisions, conventions, issues and implementation details. Users can draft notes from a conversation or the project's implementation history. Saved copies and accepted follow-ups inherit independent notes.
 
 The browser ranks relevant notes locally and shows the size and contents of a selection before sharing. The supervisor checks each version before contacting OpenCode. A mission retains the versions used during planning for review, live replanning and approved editing workers.
+
+## Dynamic specialist teams · 0.4.0.dev13
+
+The [guided workspace](README.md#coordinate-a-specialist-team) now builds a reviewable specialist team from the OpenCode proposal. AIDC uses file names and roles to assign specialist work and fill missing prerequisites. Operators can adjust assignments and dependencies in a new draft before approval. Python test suites stay with QA.
+
+The supervisor prioritizes ready work on the longest dependency chains. Independent tasks can use two workers within the approved limits. A debugger can take over eligible failed attempts. The workspace shows the change of specialist, and downstream workers receive the verified result with its actual author role.

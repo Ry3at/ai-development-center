@@ -471,3 +471,11 @@ The runtime doctor, Angular build, 219 Python tests (100 and 119 across the two 
 - Reloading the dashboard preserved saved notes. Editing a convention after planning left the original version visible at mission review. The accepted follow-up inherited the updated convention with sharing off. Its next planner request omitted project notes. The browser also drafted a note from implementation history and deleted a copied issue.
 - API tests rejected stale, cross-project, duplicate, forged, unapproved and oversized selections before planning. A worker handoff contained the reviewed version after the source note changed. General job and mission summaries omitted the note text.
 - A separate in-memory SQLite check filled a project to 64 notes and verified rejection of the next insert. A chain of 15 copies retained independent note identities and showed only the 12 most recent changes.
+
+## Development build 0.4.0.dev13 · December 30, 2026
+
+The runtime doctor, Angular build, 222 Python tests (100 and 122 across the two discovery groups) and all six Chromium suites passed. The installed OpenCode CLI verified all ten profiles with `./local agents --isolated` in offline Bubblewrap. Execution tests used disposable projects and an OpenCode stand-in. No provider inference was used.
+
+- A test with two available worker slots required the software and data workers to start concurrently. The longer data-to-AI chain started first. A missing edit triggered a debugger retry. The AI worker received the verified dataset and the actual debugger assignment, while an unrelated software change remained outside its worktree.
+- API tests preserved explicit edges, avoided a dependency cycle, protected QA ownership and rejected stale revisions, invalid roles and conflicting worker limits. A revised assignment survived a fresh API session and replanning. Requests without team coordination retained their previous behavior.
+- Chromium carried a two-worker limit through a clarification. The team review showed an inferred prerequisite for a Python test. The browser revised the API specialist, approved the new draft, exercised checkpoint repairs, accepted the result and completed a follow-up with team coordination disabled. The suite also checked the mobile layout.

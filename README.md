@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev12
+# AI Development Center · 0.4.0.dev13
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -25,6 +25,19 @@ python3 -m unittest discover -s examples/development -v
 ```
 
 **Current limits.** The guided workflow handles up to 12 editable files per draft. It defaults to one worker. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes and trusted test inputs.
+
+## Coordinate a specialist team
+
+In **Workspace**, leave **Coordinate specialist team** enabled for a guided change. Try this request on a new project.
+
+> Build an expense tracker with a Python command line interface in expenses.py. Store amounts in integer cents. Include test_expenses.py for adding expenses and calculating monthly totals, and a README.md with a worked example.
+
+1. Choose a **Worker limit**. One worker runs tasks in sequence. Two lets independent tasks run together when the machine and configured profile allow it. The development loop uses the same limit.
+2. Send the request and open **Review plan**. Look for **Specialist team**. In the example, check that QA and the documentation writer can see the implementation they need. Each task receives the original project and verified changes from its prerequisites. The stages show dependencies. Workers can start as soon as their own prerequisites pass.
+3. Use **Edit team and prerequisites** to change a specialist, instructions or dependencies. Save the new revision and review it before approving. New Python test suites stay assigned to QA. To change the list of files or behavior examples, request a fresh proposal.
+4. Approve and start the job. **Agent activity** shows handoffs such as **data → debug**. A failed task check or an attempt that produces no edit can send software, AI, data or operations work to the debugger. The retry uses the same files, attempts and budget. Combined behavior failures follow the [development loop](#run-a-development-loop).
+
+OpenCode proposes the work. AIDC uses file names and roles to specialize generic assignments and infer missing dependencies. Review those suggestions, especially for ambiguous names. Turn off **Coordinate specialist team** to use the planner's validated assignments and dependencies directly. Both paths require independent review and human acceptance.
 
 ## Run a development loop
 
