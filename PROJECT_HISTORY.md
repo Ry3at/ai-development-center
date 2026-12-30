@@ -226,3 +226,9 @@ The supervisor prioritizes ready work on the longest dependency chains. Independ
 The [project roadmap](README.md#plan-a-project-across-multiple-missions) stores an ordered backlog with milestone labels and accepted history. Users can write requests themselves or review a proposed breakdown from OpenCode. A guided mission tracks one item across revisions.
 
 After acceptance, the workspace can pause after each item, pause at milestone boundaries or automatically prepare the next local project. The next mission starts from the verified files. Operators retain control over sharing, execution and acceptance.
+
+## Supervised milestone execution · 0.4.0.dev15
+
+The [supervised run](README.md#run-a-supervised-milestone) option authorizes a bounded sequence of roadmap requests. Users can run one item through independent review or authorize automatic acceptance and progression within a single milestone. Guided development remains available for reviewing every draft.
+
+The workspace monitors progress, shared model usage, repair attempts and the current project. A stop request interrupts execution while preserving accepted work. Questions, budget limits, missing required usage and failed reviews halt progression.

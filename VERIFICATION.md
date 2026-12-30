@@ -488,3 +488,12 @@ The runtime doctor, isolated OpenCode profile check, Angular build, 227 Python t
 - The first accepted mission paused at a milestone boundary. Manual continuation created a project with the accepted Python implementation. A second mission used that implementation to write documentation. Automatic preparation preserved both files and recorded two accepted items. Neither transition invoked the planner.
 - API tests rejected stale versions, forged items, changed requests and early or duplicate progression. A clarification kept the item available. A rejected mission could be unlinked without counting as completed.
 - Automatic preparation within a milestone preserved future requests locally. A simulated filesystem failure after acceptance rolled back progression and a manual retry succeeded.
+
+## Development build 0.4.0.dev15 · December 30, 2026
+
+The runtime doctor, Angular build, 237 Python tests (100 and 137 across the two discovery groups), all seven Chromium suites and isolated discovery of ten OpenCode profiles passed. Supervised execution used disposable projects, a local OpenCode stand-in and real local verification tools. No external model requests were made.
+
+- Chromium checked the default human acceptance setting, disabled start button, milestone boundary and confirmation dialog. Dismissing the dialog left the planner input unchanged. The authorized two-item run completed without further operator actions. The next milestone stayed pending. Reopening the dashboard recovered the run summary and links to accepted work.
+- Two missions used six metered calls with 780 combined input and output tokens and USD 0.06 of simulated cost. The second worker budget excluded both planners and the first job. Separate tests exhausted the cost threshold during planning and the token threshold before the reviewer could start.
+- An isolated pytest failure led to a debugger repair, successful rerun and independent review. The extra call counted toward the shared budget. Reviewer rejection blocked acceptance and subsequent planning. Human review mode left a passing patch awaiting acceptance.
+- API tests rejected changed or reordered requests, stale snapshots, invalid policies, duplicate starts, cross-milestone authorization and unapproved sharing. Missing usage, a planner question and deadline expiry halted the run. A stop request interrupted a sleeping worker. An abandoned record appeared as interrupted without making a model request.

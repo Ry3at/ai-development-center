@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev14
+# AI Development Center · 0.4.0.dev15
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -41,6 +41,19 @@ Start `./local dashboard --workspace`. Select a project or enter a project ID an
 
 Only an accepted mission advances the roadmap. You can revise a failed or rejected mission or choose **Return item to backlog** to unlink it and edit the queue. If automatic preparation fails, acceptance is preserved. Retry from the roadmap. Ordinary follow-ups and local edits create separate branches. Use the roadmap controls to carry the backlog forward.
 
+## Run a supervised milestone
+
+Open a saved roadmap in **Workspace** and expand **Run under supervision**. This option is available when the next request has no linked mission. Use the ordinary **Prepare next request** path when you want to inspect or edit each draft before it runs.
+
+1. Choose **Run one item and wait for my review** for your first run. AIDC plans, approves and executes the next request, then waits for you to inspect the passing result. **Accept passing results and continue** also authorizes acceptance after local checks and independent OpenCode review. Choose up to six consecutive items in the same milestone. AIDC prepares a fresh local project after each automatic acceptance, overriding roadmap pauses only for this run.
+2. Check the exact requests, model and files. Only authorize a trusted project if you can share all its contents and generated changes with that provider. The planner gets each current request and the file inventory. Editing workers can read the entire project. The reviewer receives the patch. The supervisor leaves conversation history and project notes out of these requests.
+3. Set a time limit in minutes, a shared input-plus-output token limit and an optional USD limit. Choose one or two workers and the number of automatic behavior repair rounds per job. Ordinary per-task retries still apply. The model chooses the plan within guided workspace restrictions. Some tasks have only format checks. Specify meaningful tests and expected results in the saved requests.
+4. Check the authorization box, choose **Start supervised run** and confirm the disclosure. The roadmap shows progress, reported usage, the active phase and links to individual missions. Keep the dashboard server running. Closing the tab leaves the run active. The supervisor reserves the local execution slot until the run ends.
+
+**Budget behavior.** Planning, implementation, repairs and review share one budget. Reported token and cost thresholds stop further calls. Calls already running can exceed them. Missing required usage stops the run. The timer includes planning and starts at authorization. Local cleanup or replay can finish after the deadline.
+
+**Stopping and recovery.** Use **Stop milestone** to interrupt active work and prevent further progression. Earlier accepted projects remain available. A question, exhausted budget, failed job or reviewer rejection also ends the authorization. Inspect the latest project and mission before continuing. AIDC never restarts a milestone on its own. If the server exits unexpectedly, use `./local reconcile` to mark abandoned jobs interrupted before deciding whether to resume an individual job.
+
 ## Coordinate a specialist team
 
 In **Workspace**, leave **Coordinate specialist team** enabled for a guided change. Try this request on a new project.
@@ -52,7 +65,7 @@ In **Workspace**, leave **Coordinate specialist team** enabled for a guided chan
 3. Use **Edit team and prerequisites** to change a specialist, instructions or dependencies. Save the new revision and review it before approving. New Python test suites stay assigned to QA. To change the list of files or behavior examples, request a fresh proposal.
 4. Approve and start the job. **Agent activity** shows handoffs such as **data → debug**. A failed task check or an attempt that produces no edit can send software, AI, data or operations work to the debugger. The retry uses the same files, attempts and budget. Combined behavior failures follow the [development loop](#run-a-development-loop).
 
-OpenCode proposes the work. AIDC uses file names and roles to specialize generic assignments and infer missing dependencies. Review those suggestions, especially for ambiguous names. Turn off **Coordinate specialist team** to use the planner's validated assignments and dependencies directly. Both paths require independent review and human acceptance.
+OpenCode proposes the work. AIDC uses file names and roles to specialize generic assignments and infer missing dependencies. Review those suggestions, especially for ambiguous names. Turn off **Coordinate specialist team** to use the planner's validated assignments and dependencies directly. Guided changes require independent review and human acceptance. Only an explicitly authorized [supervised milestone](#run-a-supervised-milestone) can accept results automatically.
 
 ## Run a development loop
 
