@@ -1,5 +1,6 @@
 """Fixed entry point mounted read-only in a networkless Bubblewrap sandbox."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,13 +20,19 @@ def command(entry, args):
 
 
 class Audit:
-    """Report only counts and the first failing test's definition line."""
+    """Report totals and a failure line, with optional per-case fingerprints."""
     total = passed = failures = skipped = line = 0
+
+    def __init__(self, fingerprints=False):
+        self.cases = {} if fingerprints else None
 
     def pytest_collection_finish(self, session):
         self.total = len(session.items)
 
     def pytest_runtest_logreport(self, report):
+        if self.cases is not None and self.total <= 100 and (report.failed or report.when == "call"):
+            key = hashlib.sha256(report.nodeid.encode()).hexdigest()[:32]
+            self.cases[key] = "P" if report.passed else "F"
         if report.skipped or hasattr(report, "wasxfail"):
             self.skipped += 1
         elif report.failed:
@@ -36,13 +43,15 @@ class Audit:
             self.passed += 1
 
 
-def run_pytest(entry, audit):
+def run_pytest(entry, audit, fingerprints=False):
     import pytest
-    counts = Audit()
+    counts = Audit(fingerprints)
     status = pytest.main(["-q", "-p", "no:cacheprovider", "--disable-plugin-autoload", "-c", "/dev/null",
                           "--rootdir=/work", "--confcutdir=/work", "--tb=short", entry],
                          plugins=[counts] if audit else [])
     if audit:
+        if fingerprints:
+            print("\nAIDC_CASES", "".join(k + v for k, v in counts.cases.items()), end="")
         print("\nAIDC_AUDIT", counts.total, counts.passed, counts.failures, counts.skipped, counts.line, flush=True)
     sys.exit(int(status))
 
@@ -70,8 +79,8 @@ def main():
     mode, entry, raw = sys.argv[1:]
     options = json.loads(raw)
     sys.path.extend(["/packages", "/work"])
-    if mode in ("pytest", "audit"):
-        run_pytest(entry, mode == "audit")
+    if mode in ("pytest", "audit", "compare"):
+        run_pytest(entry, mode != "pytest", mode == "compare")
     if mode == "api":
         request(entry, options)
         return

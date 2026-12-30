@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 from . import code_map, development, experiments, files, functional, missions, planner, preview, project_memory
-from . import forecast, impact, milestones, roadmap, routing, runtime, workflows, workspace
+from . import forecast, impact, milestones, regression, roadmap, routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -209,6 +209,8 @@ class Studio(Management):
         with missions.database(self.home) as db:
             row = db.execute("SELECT files FROM workspaces WHERE name=?", (project,)).fetchone()
             result.update(project=project, inputs=json.loads(row["files"]))
+            if "baseline" in self.members[name]:
+                result["baseline"] = regression.summary(self.members[name]["baseline"])
             board = roadmap.read(self.home, db, project)
             if board["active"] and board["active"]["mission"] == name:
                 result["roadmap"] = dict(milestone=board["pending"][0]["milestone"],
@@ -282,6 +284,8 @@ class Studio(Management):
         if body.get("action") == "review_changes":
             return self.review_changes(body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
+            if body.get("action") == "baseline":
+                return regression.capture(self, db, body)
             if body.get("action") in roadmap.ACTIONS:
                 return roadmap.command(self, db, body)
             if body.get("action") in ("add_note", "edit_note", "delete_note"):

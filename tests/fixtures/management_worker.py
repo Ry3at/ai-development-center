@@ -32,6 +32,20 @@ elif (root / "roadmap").exists() and agent == "aidc-documents":
     assert "return a+b" in Path("add.py").read_text()
     Path("README.md").write_text("Call add(2, 3) to get 5.\n")
     reply = "Done"
+elif agent == "aidc-qa" and "Write independent pytest regression tests" in prompt:
+    assert "test_add.py" in prompt and "return a+b" in Path("add.py").read_text()
+    Path("test_add.py").write_text("import add\ndef test_sum(): assert add.add(2, 5) == 7\n")
+    reply = "Done"
+elif agent == "aidc-software" and "temperature.py" in prompt:
+    target = Path("temperature.py")
+    target.write_text(target.read_text().replace("return f", "return (f - 32) * 5 / 9"))
+    reply = "Done"
+elif agent == "aidc-ai" and "classifier.py" in prompt:
+    target = Path("classifier.py")
+    target.write_text(target.read_text().replace("return sorted(groups)[0]", """if not all(groups.values()):
+        raise ValueError("empty group")
+    return min(groups, key=lambda g: (abs(sum(groups[g]) / len(groups[g]) - x), g))"""))
+    reply = "Done"
 elif (root / "dynamic-team").exists():
     import time
     filename = json.loads(prompt.split("Only edit these files: ")[1].splitlines()[0])[0]

@@ -3,7 +3,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
-from . import angular, functional, runtime
+from . import angular, functional, regression, runtime
 from .config import Problem
 from .spec import require
 
@@ -74,13 +74,17 @@ def target(tasks, path):
     return next(iter(direct)) if len(direct) == 1 else None
 
 
-def record(run, attempt, step, kind, entry, status, total=0, passed=0, line=0):
+def record(run, attempt, step, kind, entry, status, total=0, passed=0, line=0, comparison=None):
     with run.db:
         run.db.execute("""CREATE TABLE IF NOT EXISTS behavior(
             attempt INTEGER, step INTEGER, kind TEXT, entry TEXT, status TEXT, total INTEGER,
             passed INTEGER, line INTEGER, PRIMARY KEY(attempt,step))""")
         run.db.execute("INSERT INTO behavior VALUES(?,?,?,?,?,?,?,?)",
                        (attempt, step, kind, entry, status, total, passed, line))
+        if comparison is not None:
+            run.db.execute("""CREATE TABLE IF NOT EXISTS regressions(
+                attempt INTEGER, step INTEGER, counts TEXT, PRIMARY KEY(attempt,step))""")
+            run.db.execute("INSERT INTO regressions VALUES(?,?,?)", (attempt, step, json.dumps(comparison)))
 
 
 async def verify(supervisor, path, attempt):
@@ -95,11 +99,14 @@ async def verify(supervisor, path, attempt):
         if example and data is None:
             record(run, attempt, step, kind, entry, "Blocked by earlier CLI failure")
             continue
+        before = supervisor.meta.get("baseline", {}).get(entry) if kind == "pytest" else None
+        comparison = None
         try:
             result, files = await runtime.launch_async(
                 run.path, path, entry, "data" if example else "pytest",
                 example["args"] if example else [], data if example else {}, supervisor.sandbox,
-                pass_fds=supervisor.worker_fds, timeout=supervisor.cfg["check_seconds"], audit=True)
+                pass_fds=supervisor.worker_fds, timeout=supervisor.cfg["check_seconds"], audit=True,
+                fingerprints=bool(before))
         except Problem:
             record(run, attempt, step, kind, entry, "Runtime unavailable or invalid data")
             return "RUNTIME_ERROR", "", None
@@ -128,8 +135,18 @@ async def verify(supervisor, path, attempt):
                     status, repairable = "Test failure", result["code"] == 1
                 elif total == passed and result["code"] == 0 and not result["reason"]:
                     status = "Passed"
+            if before:
+                after = regression.cases(result)
+                if after is None:
+                    status, repairable = "Incomplete regression comparison", False
+                else:
+                    comparison = regression.compare(before, after)
+                    if comparison["missing"]:
+                        status, repairable = "Baseline tests missing", False
+                    elif comparison["regressed"]:
+                        status = "Regression detected"
             feedback = f"Read {entry}. A test failed near line {line}. Preserve all tests."
-        record(run, attempt, step, kind, entry, status, total, passed, line)
+        record(run, attempt, step, kind, entry, status, total, passed, line, comparison)
         if status != "Passed":
             owner = target(supervisor.tasks, entry) if repairable else None
             if not owner:

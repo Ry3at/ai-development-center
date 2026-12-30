@@ -787,6 +787,192 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         (self.root / "state-workspaces/math/add.py").write_text("dirty")
         self.assertEqual((await self.client.get(url+"2")).status_code, 409)
 
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_regression_proposals_add_qa_after_worker_only_with_consent(self):
+        await self.create()
+        tasks = [dict(file="add.py", role="software", prompt="Add numbers", after=[])]
+        (self.root/"proposal.json").write_text(json.dumps(dict(title="Sum", summary="Plan", tasks=tasks)))
+        req = self.development_request()
+        for option in (False, 1, None, {}):
+            await self.post(dict(req, regression=option), 409)
+        self.assertFalse((self.root/"planner-input").exists())
+        plain = (await self.post(req))["mission"]
+        self.assertEqual((await self.client.get("/v1/management/"+plain)).json()["behavior"]["suites"], [])
+        name = (await self.post(dict(req, turn=1, regression=True)))["mission"]
+        draft = (await self.client.get("/v1/management/"+name)).json()
+        qa = draft["spec"]["tasks"][1]
+        self.assertEqual((qa["role"], qa["files"], qa["depends_on"]), ("qa", ["test_add.py"], ["task1"]))
+        self.assertEqual(draft["behavior"]["suites"], ["test_add.py"])
+        await self.post(dict(action="baseline", approved=True, mission=name, revision=1, base=req["base"]), 409)
+        result = await self.quality_run(dict(mission=name))
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", result)
+        self.assertEqual(result["evidence"][0]["passed"], 1)
+        self.assertIn("test_sum", result["patch"])
+
+    async def test_regression_proposals_skip_linked_suites_and_collisions(self):
+        self.project["files"].extend([upload("test_operations.py", b"import add"),
+                                      upload("tests/test_other.py", b"pass")])
+        await self.create()
+        tasks = [dict(file=f, role="software", prompt="Update this file", after=[])
+                 for f in ["add.py", "other.py", "nested/fresh.py", "readme.md"]]
+        (self.root/"proposal.json").write_text(json.dumps(dict(title="Changes", summary="Plan", tasks=tasks)))
+        name = (await self.post(dict(self.development_request(), regression=True)))["mission"]
+        result = (await self.client.get("/v1/management/"+name)).json()
+        self.assertEqual(result["behavior"]["suites"], ["test_fresh.py","test_operations.py","tests/test_other.py"])
+        self.assertEqual(result["spec"]["tasks"][4]["depends_on"], ["task3"])
+
+    async def quality_draft(self, target="add.py", role="software", goal="Repair addition in add.py"):
+        await self.create()
+        tasks = [dict(file=target, role=role, prompt=goal + ". Preserve existing tests.", after=[])]
+        (self.root / "proposal.json").write_text(json.dumps(dict(title="Fix", summary="Check", tasks=tasks)))
+        result = await self.post(dict(self.development_request(), request=goal, team=dict(workers=1)))
+        return dict(action="baseline", approved=True, mission=result["mission"], revision=1, base=self.plan["base"])
+
+    async def quality_run(self, request):
+        name = request["mission"]
+        decision = dict(action="approve", mission=name, revision=1, job=None)
+        job = (await self.post(decision, path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(250):
+            await asyncio.sleep(.1)
+            data = (await self.client.get("/v1/jobs/" + job)).json()
+            if data["state"] in ("PASSED", "FAILED"):
+                break
+        result = (await self.client.get("/v1/management/"+name)).json()
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        return result
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_baseline_regression_repair_and_scope(self):
+        self.project["files"] = [upload("add.py", b"def add(a,b): return 5\n"),
+                                 upload("test_add.py", b"import add\ndef test_PRIVATE(): assert add.add(2,3)==5\n"
+                                        b"def test_identity(): assert add.add(4,0)==4\n")]
+        (self.root/"retry").touch()
+        body = await self.quality_draft()
+        for change in (dict(approved=False), dict(approved=1), dict(revision=True), dict(revision=2),
+                       dict(base="stale"), dict(suite="../test.py"), dict(mission="other")):
+            await self.post(dict(body, **change), 409)
+        before = (self.root/"planner-input").read_text()
+        baseline = (await self.post(body))["baseline"]
+        self.assertEqual(baseline, [dict(entry="test_add.py", total=2, passed=1)])
+        self.assertEqual((self.root/"planner-input").read_text(), before)
+        self.client = self.session()
+        await self.post(body, 409)
+        result = await self.quality_run(body)
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", result)
+        self.assertEqual(result["baseline"], baseline)
+        one, two = result["evidence"]
+        self.assertEqual(one["passed"], 1)
+        self.assertEqual(one["status"], "Regression detected")
+        self.assertEqual(one["comparison"], dict(preserved=0, fixed=1, regressed=1, unresolved=0, missing=0, added=0))
+        self.assertEqual(two["comparison"], dict(preserved=1, fixed=1, regressed=0, unresolved=0, missing=0, added=0))
+        await self.post(body, 409)
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_baseline_limit_and_new_revision(self):
+        self.project["files"].append(upload("test_many.py", b"import pytest\n"
+            b"@pytest.mark.parametrize('i', range(100))\ndef test_PRIVATE(i): assert i >= 0\n"))
+        body = await self.quality_draft()
+        stale = self.session()
+        path = "/v1/management/" + body["mission"]
+        self.assertEqual((await self.post(body))["baseline"], [dict(entry="test_many.py", total=100, passed=100)])
+        self.assertEqual((await stale.get(path)).status_code, 409)
+        draft = (await self.client.get(path)).json()
+        edits = {t["id"]: dict(role=t["role"], prompt="Keep addition exact", depends_on=t["depends_on"])
+                 for t in draft["spec"]["tasks"] if t["files"]}
+        await self.post(dict(action="revise", mission=body["mission"], revision=1, job=None, mode="offline",
+                             updates=edits), path="/v1/management")
+        revised = (await self.client.get(path)).json()
+        self.assertEqual(revised["revision"], 2)
+        self.assertNotIn("baseline", revised)
+        await self.post(body, 409)
+        self.assertEqual(await self.post(dict(body, revision=2)), dict(baseline=draft["baseline"]))
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_baseline_oversized_suite_is_not_partially_saved(self):
+        self.project["files"].extend([upload("test_first.py", b"def test_ok(): pass\n"),
+            upload("test_many.py", b"import pytest\n@pytest.mark.parametrize('i', range(101))\n"
+                                   b"def test_many(i): pass\n")])
+        body = await self.quality_draft()
+        await self.post(body, 409)
+        self.assertNotIn("baseline", (await self.client.get("/v1/management/"+body["mission"])).json())
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_baseline_disappearing_case_blocks_review(self):
+        self.project["files"] = [upload("add.py", b"old=True\n"),
+            upload("test_add.py", b"import add\ndef test_main(): pass\nif hasattr(add,'old'):\n def test_old(): pass\n")]
+        body = await self.quality_draft()
+        await self.post(body)
+        result = await self.quality_run(body)
+        self.assertEqual(result["state"], "FAILED")
+        self.assertEqual(result["evidence"][0]["status"], "Baseline tests missing")
+        self.assertEqual(result["evidence"][0]["comparison"]["missing"], 1)
+        self.assertNotIn("patch", result)
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_baseline_incomplete_collection_is_not_saved(self):
+        self.project["files"].append(upload("test_skip.py", b"import pytest\ndef test_skip(): pytest.skip('PRIVATE')"))
+        body = await self.quality_draft()
+        error = await self.post(body, 409)
+        self.assertNotIn("PRIVATE", str(error))
+        self.assertNotIn("baseline", (await self.client.get("/v1/management/"+body["mission"])).json())
+
+    async def quality_project(self, project, module, role, goal, independent, count):
+        source = Path(__file__).parents[1]/"examples"/"quality"/project
+        path, suite = module+".py", "test_"+module+".py"
+        self.project["files"] = [upload(f, (source/f).read_bytes()) for f in [path, suite]]
+        body = await self.quality_draft(path, role, goal)
+        self.assertEqual((await self.post(body))["baseline"], [dict(entry=suite, total=4, passed=3)])
+        result = await self.quality_run(body)
+        self.assertEqual(result["state"], "AWAITING_ACCEPTANCE", result)
+        self.assertEqual(result["evidence"][-1]["comparison"],
+                         dict(preserved=3, fixed=1, regressed=0, unresolved=0, missing=0, added=0))
+        name, job = body["mission"], result["job"]
+        await self.post(dict(action="accept", mission=name, revision=1, job=job, digest=result["digest"]),
+                        path="/v1/management")
+        delivery = await self.client.get("/v1/workspace/"+name+"/delivery")
+        with zipfile.ZipFile(io.BytesIO(delivery.content)) as archive:
+            saved = archive.read("outputs/"+path)
+        self.assertNotEqual(saved, (source/path).read_bytes())
+        self.assertEqual((self.root/"state-workspaces/math"/path).read_bytes(), (source/path).read_bytes())
+        replay = self.root/"replay"
+        replay.mkdir()
+        (replay/path).write_bytes(saved)
+        (replay/"test_holdout.py").write_text(independent)
+        outcome, _ = await asyncio.to_thread(studio.runtime.launch, self.home, replay, "test_holdout.py", "pytest", [], {})
+        self.assertEqual(outcome["code"], 0, outcome)
+        self.assertIn(f"{count} passed", outcome["output"])
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_quality_temperature_delivery(self):
+        await self.quality_project("degrees", "temperature", "software",
+            "Fix f_to_c in temperature.py to convert Fahrenheit to Celsius without rounding. Preserve c_to_f", """
+import pytest
+from temperature import c_to_f, f_to_c
+@pytest.mark.parametrize('c', [-273.15, -100, -5.5, 0, 5, 36.6, 100, 1000])
+def test_round_trip(c):
+    assert f_to_c(c_to_f(c)) == pytest.approx(c)
+""", 8)
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_quality_classifier_delivery(self):
+        await self.quality_project("centroid", "classifier", "ai",
+            "Implement one-dimensional nearest centroid prediction in classifier.py. Choose the smallest label "
+            "on a tie, raise ValueError for empty training data or lists and keep inputs unchanged", """
+import pytest
+from classifier import predict
+def test_empty_label():
+    with pytest.raises(ValueError):
+        predict(0, {'x': [], 'y': [1]})
+def test_negative():
+    assert predict(-4, {'z': [-3, -5], 'a': [1, 3]}) == 'z'
+def test_means():
+    assert predict(0, {'z': [3, 3], 'a': [0, 10]}) == 'z'
+def test_no_mutation():
+    groups = {'y': [3, 1], 'a': [8]}
+    assert predict(3, groups) == 'y' and groups == {'y': [3, 1], 'a': [8]}
+""", 4)
+
     def development_request(self):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")

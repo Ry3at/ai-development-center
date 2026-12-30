@@ -247,7 +247,13 @@ class Run:
     def behavior(self):
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='behavior'").fetchone():
             return []
-        return [dict(row) for row in self.db.execute("SELECT * FROM behavior ORDER BY attempt, step")]
+        rows = [dict(row) for row in self.db.execute("SELECT * FROM behavior ORDER BY attempt, step")]
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='regressions'").fetchone():
+            counts = {(a, s): json.loads(data) for a, s, data in self.db.execute("SELECT * FROM regressions")}
+            for row in rows:
+                if (row["attempt"], row["step"]) in counts:
+                    row["comparison"] = counts[row["attempt"], row["step"]]
+        return rows
 
     def event(self, key, state, note):
         now = time.time()

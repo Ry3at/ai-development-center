@@ -156,6 +156,11 @@ def check_policy(policy, cfg):
 
 def snapshot(db, row):
     policy = json.loads(db.execute("SELECT policy FROM missions WHERE name=?", (row["name"],)).fetchone()[0])
+    if policy.get("workspace") and policy.get("behavior", {}).get("suites"):
+        saved = db.execute("SELECT detail FROM memory WHERE name=? AND n=? AND action='BASELINE'",
+                           (row["name"], row["n"])).fetchone()
+        if saved:
+            policy["baseline"] = json.loads(saved[0])
     return dict(policy, mission=row["name"], mission_revision=row["n"], spec=json.loads(row["spec"]))
 
 

@@ -4,7 +4,7 @@ import json
 from pathlib import PurePosixPath
 import uuid
 
-from . import acceptance, agents, code_map, missions, planner, project_memory, roadmap, routing, teams, workspace
+from . import acceptance, agents, code_map, missions, planner, project_memory, regression, roadmap, routing, teams, workspace
 from .config import load_config
 from .spec import require
 
@@ -147,6 +147,9 @@ def develop(studio, db, body, *, supervision=None):
         fields.add("team")
     if not discuss and "roadmap" in body:
         fields.add("roadmap")
+    if not discuss and supervision is None and "regression" in body:
+        require(body["regression"] is True, "Confirm regression task proposals")
+        fields.add("regression")
     if "outlines" in body and supervision is None:
         fields.add("outlines")
     if "memory" in body:
@@ -194,6 +197,8 @@ def develop(studio, db, body, *, supervision=None):
         if "team" in body:
             for output in outputs:
                 output["role"] = teams.owner(output["name"], output["role"])
+        if body.get("regression"):
+            outputs.extend(regression.propose(outputs, code_map.catalog(source, row), request))
         name = project[:27] + "-" + uuid.uuid4().hex[:10]
         missions.new_name(db, name)
         goal = request

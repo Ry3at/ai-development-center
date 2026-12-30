@@ -144,7 +144,7 @@ class ExampleCapture(process.Capture):
         return outcome
 
 
-async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass_fds=(), timeout=12, audit=False):
+async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass_fds=(), timeout=12, audit=False, fingerprints=False):
     validate(mode, entry, options)
     require(wrapper, "Application checks require isolated verification")
     with tempfile.TemporaryDirectory(dir=home) as tmp:
@@ -162,7 +162,7 @@ async def launch_async(home, root, entry, mode, options, files, wrapper, *, pass
         if writable:
             extra.extend(["--ro-bind", str(seed), "/seed", "--size", str(16*1024**2), "--tmpfs", "/data",
                           "--bind", str(result), "/result"])
-        worker_mode = {"pytest":"audit", "api":"contract"}.get(mode, mode) if audit else mode
+        worker_mode = {"pytest":"compare" if fingerprints else "audit", "api":"contract"}.get(mode, mode) if audit else mode
         cmd = isolation.check_command(wrapper, root, ["/usr/bin/python3", "-I", "-S", "-B", "/runner.py",
                                                       worker_mode,
                                                       entry, json.dumps(options)], readonly=True)
