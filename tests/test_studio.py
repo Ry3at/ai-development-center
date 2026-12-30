@@ -646,7 +646,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")
 
-    async def guided_job(self, suite=None, tasks=None, loop=None, team=None):
+    async def queue_guided_job(self, suite=None, tasks=None, loop=None, team=None):
         if suite:
             self.project["files"].append(upload("tests/test_add.py", suite))
         await self.create()
@@ -666,6 +666,10 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(draft["behavior"], dict(suites=["tests/test_add.py"], examples=[], grouped=True))
         job = (await self.post(dict(action="approve", mission=mission, revision=1, job=None),
                                path="/v1/management"))["job"]
+        return job, path
+
+    async def guided_job(self, suite=None, tasks=None, loop=None, team=None):
+        job, path = await self.queue_guided_job(suite, tasks, loop, team)
         self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
         for _ in range(200):
             await asyncio.sleep(.1)
@@ -1037,14 +1041,30 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.root / "planner-input").exists())
 
     async def test_dynamic_team_parallel_execution_and_debug_handoff(self):
+        from types import SimpleNamespace
         from unittest.mock import patch
+        from aidc import missions
+        from aidc.__main__ import prepare
+        from aidc.dashboard import record
+        from aidc.engine import Supervisor
+        from aidc.store import exclusive
+
         (self.root / "dynamic-team").touch()
         cfg = config.load_config(self.home)
-        (self.home / "config.json").write_text(json.dumps(dict(cfg, workers=2)))
+        cfg["workers"] = 2
+        (self.home / "config.json").write_text(json.dumps(cfg))
         tasks = [dict(file=f, role="software", prompt="Prepare the assigned file", after=[])
                  for f in ("add.py", "train.py", "dataset.csv")]
-        with patch("aidc.engine.capacity", return_value=2):
-            data, result = await self.guided_job(tasks=tasks, team=dict(workers=2))
+        job, path = await self.queue_guided_job(tasks=tasks, team=dict(workers=2))
+        # A separate dashboard supervisor cannot see this process's two-slot fixture.
+        with exclusive(self.home), record(self.home, job) as run:
+            exe, sandbox = prepare(self.home, SimpleNamespace(live=True, service=False), cfg, run)
+            self.assertTrue(run.leave_queue())
+            with patch("aidc.engine.capacity", return_value=2):
+                await Supervisor(run, cfg, exe, sandbox=sandbox).execute()
+            missions.finished(self.home, run)
+        data = (await self.client.get("/v1/jobs/" + job)).json()
+        result = (await self.client.get(path)).json()
         self.assertEqual(data["state"], "PASSED", data["attempts"])
         self.assertEqual(result["team"]["levels"], [["task3", "task1"], ["task2"]])
         self.assertEqual([a["role"] for a in data["attempts"]],
