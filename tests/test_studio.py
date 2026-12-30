@@ -550,6 +550,98 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         (self.root / "state-workspaces/math/data/train.csv").write_text("dirty")
         await self.post(run, 409)
 
+    async def test_code_map_pinned_local_symbols_import_cycles_and_documents(self):
+        self.project["files"] = [
+            upload("pkg/calc.py", b"from . import util\nclass Calc:\n    async def total(self): return 'PRIVATE'"),
+            upload("pkg/util.py", b"import pkg.calc\nimport os\nraise RuntimeError('PRIVATE')"),
+            upload("tests/test_totals.py", b"from pkg.calc import Calc\n"),
+            upload("data.csv", b'name,"total, USD"\nPRIVATE,123\n'),
+            upload("readme.md", b"# Usage\n~~~py\n# PRIVATE\n~~~\nPRIVATE"),
+            upload("meta.json", b'{"version":"PRIVATE","data":{"PRIVATE":true}}'),
+            upload("bad.py", b"def PRIVATE"), upload("large.py", b"a"*131073),
+            upload("other.txt")]
+        await self.create()
+        url = "/v1/workspace/math/map"
+        self.assertEqual((await self.session(False).get(url)).status_code, 403)
+        response = await self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("PRIVATE", response.text)
+        self.assertEqual(response.json()["base"], self.plan["base"])
+        files = {f["path"]: f for f in response.json()["files"]}
+        self.assertEqual(files["pkg/calc.py"]["symbols"][1], dict(kind="method", name="Calc.total", line=3))
+        self.assertEqual(files["pkg/calc.py"]["imports"], ["pkg/util.py"])
+        self.assertEqual(files["pkg/util.py"]["imports"], ["pkg/calc.py"])
+        self.assertEqual(files["pkg/util.py"]["tests"], ["tests/test_totals.py"])
+        self.assertEqual(files["data.csv"]["symbols"][1]["name"], "total, USD")
+        self.assertIn("heading Usage", files["readme.md"]["outline"])
+        self.assertIn("key version", files["meta.json"]["outline"])
+        for path in ["bad.py", "large.py", "other.txt"]:
+            self.assertIn("problem", files[path])
+            self.assertNotIn("outline", files[path])
+        (self.root / "state-workspaces/math/pkg/util.py").write_text("dirty")
+        self.assertEqual((await self.client.get(url)).status_code, 409)
+        self.assertFalse((self.root / "planner-input").exists())
+
+    @unittest.skipUnless((Path(__file__).parents[1]/"dashboard/node_modules/typescript").is_dir(), "npm ci first")
+    async def test_code_map_typescript_and_javascript(self):
+        self.project["files"] = [
+            upload("src/lib/index.ts", b"export interface Item {id:number}\nexport const make = () => 'PRIVATE';"),
+            upload("src/index.ts", b"export {make} from './lib';"),
+            upload("test/check.test.js", b"import {make} from '../src/index.js';\nclass Check {go(){make()}}"),
+            upload("bad.ts", b"const PRIVATE = ;")]
+        await self.create()
+        response = await self.client.get("/v1/workspace/math/map")
+        self.assertNotIn("PRIVATE", response.text)
+        lib, index, test, bad = response.json()["files"]
+        self.assertIn("interface Item", lib["outline"])
+        self.assertIn("function make", lib["outline"])
+        self.assertEqual(index["imports"], ["src/lib/index.ts"])
+        self.assertEqual(lib["tests"], ["test/check.test.js"])
+        self.assertIn("method Check.go", test["outline"])
+        self.assertIn("problem", bad)
+
+    async def test_code_map_approval_and_team_handoffs(self):
+        self.project["files"] = [upload("run.py", b"import calc\ndef start(): return 'PRIVATE'"),
+                                 upload("calc.py", b"import run\ndef unselected(): pass")]
+        await self.create()
+        req = dict(self.development_request(), team=dict(workers=1))
+        first, second = (await self.client.get("/v1/workspace/math/map")).json()["files"]
+        ref = dict(path="run.py", digest=first["digest"])
+        approval = dict(approved=True, files=[ref])
+        for invalid in [None, dict(approval, approved=1), dict(approval, files=[]), dict(approval, files=[ref, ref]),
+                        dict(approval, files=[dict(ref, path="calc.py")]), dict(approval, files=[dict(ref, path=[])]),
+                        dict(approval, files=[dict(ref, outline="forged")]), dict(approval, files=[ref]*7)]:
+            await self.post(dict(req, outlines=invalid), 409)
+        self.assertFalse((self.root / "planner-input").exists())
+        tasks = [dict(file=f, role="software", prompt="Improve this code", after=[]) for f in ("run.py", "calc.py")]
+        (self.root / "proposal.json").write_text(json.dumps(dict(title="Project", summary="Plan", tasks=tasks)))
+        result = await self.post(dict(req, outlines=approval))
+        prompt = self.root / "planner-input"
+        self.assertEqual(json.loads(prompt.read_text().splitlines()[-1])["file_outlines"], [first["outline"]])
+        self.assertNotIn("unselected", prompt.read_text())
+        plan = (await self.client.get("/v1/management/" + result["mission"])).json()
+        graph = {t["id"]: t["depends_on"] for t in plan["spec"]["tasks"] if t["files"]}
+        self.assertEqual(graph, dict(task1=["task2"], task2=[]))
+        self.assertNotIn("function start", str(plan["spec"]))
+        await self.post(dict(req, turn=1))
+        self.assertNotIn("file_outlines", prompt.read_text())
+        approval["files"].append(dict(path="calc.py", digest=second["digest"]))
+        await self.post(dict(req, turn=2, outlines=approval))
+
+    async def test_code_map_limits_and_snapshot_binding(self):
+        data = ("\n".join("# "+"界"*80 for n in range(41))).encode()
+        self.project["files"] = [upload("guide.md", data)]
+        await self.create()
+        file, = (await self.client.get("/v1/workspace/math/map")).json()["files"]
+        self.assertTrue(file["truncated"])
+        self.assertEqual(len(file["symbols"]), 40)
+        approval = dict(approved=True, files=[dict(path=file["path"], digest=file["digest"])])
+        await self.post(dict(self.development_request(), outlines=approval), 409)
+        await self.post(dict(self.project, project="other", files=[upload("guide.md", b"# Introduction")]))
+        other = (await self.client.get("/v1/workspace/other/map")).json()
+        await self.post(dict(self.development_request(), project="other", base=other["base"], outlines=approval), 409)
+        self.assertFalse((self.root / "planner-input").exists())
+
     def development_request(self):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")

@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 import zipfile
 
-from . import development, experiments, files, functional, missions, planner, preview, project_memory
+from . import code_map, development, experiments, files, functional, missions, planner, preview, project_memory
 from . import milestones, roadmap, routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
@@ -143,6 +143,11 @@ class Studio(Management):
     def conversation(self, name):
         with missions.database(self.home) as db:
             return development.history(db, name)
+
+    def code_map(self, name):
+        with missions.database(self.home) as db:
+            source, row = self.project(db, name)
+            return code_map.catalog(source, row)
 
     def memory(self, name):
         with missions.database(self.home) as db:

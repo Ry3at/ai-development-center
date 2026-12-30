@@ -154,6 +154,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     def conversation(name: str):
         return studio().conversation(name)
 
+    @app.get("/v1/workspace/{name}/map")
+    def project_map(name: str):
+        return studio().code_map(name)
+
     @app.get("/v1/workspace/{name}/memory")
     def project_memory(name: str):
         return studio().memory(name)

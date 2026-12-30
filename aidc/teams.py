@@ -38,7 +38,7 @@ def owner(name, proposed):
     return specialist(name)
 
 
-def coordinate(spec):
+def coordinate(spec, imports=None):
     """Fill omitted handoffs without changing explicit edges or introducing cycles."""
     tasks = validate(spec)
     for key, task in list(tasks.items()):
@@ -57,6 +57,9 @@ def coordinate(spec):
                      .removesuffix(".spec").removesuffix(".test") for f in task["files"]}
             matches = [k for k in candidates if any(PurePosixPath(f).stem in stems for f in tasks[k]["files"])]
             candidates = matches or candidates
+        if imports:
+            inputs = {path for file in task["files"] for path in imports.get(file, [])}
+            candidates.extend(k for k, t in available.items() if k not in candidates and inputs.intersection(t["files"]))
         if candidates:
             task["depends_on"] = candidates
             tasks = validate(spec)
