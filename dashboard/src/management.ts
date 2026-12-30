@@ -18,6 +18,7 @@ interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];
 }
 interface Review {
+  team?:{roles:string[];levels:string[][]};
   project_notes?:{id:number;version:number;text:string}[];
   loop?:Loop;
   name:string; revision:number; state:string; job:string|null; model:string; attempts:number;
@@ -45,7 +46,7 @@ export class MissionManager implements OnChanges {
   changed=output<Change>();
   openJob=output<string>();
   showHistory=signal(false);
-  edits=signal<Record<string,{prompt:string;depends_on:string[]}>|null>(null);
+  edits=signal<Record<string,{prompt:string;depends_on:string[];role?:string}>|null>(null);
   busy=signal(false);
   message=signal('');
   review=signal<Review|null>(null);
@@ -76,7 +77,7 @@ export class MissionManager implements OnChanges {
       this.review.set(data);
       if(mode==='revise'){
         this.edits.set(Object.fromEntries(data.spec.tasks.filter(t=>t.files.length).map(t=>
-          [t.id,{prompt:t.prompt,depends_on:[...t.depends_on]}])));
+          [t.id,{prompt:t.prompt,depends_on:[...t.depends_on],role:data.team?t.role:undefined}])));
       }else if(mode==='review'){
         this.showHistory.set(data.revision>1);
       }else{
@@ -93,6 +94,8 @@ export class MissionManager implements OnChanges {
     finally{this.busy.set(false);}
   }
   mayReplan(){return ['REJECTED','FAILED','CANCELLED','MISSING'].includes(this.state());}
+  suite(t:Stage){return t.files.some(f=>/(^|\/)test_[a-zA-Z0-9_]+\.py$/.test(f));}
+  stage(r:Review,id:string){return r.spec.tasks.find(t=>t.id===id)!;}
   cyclic(id:string,parent:string){
     const edits=this.edits()!;
     const seen=new Set<string>(), stack=[parent];

@@ -54,6 +54,7 @@ export class ProjectWorkspace implements OnChanges {
   ready=signal(false);
   message='';
   context=false;
+  coordinate=true;
   loopEnabled=false;
   loopMode='automatic';
   loopMinutes='30';loopRounds='1';loopWorkers='1';loopTokens='';loopCost='';
@@ -143,6 +144,7 @@ export class ProjectWorkspace implements OnChanges {
   async choose(project:Project|null,draft=''){
     ++this.sequence;
     this.manual.set(false);this.message=draft;this.uploaded=false;this.context=false;
+    this.coordinate=true;
     this.loopEnabled=false;this.loopMode='automatic';this.loopMinutes='30';
     this.loopRounds=String(Math.min(1,this.maxRounds()));this.loopWorkers='1';this.loopTokens=this.loopCost='';
     this.thread.set({turns:[],parent:null});this.ready.set(!project);
@@ -188,6 +190,7 @@ export class ProjectWorkspace implements OnChanges {
       this.error.set('Create the local project with your selected files before sending.');return;
     }
     const include=this.context, asking=this.asking(), attachments=this.attachments();
+    const team=this.coordinate&&!asking?{workers:Number(this.loopWorkers)}:undefined;
     const notes=this.memory()?.picked()||[];
     const memory=notes.length?{approved:true,notes:notes.map(({id,version})=>({id,version}))}:undefined;
     const loop=this.loopEnabled&&!asking?{
@@ -211,6 +214,8 @@ export class ProjectWorkspace implements OnChanges {
         await this.request()('workspace',{action:'import',project,files:[]});
         await this.load(project,message);
         if(!this.ready()||this.selected()?.name!==project)throw Error('Refresh the new project before planning.');
+        this.coordinate=!!team;
+        if(team)this.loopWorkers=String(team.workers);
         if(loop){
           this.loopEnabled=true;this.loopMode=loop.mode;this.loopMinutes=String(loop.seconds/60);
           this.loopRounds=String(loop.rounds);this.loopWorkers=String(loop.workers);
@@ -219,7 +224,7 @@ export class ProjectWorkspace implements OnChanges {
       }
       const p=this.selected()!;
       const {turns,parent}=this.thread();
-      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop};
+      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop,team};
       const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
         request:message,model,memory,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;

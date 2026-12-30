@@ -421,3 +421,13 @@ change-diff pre.result,.review change-diff pre.result{padding:12px;color:#e4edf5
 .memory-panel .note input{width:16px;height:16px;accent-color:var(--green);margin:0}
 .memory-panel .lineage{margin-top:12px}
 @media(max-width:820px){.studio .memory-grid{grid-template-columns:minmax(0,1fr)}.memory-panel{padding:10px}}
+
+.team-plan{background:#f6fafb;border:1px solid var(--edge);border-radius:12px;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+.team-plan .between{flex-wrap:wrap}
+.team-plan p{margin:8px 0}
+.team-level{display:grid;grid-template-columns:74px minmax(0,1fr);gap:10px;padding:10px 0;align-items:start;border-top:1px solid var(--edge)}
+.team-level>strong{color:var(--green);font-size:13px;padding-top:8px}
+.team-level>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
+.team-task{background:white;border:1px solid var(--edge);border-left:3px solid #309480;padding:8px 10px;border-radius:7px;min-width:0;font-size:13px}
+.team-task code,.team-task small{display:block;white-space:normal}
+@media(max-width:600px){.team-level{grid-template-columns:minmax(0,1fr);gap:5px}}

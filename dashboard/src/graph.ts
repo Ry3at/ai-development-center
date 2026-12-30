@@ -1,7 +1,7 @@
 import {Component, computed, input, model} from '@angular/core';
 
 export interface Task {
-  id:string; role?:string; state:string; tries:number; depends:string[];
+  id:string; role?:string; assigned?:string; state:string; tries:number; depends:string[];
   level:number; files:string[]; checks:number;
 }
 

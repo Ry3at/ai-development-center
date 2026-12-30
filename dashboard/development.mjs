@@ -54,6 +54,8 @@ try{
   const workspace=page.locator('project-workspace');
   const request=field('Development request');
   await request.fill('Build a public integer calculator');
+  assert(await field('Coordinate specialist team').isChecked());
+  await field('Worker limit').selectOption('2');
   await field('Configure development loop').check();
   await field('Repair mode').selectOption('checkpoint');
   await field('Active minutes').fill('10');
@@ -67,6 +69,7 @@ try{
   await button('Start with OpenCode').click();
   await workspace.getByText('Which operation?',{exact:true}).waitFor();
   assert.equal(await field('Repair mode').inputValue(),'checkpoint');
+  assert.equal(await field('Worker limit').inputValue(),'2');
   assert.equal(await field('Token limit').inputValue(),'3000');
   assert.equal(await page.locator('.row').count(),0);
   const memory=workspace.locator('project-memory');
@@ -110,8 +113,8 @@ try{
     requests:[{entry:'api.py',method:'POST',path:'/sum',body:[12,14],status:200,expect:{total:26}}],
     examples:['3','6'].map(expect=>({entry:'add.py',args:['-5','8','--save'],expect})),tasks:[
     {role:'software',file:'add.py',prompt:'Build a CLI taking two integer arguments',after:[]},
-    {role:'qa',file:'test_add.py',prompt:'Test addition',after:['add.py']},
-    {role:'software',file:'api.py',prompt:'Build a FastAPI endpoint',after:[]},
+    {role:'software',file:'test_add.py',prompt:'Test addition',after:[]},
+    {role:'ai',file:'api.py',prompt:'Build a FastAPI endpoint',after:[]},
     {role:'software',file:'src/main.ts',prompt:'Build an Angular total counter',after:[]}
   ]};
   writeFileSync(raw,JSON.stringify(design));
@@ -145,6 +148,19 @@ try{
   await status('DRAFT');
   await button('Review plan').click();
   await manager.getByText(/Convention · Display signed whole numbers/).waitFor();
+  const team=manager.getByRole('region',{name:'Specialist team'});
+  await team.getByText('Worker limit · 2').waitFor();
+  assert.equal(await team.locator('.team-level').count(),2);
+  await team.locator('.team-task').filter({hasText:'test_add.py'}).getByText('After task1').waitFor();
+  await button('Edit team and prerequisites').click();
+  assert(await field('Specialist for task2').isDisabled());
+  assert.equal(await field('Specialist for task3').inputValue(),'ai');
+  await field('Specialist for task3').selectOption('software');
+  await mobile();
+  await button('Save revision 2').click();
+  await page.getByText('Revision 2',{exact:true}).waitFor();
+  await button('Review plan').click();
+  await team.locator('.team-task').filter({hasText:'api.py'}).getByText('software').waitFor();
   await manager.getByText('Requires task1',{exact:true}).waitFor();
   await manager.locator('.loop-card').getByText(/Ask before each repair round.*10 minutes/).waitFor();
   const checks=manager.locator('.behavior');
@@ -296,6 +312,7 @@ try{
   await workspace.locator('pre.preview').filter({hasText:'return a+b'}).waitFor();
   assert.equal(await request.inputValue(),'Add support for subtraction');
   await page.getByLabel(/Include up to three/).check();
+  await field('Coordinate specialist team').uncheck();
   writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',requests:[],
     examples:[{entry:'add.py',args:['8','5','--subtract'],expect:'3'}],tasks:[
     {...design.tasks[0],prompt:'Extend the existing command with subtraction'}]}));
@@ -310,6 +327,8 @@ try{
   await status('DRAFT');
   await page.getByRole('heading',{name:'Subtraction',exact:true}).waitFor();
   await button('Review plan').click();
+  await manager.getByText('Requires no other tasks',{exact:true}).waitFor();
+  assert.equal(await team.count(),0);
   await manager.getByRole('checkbox').check();
   confirm();
   await button('Approve and queue').click();

@@ -92,6 +92,19 @@
               Include up to three recent exchanges and the previous delivery objective, if available</label>
           }
           @if(!delivery()&&!asking()&&!editing()){
+            <label class="include"><input type="checkbox" [checked]="coordinate" (change)="coordinate=$any($event.target).checked">
+              Coordinate specialist team</label>
+            @if(coordinate){
+              <p>AIDC assigns specialists, fills missing prerequisites and prioritizes longer chains of work. Review the team before approval.</p>
+              @if(!loopEnabled){
+                <label>Worker limit
+                  <select aria-label="Worker limit" [value]="loopWorkers" (change)="loopWorkers=$any($event.target).value">
+                    <option value="1">1 · One at a time</option>
+                    <option value="2">2 · Independent tasks in parallel when available</option>
+                  </select>
+                </label>
+              }
+            }
             <label class="include"><input type="checkbox" [checked]="loopEnabled" (change)="loopEnabled=$any($event.target).checked">
               Configure development loop</label>
             @if(loopEnabled){
@@ -317,7 +330,7 @@
               @for(t of m.tasks;track t.id){
                 <div class="agent-row" [attr.data-state]="t.state">
                   <i></i>
-                  <div><strong>{{t.role}}</strong> · {{t.id}}<br><code>{{t.files.join(', ')||t.checks+' checks'}}</code></div>
+                  <div><strong>{{t.role}}@if(t.assigned){ → {{t.assigned}}}</strong> · {{t.id}}<br><code>{{t.files.join(', ')||t.checks+' checks'}}</code></div>
                   <small>{{t.state}} @if(t.tries){· {{t.tries}}×}</small>
                 </div>
               }

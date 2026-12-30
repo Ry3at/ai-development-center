@@ -36,7 +36,7 @@
     @if(edits();as changes){
       <div class="editor">
         <h2>Revise {{r.name}} · revision {{r.revision}}</h2>
-        <p>Update worker instructions or prerequisites. Targets, agents, budgets and checks stay fixed. A new draft needs its own approval.</p>
+        <p>Update worker instructions{{r.team?', specialists':''}} or prerequisites. Targets, budgets and checks stay fixed. A new draft needs its own approval.</p>
         <fieldset class="compose" [disabled]="busy()">
           @for(t of r.spec.tasks;track t.id){
             @if(t.files.length){
@@ -44,6 +44,17 @@
                 <div class="task-form">
                   <strong>{{t.id}}</strong> · <span class="role">{{t.role}}</span>
                   <p>{{t.files.join(', ')}}</p>
+                  @if(r.team){
+                    <label>Specialist for {{t.id}}
+                      <select [attr.aria-label]="'Specialist for '+t.id" [disabled]="suite(t)"
+                        (change)="changes[t.id].role=$any($event.target).value">
+                        @for(role of keys(scope().workers);track role){
+                          <option [selected]="role===changes[t.id].role">{{role}}</option>
+                        }
+                      </select>
+                    </label>
+                    <small>{{suite(t)?'Python test ownership stays with QA.':scope().workers[changes[t.id].role!]}}</small>
+                  }
                   <fieldset>
                     <legend>Prerequisites for {{t.id}}</legend>
                     @for(other of keys(changes);track other){
@@ -153,6 +164,35 @@
     } @else {
       <div class="review">
         <h2>Review {{r.name}} · revision {{r.revision}}</h2>
+        @if(r.team;as team){
+          <section class="team-plan" aria-label="Specialist team">
+            <div class="between">
+              <h3>Specialist team</h3>
+              <span class="role">Worker limit · {{r.policy.workers}}</span>
+            </div>
+            <p>{{team.roles.join(' · ')}} · then local checks and independent review</p>
+            @for(group of team.levels;track $index){
+              <div class="team-level">
+                <strong>Stage {{$index+1}}</strong>
+                <div>
+                  @for(id of group;track id){
+                    @let task = stage(r,id);
+                    <div class="team-task">
+                      <strong>{{task.role}}</strong> · {{id}}
+                      <code>{{task.files.join(', ')}}</code>
+                      <small>{{task.depends_on.length?'After '+task.depends_on.join(', '):'Ready at start'}}</small>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+            <p>Each task can start once its own prerequisites pass. The supervisor prioritizes longer chains within your worker and resource limits.</p>
+            <p>After a failed check or an attempt without edits, the debugger can take over software, AI, data or operations work within the same attempt limit. Tests stay with QA.</p>
+            @if(state()==='DRAFT'||mayReplan()){
+              <button [disabled]="busy()" (click)="inspect('revise')">Edit team and prerequisites</button>
+            }
+          </section>
+        }
         @if(r.loop;as loop){
           <section class="loop-card">
             <h3>Development loop</h3>
