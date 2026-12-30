@@ -522,3 +522,29 @@ All 249 Python tests passed across discovery groups of 103 and 146. The Angular 
 - Schedule tests compared the normal and coordinated dispatch orders, parallel edits and a proposed prerequisite. They checked the saved specification for unintended mutations and simulated low disk space. The forecast endpoint rejected ordinary dashboard sessions, stale revisions, dirty snapshots and queued jobs.
 - A follow-up project inherited two matching synthetic measurements from an accepted parent, yielding a first-pass estimate of 260 tokens and USD 0.02. A separate project with the same files had no estimate. Unit tests checked exact role and model matching, medians, missing costs, zero costs, job thresholds and incomplete daily usage.
 - Chromium compared one and two workers and the suggested order, inspected daily limits, dismissed an unsaved instruction preview and saved selected guidance on a later revision. It verified that prerequisites and the trusted suite stayed in place, approval remained a separate step, the planner input was unchanged and a 390-pixel viewport had no horizontal page overflow.
+
+## Development build 0.4.0.dev19 · December 30, 2026
+
+All 258 Python tests passed across discovery groups of 103 and 155. The Angular build, seven Chromium suites, runtime doctor and ten isolated OpenCode profiles passed.
+
+### Project exercises
+
+The [two starter repairs](examples/quality/) used scripted planner and worker responses. Each went through workspace import, draft review, baseline capture, approval, supervisor dispatch, offline pytest checks, result acceptance and ZIP retrieval. The original source stayed unchanged. Additional tests ran on the extracted implementation in a separate offline runtime.
+
+| Exercise | Initial tests | After edits | Additional checks |
+|---|---|---|---|
+| Temperature conversion | 3/4 | 4/4 | 8/8 round trips |
+| Nearest-centroid prediction | 3/4 | 4/4 | 4/4 covering empty groups, negatives, means and input preservation |
+| [Previously generated calculator](examples/development/) | 11/11 | 9/11 with a deliberate fault, 11/11 restored | 14/14 independent CLI invocations on the original |
+
+The calculator exercise replayed an earlier OpenCode delivery. Replacing subtraction with addition in a disposable copy flagged exactly two regressions. The independent invocations covered large signed integers, zero, invalid flags, argument counts and nonnumeric input.
+
+### Live Nemotron attempts
+
+Only synthetic development requests and file inventories were used for live planning. The configured free OpenRouter Nemotron route returned HTTP 403. OpenCode's free Nemotron Super VL and Lightning routes reported rate limiting. The planning attempts recorded zero metered steps and no cost data. No live plan or new model-generated patch was produced. No paid model was selected. The offline checks above do not establish live provider availability.
+
+### Regression safeguards
+
+- A repair that fixed one case and broke another left the pass count at one of two. AIDC identified both changes and the debugger restored both tests. A disappearing case blocked review despite every remaining test passing.
+- Capturing 100 cases succeeded. A 101-case suite prevented the entire baseline from being saved. Skips, stale sessions and invalid confirmations were rejected. A revised plan needed fresh capture.
+- Chromium dismissed the confirmation, ran a baseline, checked the mobile layout and compared the saved count with the final verification history. The local action left the planner input unchanged.

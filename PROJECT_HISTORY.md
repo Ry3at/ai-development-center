@@ -250,3 +250,9 @@ When a planned file imports another file in the same plan, the operator can prev
 The [execution forecast](README.md#forecast-a-draft) compares one and two workers, shows how suggested prerequisites affect parallel work and reports current capacity. The operator can compare estimated first-pass usage with mission, job and daily limits. Estimates draw on verified attempts from accepted work on matching roles and models.
 
 The verification view offers task-specific guidance for software, AI, data, tests and documentation. Choosing a suggestion opens an unsaved revision. The original automated checks and approval process remain in place.
+
+## Regression planning and verification · 0.4.0.dev19
+
+Guided Python development can now [propose QA tasks and compare test results](README.md#compare-python-tests-before-and-after-edits). Operators can run protected suites on the saved project before approving changes. The dashboard identifies newly failing and missing tests even when the passing count looks unchanged. Each repair is checked against the same starting point.
+
+Two public starter projects exercise the software and AI workflows. Their offline delivery tests check a temperature conversion and a nearest-centroid classifier with extra cases withheld from the workers.

@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev18
+# AI Development Center · 0.4.0.dev19
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -183,6 +183,26 @@ Review each method, path, JSON body, expected status and response. The gate runs
 When the plan includes changes under `src/` and the project has `src/main.ts`, AIDC also compiles Angular before review. This checks TypeScript, templates and bundling. The gate does not run browser interactions or deploy a server. Verify browser integration separately before release.
 
 These checks apply to new guided drafts. Existing jobs and manual plans keep their previous checks.
+
+## Compare Python tests before and after edits
+
+1. Import a trusted project with its existing `test_*.py` files. For a guided development request, optionally select **Propose missing Python regression tests**. AIDC looks for matching suite names, imports and planned test dependencies. It can propose a separate QA task after an implementation task, subject to file and task limits. Check the proposed cases yourself. A filename match alone says little about coverage. Extra workers can incur charges after approval.
+2. In **Review plan → Behavior checks before review**, choose **Run test baseline**. Confirm the saved suites you trust. This runs the original snapshot offline and uses no model. The button appears when the draft has existing protected suites. Newly proposed suites only run after implementation.
+3. Check how many cases already pass. An existing failure is a valid starting point. Each suite must complete with 1–100 distinct cases and no skips or expected failures. A new draft revision needs its own baseline.
+4. Approve the plan separately. Check **Verification history** after execution. Each attempt reports how many cases stayed green, were fixed, regressed, still fail, disappeared or were added. Any missing test or incomplete comparison blocks review. All tests must pass, including new cases.
+
+**Try two small repairs.** Import both files from one directory into a fresh project. Each starts with three passing tests and one failure.
+
+| Starter | Development request |
+|---|---|
+| [Temperature converter](examples/quality/degrees/) | Fix `f_to_c` in temperature.py. Convert Fahrenheit to Celsius without rounding. Preserve `c_to_f` and the existing tests. |
+| [Nearest-centroid classifier](examples/quality/centroid/) | Implement `predict` in classifier.py. Choose the label whose mean is closest to x. Break ties by the smallest label. Reject empty groups or lists with ValueError. Leave inputs and tests unchanged. |
+
+For a reproducible offline run with scripted OpenCode responses, install the dashboard and runtime dependencies and run the following command. The supervisor executes both projects, tests the changes and checks each downloaded result against additional cases.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p test_studio.py -k quality_ -v
+```
 
 ## Run an accepted application
 

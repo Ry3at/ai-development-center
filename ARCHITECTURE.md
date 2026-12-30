@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev18
+## Software architecture · laptop edition 0.4.0.dev19
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -438,6 +438,14 @@ After combined format checks, `mission-check` runs each example in a fresh Bubbl
 For a failed example the debugger can edit only its eligible entry file. A failed suite can select the sole eligible implementation or its single direct implementation prerequisite. Ambiguous failures, unavailable runtimes and exhausted attempts stop the job. New plans allow the supervisor to collect independent failures and reopen all identified owners in one SQLite transaction. If any identified owner has no attempts left, no repairs begin. The supervisor retains prior candidates in SQLite. An unfinished sibling supplies its previous candidate as context only. Each repair gets a single-file scope and consumes a normal attempt. The repair worktree includes other verified outputs for context. Git scope checks enforce single-file edits. The scheduler waits for all ancestors before replaying the complete gate from empty data. Interruptions retain the issue, prior candidate and consumed attempts. Review sees the replacement patch. Human acceptance is required unless the operator authorized automatic acceptance for this milestone.
 
 The manager can include up to six bounded requests against one proposed FastAPI module. A networkless Python test client uses exact status and canonical JSON comparisons. The sequence carries only validated data files. A failed operation blocks the remaining dependent requests. An independent Angular build uses the same restricted compiler as the accepted application runtime. Only a diagnostic mapped to a declared TypeScript implementation can trigger a compiler repair. The supervisor forwards a path, line and diagnostic code. It does not forward compiler output, HTTP response bodies or raw test streams.
+
+### Regression planning and comparison
+
+The optional `regression: true` field on a guided `develop` request enables local analysis of validated planner outputs. AIDC checks the workspace map, suite names, editable paths and explicit task dependencies before appending a QA task for an uncovered Python module. It assigns the new suite a single implementation prerequisite and uses the existing planning limits, approval process and execution budget. This heuristic can miss gaps. It does not measure executed lines or assertion quality.
+
+The `baseline` workspace action requires explicit confirmation, a current draft revision, a matching Git base and isolated checks. AIDC reconstructs the saved files from Git blobs in a temporary directory. Only existing suites protected from edits are eligible. Each runs in a separate offline runtime. A complete report contains 1–100 distinct pytest node IDs represented by truncated SHA-256 fingerprints, pass or fail outcomes and matching aggregate counts. Skips, expected failures, invalid receipts or failed collection prevent saving the whole baseline.
+
+The mission database records one baseline for that revision. Capturing it refreshes the session snapshot and invalidates stale approvals from other sessions. Approval freezes the comparison data in the job. A revised plan starts without a baseline. Each gate attempt compares individual outcomes to the original snapshot and records aggregate changes for the dashboard. Disappearing tests and incomplete comparisons stop review. Ordinary failures can trigger an eligible implementation repair. All suites must still pass. The comparison depends on stable pytest IDs and trusted suites since project code and tests share an interpreter.
 
 ### Accepted application runtime
 
