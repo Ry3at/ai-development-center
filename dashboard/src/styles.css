@@ -445,3 +445,13 @@ change-diff pre.result,.review change-diff pre.result{padding:12px;color:#e4edf5
 .roadmap .actions{flex-wrap:wrap}
 .roadmap button{font-size:13px;padding:7px 10px}
 .roadmap select{max-width:100%}
+
+.milestone-status,.milestone-config{margin:12px 0;padding:14px;border:1px solid var(--edge);background:#f6fafb;border-radius:10px;overflow-wrap:anywhere}
+.milestone-status .between{flex-wrap:wrap}
+.milestone-meters,.milestone-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px}
+.milestone-meters>div{background:white;border:1px solid var(--edge);border-radius:8px;padding:10px;font-size:13px;font-weight:600}
+.milestone-meters small,.milestone-meters progress{display:block;margin-top:5px}
+.milestone-status .danger{margin:0}
+.milestone-config li{white-space:pre-wrap;margin:6px 0}
+.milestone-fields input{min-width:0}
+.milestone-config form,.milestone-fields label{min-width:0}

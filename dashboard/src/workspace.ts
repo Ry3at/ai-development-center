@@ -195,6 +195,11 @@ export class ProjectWorkspace implements OnChanges {
     await this.load(name);
     await this.roadmap()?.load();
   }
+  refreshRun(mission:string){
+    const project=this.selected();
+    if(project&&!this.busy())void this.readThread(project);
+    if(mission)this.drafted.emit(mission);
+  }
   attach(path:string){
     const files=this.attachments();
     if(!this.asking())this.questionMode(true);

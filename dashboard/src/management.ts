@@ -18,7 +18,7 @@ interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];
 }
 interface Review {
-  roadmap?:{milestone:string;position:number;mode:string};
+  roadmap?:{milestone:string;position:number;mode:string;supervision?:string};
   team?:{roles:string[];levels:string[][]};
   project_notes?:{id:number;version:number;text:string}[];
   loop?:Loop;

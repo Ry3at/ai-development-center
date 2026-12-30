@@ -51,7 +51,7 @@
         </div>
       }
       <form (submit)="$event.preventDefault();submitRequest()">
-        <fieldset [disabled]="!!busy()||!ready()">
+          <fieldset [disabled]="!!busy()||!ready()||roadmap()?.running()">
           @if(selected()&&!delivery()&&!editing()){
             <div class="actions request-kind">
               <button type="button" [attr.aria-pressed]="!asking()" (click)="questionMode(false)">Plan change</button>
@@ -163,6 +163,7 @@
     @if(!experiments()&&!manual()&&!delivery()){
       @for(project of [p];track project.name){
         <project-roadmap [project]="project" [model]="scope().models[0]" [request]="request()"
+          [maxRounds]="maxRounds()" (updateRun)="refreshRun($event)"
           [active]="active()" [busy]="!!busy()||editing()" (prepare)="prepareItem($event)"
           (inspect)="open.emit($event)" (navigate)="openRoadmap($event)"/>
         <project-memory [project]="project" [query]="message" [busy]="!!busy()" [request]="request()"/>

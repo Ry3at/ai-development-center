@@ -6,6 +6,34 @@
   @if(error()){<p role="alert" class="alert">{{error()}}</p>}
   @if(loading()){<p role="status">Updating roadmap…</p>}
   @if(data();as b){
+    @if(b.run;as run){
+      <section class="milestone-status" aria-label="Milestone status">
+        <div class="between"><strong>{{run.milestone}} · {{run.state}}</strong>
+          <span>{{run.accepted}} / {{run.count}} accepted in this run</span></div>
+        <p role="status">{{run.stopping?'Stopping…':run.reason||run.phase}} · {{run.model}}</p>
+        <div class="milestone-meters">
+          <div>{{run.tokens}} / {{run.limits.token_limit}} tokens
+            <progress aria-label="Milestone token usage" [value]="run.tokens" [max]="run.limits.token_limit"></progress>
+          </div>
+          <div>{{elapsed(run)}} / {{run.limits.seconds/60}} min
+            <progress aria-label="Milestone elapsed time" [value]="elapsed(run)" [max]="run.limits.seconds/60"></progress>
+          </div>
+          <div>USD {{run.cost.toFixed(4)}} {{run.limits.cost_limit_usd?' / '+run.limits.cost_limit_usd:''}}
+            <small>{{run.unknown_cost?'Incomplete cost data':'Reported cost'}}</small></div>
+        </div>
+        <div class="actions">
+          @for(item of run.history;track item.mission){
+            <button (click)="inspect.emit(item.mission)">Mission {{$index+1}} · {{item.accepted?'Accepted':'Inspect'}}</button>
+          }
+          @if(running()){
+            <button class="danger" [disabled]="loading()||run.stopping" (click)="stop(run)">Stop milestone</button>
+          } @else if(run.project!==project().name){
+            <button class="primary" (click)="navigate.emit(run.project)">Open latest project</button>
+          }
+          <button [disabled]="loading()||editing()||!!linked()" (click)="load()">Refresh run</button>
+        </div>
+      </section>
+    }
     <fieldset [disabled]="loading()||busy()">
       @if(total()){
         <progress aria-label="Roadmap progress" [value]="count()" [max]="total()"></progress>
@@ -21,7 +49,9 @@
           }
         </details>
       }
-      @if(b.successor){
+      @if(running()){
+        <p>Keep the dashboard server running. Closing this tab leaves the authorized run active.</p>
+      } @else if(b.successor){
         <p>This snapshot has advanced. Continue in the project with the accepted changes.</p>
         <button class="primary" (click)="navigate.emit(b.successor)">Open {{b.successor}}</button>
       } @else if(editing()){
@@ -89,7 +119,46 @@
               }
             </div>
           }
-          <small>{{b.mode==='step'?'Pause after each item':b.mode==='milestone'?'Pause at milestone boundaries':'Always prepare the next project'}} · Each model request needs confirmation.</small>
+          <small>Guided requests · {{b.mode==='step'?'Pause after each item':b.mode==='milestone'?'Pause at milestone boundaries':'Always prepare the next project'}}</small>
+          @if(!b.active&&!linked()){
+            <details class="milestone-config">
+              <summary>Run under supervision</summary>
+              <form (submit)="$event.preventDefault();start()" (input)="authorized=false">
+                <p>Authorize OpenCode to plan, approve and run saved requests without reviewing each draft. Each job requires local checks and independent review. Some files have only format checks.</p>
+                <label>Acceptance policy
+                  <select aria-label="Acceptance policy" (change)="automatic=$any($event.target).value==='milestone';quantity=1;authorized=false">
+                    <option value="review" [selected]="!automatic">Run one item and wait for my review</option>
+                    <option value="milestone" [selected]="automatic">Accept passing results and continue</option>
+                  </select>
+                </label>
+                @if(automatic){
+                  <label>Authorized items
+                    <select aria-label="Authorized items" (change)="quantity=+$any($event.target).value;authorized=false">
+                      @for(item of available();track $index){
+                        <option [value]="$index+1" [selected]="quantity===$index+1">{{$index+1}} · through item {{$index+1}}</option>
+                      }
+                    </select>
+                  </label>
+                  <p>This overrides roadmap pauses for the selected items only. Accepted files become the next project's inputs.</p>
+                }
+                <h3>{{b.pending[0].milestone}} · Authorized requests</h3>
+                <ol>@for(item of selected();track $index){<li>{{item.request}}</li>}</ol>
+                <div class="milestone-fields">
+                  <label>Minutes<input required type="number" min="1" max="1440" [value]="minutes" (input)="minutes=$any($event.target).value"></label>
+                  <label>Shared token limit<input required type="number" min="1" max="1000000000000" [value]="tokens" (input)="tokens=$any($event.target).value"></label>
+                  <label>USD limit<input type="number" min="0.000001" step="any" max="1000000" placeholder="Optional" [value]="dollars" (input)="dollars=$any($event.target).value"></label>
+                  <label>Workers per job<input required type="number" min="1" max="2" [value]="workers" (input)="workers=$any($event.target).value"></label>
+                  <label>Repair rounds per job<input required type="number" min="0" [max]="maxRounds()" [value]="rounds" (input)="rounds=$any($event.target).value"></label>
+                </div>
+                <p>Planning, editing, retries and review share these thresholds. Calls in progress can exceed them. Missing required usage stops the run. Individual task retries follow your profile.</p>
+                <p>{{project().name}} · {{project().base.slice(0,12)}} · {{model()}}</p>
+                <p>{{project().files.join(', ')||'Empty project'}} · No project notes or conversation history attached.</p>
+                <label class="include"><input type="checkbox" [checked]="authorized" (change)="authorized=$any($event.target).checked">
+                  I authorize these requests, charges and sharing all project files and generated changes with this model.</label>
+                <button class="primary" type="submit" [disabled]="!authorized">Start supervised run</button>
+              </form>
+            </details>
+          }
         } @else {
           <p>{{b.completed.length?'All roadmap items accepted.':'Break a goal into ordered requests manually or ask OpenCode to suggest milestones.'}}</p>
         }

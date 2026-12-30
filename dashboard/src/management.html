@@ -27,7 +27,11 @@
     @if(r.roadmap&&!draft()){
       <div class="ops-notice">
         <strong>Roadmap item {{r.roadmap.position}} · {{r.roadmap.milestone}}</strong>
-        <p>{{r.roadmap.mode==='step'?'Pause after acceptance.':r.roadmap.mode==='milestone'?'Prepare local follow-ups within this milestone.':'Prepare a local follow-up after acceptance.'}} The next model request needs confirmation.</p>
+        @if(r.roadmap.supervision){
+          <p>Supervised run · {{r.roadmap.supervision==='review'?'Human acceptance required.':'Automatic acceptance authorized after checks and independent review.'}}</p>
+        } @else {
+          <p>{{r.roadmap.mode==='step'?'Pause after acceptance.':r.roadmap.mode==='milestone'?'Prepare local follow-ups within this milestone.':'Prepare a local follow-up after acceptance.'}} The next model request needs confirmation.</p>
+        }
       </div>
     }
     @if(r.project_notes?.length&&!draft()){
@@ -208,7 +212,7 @@
               {{r.policy.cost_limit_usd?'$'+r.policy.cost_limit_usd:'No'}} cost threshold.
               Running calls can exceed thresholds. Planning is separate.</p>
             <p>These rounds cover combined behavior checks. Individual task retries still use the per-task limit.
-              The reviewer and your final acceptance are required.</p>
+              Independent review is required. {{r.roadmap?.supervision==='milestone'?'This run permits automatic acceptance.':'You decide whether to accept the result.'}}</p>
             @for(round of loop.history;track round.attempt){
               <p><strong>Round {{$index+1}} · {{round.decision}}</strong> · {{ownerFiles(r,round.owners)}}</p>
             }
