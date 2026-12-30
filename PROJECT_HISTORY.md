@@ -232,3 +232,9 @@ After acceptance, the workspace can pause after each item, pause at milestone bo
 The [supervised run](README.md#run-a-supervised-milestone) option authorizes a bounded sequence of roadmap requests. Users can run one item through independent review or authorize automatic acceptance and progression within a single milestone. Guided development remains available for reviewing every draft.
 
 The workspace monitors progress, shared model usage, repair attempts and the current project. A stop request interrupts execution while preserving accepted work. Questions, budget limits, missing required usage and failed reviews halt progression.
+
+## Local project map and planning context · 0.4.0.dev16
+
+The [project map](README.md#explore-a-project-before-planning) connects saved files to their symbols, imports and related tests. Developers can search by name, follow links and compare the files matching a planned change. Markdown, CSV and JSON outlines support documentation and data work.
+
+The operator can preview and approve individual outlines for a question or initial plan. The team coordinator can use selected imports to fill missing handoffs while preserving explicit dependencies. Supervised milestones continue to plan from the request and file inventory.

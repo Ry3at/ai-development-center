@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev15
+## Software architecture · laptop edition 0.4.0.dev16
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -42,6 +42,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
 | `functional.py` | Construct pinned Python suite commands and summarize test outcomes | Require an isolated read-only checkout, a completion record and a nonempty passing suite. |
 | `workflows.py` | Define five team workflows and store versioned local configurations | No projects, jobs or provider permissions are created by saving or reading a template. |
+| `code_map.py` | Resolve local imports, related tests and approved outlines | Reads pinned Git blobs. Never executes project code. |
 | `studio.py` | Store dashboard projects, construct fixed checks, preview inputs and package accepted outputs | No client-selected filesystem roots or executable commands. |
 | `management.py` | Scope browser actions to named missions and their session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
 | `background.py` | Start a new Linux session and redirect output to the job log | The worker must pass preflight and acquire the state lock before the launcher acknowledges startup. |
@@ -336,7 +337,7 @@ The Angular client opens a bearer-authenticated fetch stream for the selected wa
 
 ## Guided development
 
-The workspace exposes a project manager through the existing read-only OpenCode planner profile. It uses the same metering, provider admission and process watchdogs as manual planning. The browser confirms the request, file inventory and optional history before sending. The server verifies the selected model, Git revision and latest turn number under the supervisor lock. The planner runs in an empty directory. The `develop` action accepts no attachments.
+The workspace exposes a project manager through the existing read-only OpenCode planner profile. It uses the same metering, provider admission and process watchdogs as manual planning. The browser confirms the request, file inventory and any selected outlines, notes or history before sending. The server verifies the selected model, Git revision and latest turn number under the supervisor lock. The planner runs in an empty directory. The `develop` action rejects full-file attachments.
 
 The separate `discuss` action requires an affirmative sharing flag and a list of zero to four saved files. The server resolves unique paths against the pinned project inventory and reads complete UTF-8 Git blobs up to 32 KiB combined. The browser's confirmation identifies the model and selected files. The server accepts only a JSON answer and stores the question and reply in the existing thread. A response may quote code. The browser clears attachment selection and turns off history inclusion after each successful discussion turn.
 
@@ -351,6 +352,14 @@ Source edits and follow-up requests use independent Git copies. Both `review_cha
 Saving commits all changes together. An edit based on an accepted mission records the accepted commit first and the local changes second in the same new project. Both operations remove the clone remote, preserve ancestry and begin without inherited approvals. Legacy single-file edit and continuation requests use the same path.
 
 The optional Python preview verifies mission, revision, job and accepted patch again. It reconstructs the snapshot plus changes in a temporary directory without Git metadata. Only changed Python outputs are entry points. Bubblewrap mounts the project read-only with no network or user home. Python runs in isolated mode with literal arguments, a five-second CPU limit, 384 MiB address space, restricted file creation and a ten-second wall timeout. The browser shows bounded text or test counts. Preview never changes the job verdict. There is no host fallback.
+
+### Workspace project map
+
+Opening the map calls `GET /v1/workspace/{name}/map`. The workspace session verifies a clean, pinned project before each lookup. The server caches up to eight maps in memory by checkout, project, commit and inventory. Only supported blobs of at most 128 KiB enter a parser. Python runs `outline_worker.py` in isolated mode without site packages. Node runs `dashboard/outline.mjs` with the dashboard TypeScript compiler. Both read buffers over standard input with a restricted environment and an eight-second timeout per batch. They never import project modules or load project settings. Unsupported files and parser failures have no shareable outline.
+
+The map keeps at most 40 symbols and considers up to 256 imports per file. Python module paths and relative JavaScript or TypeScript imports resolve against the saved inventory. Reverse traversal with a visited set finds reachable files matching the QA naming rules. These links do not qualify a suite for execution. The dashboard ranks files locally by distinct matching words in paths and symbols.
+
+Guided `develop` and `discuss` accept an optional `outlines` object containing `approved: true` and one to six distinct path and digest references in `files`. Each SHA-256 digest covers the project, commit and exact outline shown. The server validates references and reconstructs the strings from the map. The compact UTF-8 JSON array fits 8 KiB. Only this array is added as `file_outlines` for the current manager request. Reverse links and test suggestions stay local. The selection is omitted from mission policy, subsequent replanning and supervised requests. Model responses may quote it.
 
 ### Workspace project memory
 
@@ -382,7 +391,7 @@ The runner never chooses another milestone, retries a rejected job or resumes an
 
 The browser enables team coordination by default for guided planning. An optional `team` object accepts only a worker limit of one or two, which must match the development loop when present. Discussion requests and model responses cannot set this policy. Existing requests without it retain their previous scheduling behavior.
 
-The supervisor maps generic software assignments to editing profiles by path and reserves proposed Python test suites for QA. For tasks without dependencies it considers design outputs, named data inputs for AI tasks, and implementation outputs for QA and documentation. Matching test and implementation stems narrow QA dependencies. It excludes descendants before adding edges and validates the graph after each change. These inferences use paths and roles only.
+The supervisor maps generic software assignments to editing profiles by path and reserves proposed Python test suites for QA. For tasks without dependencies it considers design outputs, named data inputs for AI tasks, and implementation outputs for QA and documentation. Matching test and implementation stems narrow QA dependencies. It excludes descendants before adding edges and validates the graph after each change. On an initial guided plan, imports from explicitly selected outlines can add prerequisites between tasks targeting those files. Tasks with explicit prerequisites keep them.
 
 The reviewed graph fixes the initial assignments. A local revision can change editing roles, instructions and prerequisites while preserving test ownership, checks, target files and limits. Later revisions derive roles from the latest saved graph. Live replanning can propose a new graph for those assignments. Each revision requires approval.
 

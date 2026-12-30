@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev15
+# AI Development Center · 0.4.0.dev16
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -24,7 +24,20 @@ python3 examples/development/add.py --subtract 8 5
 python3 -m unittest discover -s examples/development -v
 ```
 
-**Current limits.** The guided workflow handles up to 12 editable files per draft. It defaults to one worker. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes and trusted test inputs.
+**Current limits.** The guided workflow handles up to 12 editable files per draft. It defaults to one worker. Planning shares the request and file names. You can also select [file outlines](#explore-a-project-before-planning) and [project notes](#manage-project-memory). You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes and trusted test inputs.
+
+## Explore a project before planning
+
+Start `./local dashboard --workspace`, open a project with saved files and expand **Project map** in the project manager. For an accepted delivery, choose **Prepare follow-up** to work from the verified changes. Browsing the map is local and uses no model calls.
+
+1. Choose **Plan change** or **Ask a question**. Type your request. Files with matching names or symbols move up the list. You can also search directly under **Find a file or symbol**.
+2. Select a file to see its symbols and line numbers. Follow **Imports** to the files it uses, **Used by** to files that import it or **Related tests** to tests that depend on it directly or indirectly. Choose **Open file** to read the saved file in the workspace.
+3. Optionally choose **Select outline** for up to six files totaling 8 KiB. Check the preview below the request. Names, document headings and CSV headers can contain private information. AIDC treats the first CSV row as headers even when it contains data.
+4. Confirm the request only if the preview is safe to share with the selected model. With **Coordinate specialist team** enabled, the coordinator can use imports in selected outlines to fill missing task prerequisites. Check these under **Review plan**.
+
+Each selection applies to one question or initial plan. Switching modes or sending successfully clears the selection. Supervised runs skip outline sharing. Answers and plans can repeat shared details. Attaching full files to a question is a separate choice. Approved editing workers still have access to the project.
+
+The map reads Python, TypeScript, JavaScript, TSX, JSX, Markdown headings, JSON object keys and CSV headers. It scans UTF-8 files up to 128 KiB each and lists up to 40 symbols per file. Static import matching can miss dynamic imports and aliases. Related tests are suggestions. The map never runs tests or changes which checks must pass.
 
 ## Plan a project across multiple missions
 
@@ -46,7 +59,7 @@ Only an accepted mission advances the roadmap. You can revise a failed or reject
 Open a saved roadmap in **Workspace** and expand **Run under supervision**. This option is available when the next request has no linked mission. Use the ordinary **Prepare next request** path when you want to inspect or edit each draft before it runs.
 
 1. Choose **Run one item and wait for my review** for your first run. AIDC plans, approves and executes the next request, then waits for you to inspect the passing result. **Accept passing results and continue** also authorizes acceptance after local checks and independent OpenCode review. Choose up to six consecutive items in the same milestone. AIDC prepares a fresh local project after each automatic acceptance, overriding roadmap pauses only for this run.
-2. Check the exact requests, model and files. Only authorize a trusted project if you can share all its contents and generated changes with that provider. The planner gets each current request and the file inventory. Editing workers can read the entire project. The reviewer receives the patch. The supervisor leaves conversation history and project notes out of these requests.
+2. Check the exact requests, model and files. Only authorize a trusted project if you can share all its contents and generated changes with that provider. The planner gets each current request and the file inventory. Editing workers can read the entire project. The reviewer receives the patch. The supervisor leaves conversation history, file outlines and project notes out of these planning requests.
 3. Set a time limit in minutes, a shared input-plus-output token limit and an optional USD limit. Choose one or two workers and the number of automatic behavior repair rounds per job. Ordinary per-task retries still apply. The model chooses the plan within guided workspace restrictions. Some tasks have only format checks. Specify meaningful tests and expected results in the saved requests.
 4. Check the authorization box, choose **Start supervised run** and confirm the disclosure. The roadmap shows progress, reported usage, the active phase and links to individual missions. Keep the dashboard server running. Closing the tab leaves the run active. The supervisor reserves the local execution slot until the run ends.
 
@@ -65,7 +78,7 @@ In **Workspace**, leave **Coordinate specialist team** enabled for a guided chan
 3. Use **Edit team and prerequisites** to change a specialist, instructions or dependencies. Save the new revision and review it before approving. New Python test suites stay assigned to QA. To change the list of files or behavior examples, request a fresh proposal.
 4. Approve and start the job. **Agent activity** shows handoffs such as **data → debug**. A failed task check or an attempt that produces no edit can send software, AI, data or operations work to the debugger. The retry uses the same files, attempts and budget. Combined behavior failures follow the [development loop](#run-a-development-loop).
 
-OpenCode proposes the work. AIDC uses file names and roles to specialize generic assignments and infer missing dependencies. Review those suggestions, especially for ambiguous names. Turn off **Coordinate specialist team** to use the planner's validated assignments and dependencies directly. Guided changes require independent review and human acceptance. Only an explicitly authorized [supervised milestone](#run-a-supervised-milestone) can accept results automatically.
+OpenCode proposes the work. AIDC uses file names and roles to specialize generic assignments. It also considers imports from selected outlines when inferring missing dependencies. Review those suggestions, especially for ambiguous names. Turn off **Coordinate specialist team** to use the planner's validated assignments and dependencies directly. Guided changes require independent review and human acceptance. Only an explicitly authorized [supervised milestone](#run-a-supervised-milestone) can accept results automatically.
 
 ## Run a development loop
 
@@ -124,7 +137,7 @@ In **Workspace**, choose an input snapshot or an accepted result. Try this local
 
 **Discuss saved code with OpenCode.** In a project snapshot, choose **Ask a question**. For a question about specific code, open a saved file and select **Attach for question**. Check the attachment list and review the confirmation before sending. You can share up to four files totaling 32 KiB. Only select files you are authorized to send to the provider. For accepted results, first use **Prepare follow-up** to make a local snapshot.
 
-**Ask OpenCode** sends the question, project file names, selected file contents and any enabled conversation context. The answer creates no mission. Attachments clear after a successful answer. Answers can quote code and remain in local conversation history. Review recent replies before opting into history on another request.
+**Ask OpenCode** sends the question, project file names, selected file contents, selected outlines or notes and any enabled conversation context. The answer creates no mission. Attachments clear after a successful answer. Answers can quote code and remain in local conversation history. Review recent replies before opting into history on another request.
 
 **Plan change** returns to the approval workflow. Describe the change, review the proposed tasks and authorize execution separately. After a successful run, use **Review result** to inspect the agents’ highlighted diff before accepting.
 
