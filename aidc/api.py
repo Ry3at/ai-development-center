@@ -162,6 +162,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     def plan_impact(name: str, revision: int):
         return studio().impact(name, revision)
 
+    @app.get("/v1/workspace/{name}/forecast/{revision}")
+    def execution_forecast(name: str, revision: int):
+        return studio().impact(name, revision, estimate=True)
+
     @app.get("/v1/workspace/{name}/memory")
     def project_memory(name: str):
         return studio().memory(name)

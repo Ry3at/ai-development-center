@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 from . import code_map, development, experiments, files, functional, missions, planner, preview, project_memory
-from . import impact, milestones, roadmap, routing, runtime, workflows, workspace
+from . import forecast, impact, milestones, roadmap, routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -149,14 +149,17 @@ class Studio(Management):
             source, row = self.project(db, name)
             return code_map.catalog(source, row)
 
-    def impact(self, name, revision):
+    def impact(self, name, revision, *, estimate=False):
         with missions.database(self.home) as db:
             row = self.current(db, name)
             meta = missions.snapshot(db, row)
             require(meta["mission_revision"] == revision, "Reload the latest plan before analyzing changes")
             source, project = self.project(db, meta["workspace"])
             require(meta["base"] == project["base"] and meta["source"] == str(source), "Project snapshot changed")
-            return impact.analyze(meta, code_map.catalog(source, project))
+            if estimate:
+                require(missions.state(self.home, row) == "DRAFT", "Only a current draft can be forecast")
+            report = impact.analyze(meta, code_map.catalog(source, project))
+            return forecast.preview(self.home, db, meta, report) if estimate else report
 
     def memory(self, name):
         with missions.database(self.home) as db:

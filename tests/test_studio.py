@@ -237,6 +237,15 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(catalog[0]["missions"], [])
         await self.post(dict(self.plan, project="math-next", base=catalog[0]["base"], name="further"))
         self.assertEqual((await self.client.get("/v1/management/further")).json()["state"], "DRAFT")
+        forecast = (await self.client.get("/v1/workspace/further/forecast/1")).json()["usage"]
+        self.assertEqual(forecast["tokens"], 260)
+        self.assertAlmostEqual(forecast["cost"], .02)
+        self.assertEqual([r["samples"] for r in forecast["routes"]], [1, 1])
+        await self.post(dict(self.project, project="separate"))
+        base = (await self.client.get("/v1/workspace")).json()[0]["base"]
+        await self.post(dict(self.plan, name="independent", project="separate", base=base))
+        independent = (await self.client.get("/v1/workspace/independent/forecast/1")).json()
+        self.assertIsNone(independent["usage"]["tokens"])
         (self.home / "jobs" / job / "result.patch").write_text("changed")
         await self.post(dict(app, version=1), 409)
         await self.post(dict(follow, project="tampered"), 409)
@@ -723,6 +732,60 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["gaps"], ["src/main.ts", "lib.py"])
         self.assertNotIn("test_other.py", str(report))
         self.assertEqual((self.root / "planner-input").read_text(), prompt)
+
+    async def test_forecast_draft_scope_and_parallel_choices(self):
+        from unittest.mock import patch
+        self.project["files"].append(upload("app.py", b"import add\n"))
+        await self.create()
+        await self.post(dict(self.plan, outputs=[self.output, dict(self.output, name="app.py"),
+                                                 dict(self.output, name="train.py", role="ai", depends_on=["task1"])]))
+        url = "/v1/workspace/sum/forecast/"
+        self.assertEqual((await self.session(False).get(url+"1")).status_code, 403)
+        self.assertEqual((await self.client.get(url+"2")).status_code, 409)
+        before = (await self.client.get("/v1/management/sum")).json()
+        with patch("aidc.forecast.config.capacity", return_value=2):
+            response = await self.client.get(url+"1")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("PRIVATE", response.text)
+        self.assertNotIn(self.plan["goal"], response.text)
+        result = response.json()
+        self.assertEqual(result["slots"], 1)
+        self.assertEqual(result["serial"], [["task1"], ["task2"], ["task3"]])
+        self.assertEqual(result["parallel"], [["task1", "task2"], ["task3"]])
+        self.assertEqual(result["suggested"], [["task1"], ["task2", "task3"]])
+        self.assertEqual(result["usage"]["calls"], 4)
+        self.assertEqual(result["usage"]["ceiling"], 8)
+        self.assertEqual(result["usage"]["routes"][-1]["model"], "test/reader")
+        self.assertIsNone(result["usage"]["tokens"])
+        self.assertIsNone(result["usage"]["cost"])
+        self.assertEqual(result["recommendations"][-1]["reason"], "AI evaluation")
+        self.assertEqual((await self.client.get("/v1/management/sum")).json(), before)
+        self.assertFalse((self.root / "planner-input").exists())
+        with patch("aidc.forecast.config.resources", return_value=dict(cpu=4, ram=12, disk=.5, available=6)):
+            low = (await self.client.get(url+"1")).json()
+            self.assertEqual(low["slots"], 0)
+            self.assertIn("disk", low["warnings"][0])
+        await self.post(dict(action="approve", mission="sum", revision=1, job=None), path="/v1/management")
+        self.assertEqual((await self.client.get(url+"1")).status_code, 409)
+
+    async def test_forecast_instructions_and_stale_revisions(self):
+        await self.create()
+        await self.post(self.plan)
+        url = "/v1/workspace/sum/forecast/"
+        instruction = (await self.client.get(url+"1")).json()["recommendations"][0]["instruction"]
+        plan = (await self.client.get("/v1/management/sum")).json()
+        task = plan["spec"]["tasks"][0]
+        updates = {task["id"]: dict(prompt=task["prompt"]+"\n\n"+instruction, depends_on=[])}
+        await self.post(dict(action="revise", mission="sum", revision=1, job=None, mode="offline", updates=updates),
+                        path="/v1/management")
+        self.assertEqual((await self.client.get(url+"1")).status_code, 409)
+        self.assertEqual((await self.client.get(url+"2")).json()["recommendations"], [])
+        revised = (await self.client.get("/v1/management/sum")).json()
+        self.assertEqual(plan["spec"]["checks"], revised["spec"]["checks"])
+        self.assertEqual(plan["policy"], revised["policy"])
+        self.assertEqual(revised["state"], "DRAFT")
+        (self.root / "state-workspaces/math/add.py").write_text("dirty")
+        self.assertEqual((await self.client.get(url+"2")).status_code, 409)
 
     def development_request(self):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
