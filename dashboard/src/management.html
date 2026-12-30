@@ -252,6 +252,21 @@
             <h3>Behavior checks before review</h3>
             @if(checks.examples.length||checks.suites.length||checks.requests?.length||checks.angular){
               <p>These checks execute project code offline. The debugger can repair {{checks.grouped?'multiple files, one per task':'one implementation file'}} within the existing attempt limits. Tests stay fixed.</p>
+              @if(r.baseline;as baseline){
+                <div class="qa-baseline">
+                  <strong>Saved test baseline · revision {{r.revision}}</strong>
+                  @for(suite of baseline;track suite.entry){
+                    <p><code>{{suite.entry}}</code> · {{suite.passed}}/{{suite.total}} passed before edits</p>
+                  }
+                  <small>All tests must pass after edits. Missing baseline cases block review. Capture again if you revise this draft.</small>
+                </div>
+              } @else if(r.project&&r.state==='DRAFT'&&existingSuites(r).length){
+                <div class="qa-baseline">
+                  <strong>Compare before and after</strong>
+                  <p>Run the existing pytest suites on the saved snapshot in an offline sandbox. AIDC compares each case after edits and repairs. Up to 100 cases per suite. Skips prevent capture.</p>
+                  <button type="button" [disabled]="busy()" (click)="baseline(r)">Run test baseline</button>
+                </div>
+              }
               @if(checks.examples.length){
                 <p>CLI examples share temporary data in order. Each must exit successfully and match the expected output after trimming.</p>
                 @for(example of checks.examples;track $index){
@@ -275,6 +290,10 @@
                     Attempt {{item.attempt}} · {{item.kind}} {{item.step}} · {{item.entry}} · {{item.status}}
                     @if(item.kind==='pytest'){ · {{item.passed}}/{{item.total}} passed}
                     @if(item.line){ · line {{item.line}}}
+                    @if(item.comparison;as c){
+                      <span class="qa-comparison">{{c.preserved}} still passing · {{c.fixed}} fixed · {{c.regressed}} regressed ·
+                        {{c.unresolved}} still failing · {{c.missing}} missing · {{c.added}} added</span>
+                    }
                   </p>
                 }
               }

@@ -510,3 +510,7 @@ change-diff pre.result,.review change-diff pre.result{padding:12px;color:#e4edf5
 .forecast-choice strong{display:block;margin-bottom:3px}
 .forecast-choice input{width:16px;height:16px;flex-shrink:0;accent-color:var(--green)}
 @media(max-width:720px){.forecast-head{grid-template-columns:repeat(2,minmax(0,1fr))}.forecast-row{grid-template-columns:minmax(0,1fr)}.forecast{padding:10px}}
+
+.qa-baseline{margin:12px 0;padding:14px;background:#f2f7f9;border:1px solid var(--edge);border-radius:10px;overflow-wrap:anywhere}
+.management .qa-baseline p{margin:8px 0}
+.qa-baseline small,.qa-comparison{display:block;font-size:13px;margin-top:6px}

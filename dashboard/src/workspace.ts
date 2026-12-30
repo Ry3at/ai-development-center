@@ -57,6 +57,7 @@ export class ProjectWorkspace implements OnChanges {
   message='';
   context=false;
   coordinate=true;
+  regression=false;
   loopEnabled=false;
   loopMode='automatic';
   loopMinutes='30';loopRounds='1';loopWorkers='1';loopTokens='';loopCost='';
@@ -148,7 +149,7 @@ export class ProjectWorkspace implements OnChanges {
   async choose(project:Project|null,draft=''){
     ++this.sequence;
     this.manual.set(false);this.message=draft;this.uploaded=false;this.context=false;
-    this.coordinate=true;
+    this.coordinate=true;this.regression=false;
     this.loopEnabled=false;this.loopMode='automatic';this.loopMinutes='30';
     this.loopRounds=String(Math.min(1,this.maxRounds()));this.loopWorkers='1';this.loopTokens=this.loopCost='';
     this.thread.set({turns:[],parent:null});this.ready.set(!project);
@@ -216,6 +217,7 @@ export class ProjectWorkspace implements OnChanges {
     }
     const include=this.context, asking=this.asking(), attachments=this.attachments();
     const roadmap=asking?undefined:this.roadmap()?.linked();
+    const regression=this.regression&&!asking?true:undefined;
     const team=this.coordinate&&!asking?{workers:Number(this.loopWorkers)}:undefined;
     const picked=this.codeMap()?.picked()||[];
     const outlines=picked.length?{approved:true,files:picked.map(({path,digest})=>({path,digest}))}:undefined;
@@ -236,7 +238,8 @@ export class ProjectWorkspace implements OnChanges {
       notes.map(n=>n.kind+' · '+n.text).join('\n')+'\n':'';
     const outlineDisclosure=outlines?'Share the selected outlines for this request with '+model+'? '+
       'Replies and plans may quote them.\n'+picked.map(f=>f.outline).join('\n\n')+'\n':'';
-    if(!confirm(sharing+outlineDisclosure+noteDisclosure+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
+    const qaDisclosure=regression?'Include local QA proposals for missing Python tests? Extra tasks can incur charges after approval.\n':'';
+    if(!confirm(sharing+outlineDisclosure+noteDisclosure+qaDisclosure+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
       (sharing?'':outlines?'No full files are attached. ':'No file contents are attached. ')+'No workers start.'))return;
     void this.run(asking?'Asking OpenCode…':'Planning with OpenCode…',async()=>{
       if(!this.selected()){
@@ -244,7 +247,7 @@ export class ProjectWorkspace implements OnChanges {
         await this.request()('workspace',{action:'import',project,files:[]});
         await this.load(project,message);
         if(!this.ready()||this.selected()?.name!==project)throw Error('Refresh the new project before planning.');
-        this.coordinate=!!team;
+        this.coordinate=!!team;this.regression=!!regression;
         if(team)this.loopWorkers=String(team.workers);
         if(loop){
           this.loopEnabled=true;this.loopMode=loop.mode;this.loopMinutes=String(loop.seconds/60);
@@ -254,7 +257,7 @@ export class ProjectWorkspace implements OnChanges {
       }
       const p=this.selected()!;
       const {turns,parent}=this.thread();
-      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop,team,roadmap};
+      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop,team,roadmap,regression};
       const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
         request:message,model,memory,outlines,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;
@@ -262,6 +265,7 @@ export class ProjectWorkspace implements OnChanges {
       this.context=!outlines&&!memory&&!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
       this.memory()?.clear();this.codeMap()?.clear();
       if(reply.mission){
+        this.regression=false;
         this.roadmap()?.linked.set(undefined);
         this.focus.set(reply.mission);this.drafted.emit(reply.mission);
       }else if(roadmap){

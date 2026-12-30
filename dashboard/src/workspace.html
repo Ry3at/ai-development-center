@@ -125,6 +125,11 @@
                 </label>
               }
             }
+            <label class="include"><input type="checkbox" [checked]="regression" (change)="regression=$any($event.target).checked">
+              Propose missing Python regression tests</label>
+            @if(regression){
+              <p>AIDC can add QA tasks for Python files with no matching suite. Review the extra files and calls before approval.</p>
+            }
             <label class="include"><input type="checkbox" [checked]="loopEnabled" (change)="loopEnabled=$any($event.target).checked">
               Configure development loop</label>
             @if(loopEnabled){

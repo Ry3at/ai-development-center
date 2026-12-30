@@ -27,7 +27,8 @@ interface Review {
   name:string; revision:number; state:string; job:string|null; model:string; attempts:number;
   behavior?:{examples:{entry:string;args:string[];expect:string}[];suites:string[];grouped?:boolean;angular?:boolean;
     requests?:{entry:string;method:string;path:string;body:unknown;status:number;expect:unknown}[]};
-  evidence?:{attempt:number;step:number;kind:string;entry:string;status:string;total:number;passed:number;line:number}[];
+  baseline?:{entry:string;total:number;passed:number}[];
+  evidence?:{comparison?:{preserved:number;fixed:number;regressed:number;unresolved:number;missing:number;added:number};attempt:number;step:number;kind:string;entry:string;status:string;total:number;passed:number;line:number}[];
   project?:string;inputs?:string[];workflow?:{id:string;version:number};
   base:string; isolated:boolean; policy:Policy; lesson_ids:number[]; patch?:string; digest?:string;
   spec:{title:string; tasks:Stage[]; checks:string[][]};
@@ -164,6 +165,21 @@ export class MissionManager implements OnChanges {
       '? Resume the job separately to start the debugger. Existing spending and time limits apply.':
       'Cancel this job and leave the original project unchanged? You can revise the plan afterward.';
     if(confirm(message))void this.send(r,approve?'approve_repairs':'cancel_repairs',{job:r.job,attempt:round.attempt});
+  }
+  existingSuites(r:Review){
+    return r.behavior?.suites.filter(f=>r.inputs?.includes(f)&&!r.spec.tasks.some(t=>t.files.includes(f)))||[];
+  }
+  async baseline(r:Review){
+    if(this.busy()||!confirm('Run the following saved tests offline before any worker edits?\n'+
+      this.existingSuites(r).join('\n')+'\nOnly run trusted projects. A successful baseline is fixed for this revision.'))return;
+    const seq=this.sequence;
+    this.busy.set(true);this.checked=false;this.message.set('');
+    try{
+      const data=await this.request()('workspace',{action:'baseline',mission:r.name,revision:r.revision,base:r.base,
+        approved:true}) as Pick<Review,'baseline'>;
+      if(seq===this.sequence)this.review.set({...r,baseline:data.baseline});
+    }catch(e){if(seq===this.sequence)this.message.set(String(e));}
+    finally{this.busy.set(false);}
   }
   decide(r:Review,action:'approve'|'accept'|'reject'){
     if(action!=='reject'&&!this.checked)return;

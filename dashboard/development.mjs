@@ -319,6 +319,7 @@ try{
   assert.equal(await request.inputValue(),'Add support for subtraction');
   await page.getByLabel(/Include up to three/).check();
   await field('Coordinate specialist team').uncheck();
+  await field('Propose missing Python regression tests').check();
   writeFileSync(raw,JSON.stringify({...design,title:'Subtraction',requests:[],
     examples:[{entry:'add.py',args:['8','5','--subtract'],expect:'3'}],tasks:[
     {...design.tasks[0],prompt:'Extend the existing command with subtraction'}]}));
@@ -335,6 +336,14 @@ try{
   await button('Review plan').click();
   await manager.getByText('Requires no other tasks',{exact:true}).waitFor();
   assert.equal(await team.count(),0);
+  page.once('dialog',d=>d.dismiss());
+  await button('Run test baseline').click();
+  assert.equal(await manager.locator('.qa-baseline strong').innerText(),'Compare before and after');
+  confirm();
+  await button('Run test baseline').click();
+  await manager.getByText('test_add.py · 1/1 passed before edits').waitFor();
+  assert.equal(readFileSync(join(home,'planner-input'),'utf8'),input);
+  await mobile();
   await manager.getByRole('checkbox').check();
   confirm();
   await button('Approve and queue').click();
@@ -345,6 +354,7 @@ try{
   await button(/^Manage next-/).click();
   await button('Review result').click();
   await manager.locator('pre.result').filter({hasText:'--subtract'}).waitFor();
+  await manager.locator('.qa-comparison').filter({hasText:'1 still passing · 0 fixed · 0 regressed'}).waitFor();
   await manager.getByRole('checkbox').check();
   confirm();
   await button('Accept result').click();
