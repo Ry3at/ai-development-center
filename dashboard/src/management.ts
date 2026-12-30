@@ -1,3 +1,4 @@
+import {ExecutionForecast,Criterion} from './forecast';
 import {PlanImpact,Handoff} from './impact';
 import {ChangeDiff} from './diff';
 import {Component, input, output, signal, OnChanges, SimpleChanges} from '@angular/core';
@@ -38,7 +39,7 @@ interface Draft {
 }
 export interface Change { name:string; job?:string|null; action:string; roadmap?:{project:string;paused?:boolean;retry?:boolean} }
 
-@Component({imports:[MissionHistory,ChangeDiff,PlanImpact],selector:'mission-manager',templateUrl:'./management.html'})
+@Component({imports:[MissionHistory,ChangeDiff,PlanImpact,ExecutionForecast],selector:'mission-manager',templateUrl:'./management.html'})
 export class MissionManager implements OnChanges {
   scope=input.required<Scope>();
   name=input.required<string>();
@@ -54,6 +55,7 @@ export class MissionManager implements OnChanges {
   review=signal<Review|null>(null);
   draft=signal<Draft|null>(null);
   proposedOrder='';
+  amended='';
   reason='';
   checked=false;
   readonly keys=Object.keys;
@@ -65,7 +67,7 @@ export class MissionManager implements OnChanges {
   close(){
     ++this.sequence;
     this.review.set(null);this.draft.set(null);this.message.set('');
-    this.checked=false;this.reason='';this.proposedOrder='';
+    this.checked=false;this.reason='';this.proposedOrder='';this.amended='';
     this.edits.set(null);this.showHistory.set(false);
   }
   async inspect(mode:'create'|'review'|'revise'){
@@ -95,11 +97,13 @@ export class MissionManager implements OnChanges {
     }catch(e){if(seq===this.sequence)this.message.set(String(e));}
     finally{this.busy.set(false);}
   }
-  editPlan(r:Review,proposals:Handoff[]=[]){
+  editPlan(r:Review,proposals:Handoff[]=[],criteria:Criterion[]=[]){
     if(this.review()!==r)return;
     this.checked=false;
     this.edits.set(Object.fromEntries(r.spec.tasks.filter(t=>t.files.length).map(t=>
       [t.id,{prompt:t.prompt,depends_on:[...t.depends_on],role:r.team?t.role:undefined}])));
+    for(const c of criteria)this.edits()![c.task].prompt+='\n\n'+c.instruction;
+    this.amended=[...new Set(criteria.map(c=>c.task))].join(', ');
     const added=[];
     for(const {task,needs} of proposals){
       if(this.edits()![task].depends_on.includes(needs)||this.cyclic(task,needs))continue;

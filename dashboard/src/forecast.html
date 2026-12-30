@@ -1,0 +1,80 @@
+<details class="forecast" #panel (toggle)="panel.open&&!data()&&load()">
+  <summary>Execution forecast <small>Compare workers, budgets and verification options locally</small></summary>
+  @if(loading()){<p role="status">Checking capacity and accepted work…</p>}
+  @if(error()){<p role="alert">{{error()}}</p><button type="button" (click)="load()">Retry forecast</button>}
+  @if(data();as f){
+    <div class="forecast-head">
+      <div><small>Worker slots now</small><strong>{{f.slots}} / {{f.limit}}</strong></div>
+      <div><small>First-pass model calls</small><strong>{{f.usage.calls}}</strong></div>
+      <div><small>Input + output</small><strong>{{amount(f.usage.tokens,'tokens')}}</strong></div>
+      <div><small>Estimated cost</small><strong>{{amount(f.usage.cost,'cost')}}</strong></div>
+    </div>
+    @for(w of f.warnings;track w){<p class="forecast-caution">{{w}}</p>}
+    @for(b of f.budgets;track $index){
+      @if(b.status==='at_limit'||b.status==='exhausted'){
+        <p class="forecast-caution">{{b.scope}} {{b.unit}} · {{statuses[b.status]}}. Review the budget before approval.</p>
+      }
+    }
+    <div class="actions forecast-tools">
+      @for(label of tabs;track label){
+        <button type="button" [attr.aria-pressed]="tab()===label" (click)="tab.set(label)">{{label}}</button>
+      }
+      <button type="button" (click)="load()">Refresh forecast</button>
+    </div>
+    @if(tab()==='Schedule'){
+      <p>Plan limit {{f.limit}} · Configured workers {{f.configured}} · Host capacity {{f.capacity}}</p>
+      @if(f.conflicts){<p class="forecast-caution">Resolve conflicting prerequisites in Change impact before relying on parallel work.</p>}
+      @if(f.suggested){<p>Some parallel tasks import another task’s output. Compare the suggested prerequisites before scheduling.</p>}
+      @for(option of [{label:'One worker',groups:f.serial},{label:'Two workers',groups:f.parallel},{label:'Two with suggested order',groups:f.suggested}];track option.label){
+        @if(option.groups;as groups){
+          <div class="forecast-row">
+            <strong>{{option.label}} <small>{{groups.length}} {{groups.length===1?'step':'steps'}}</small></strong>
+            <div class="forecast-lanes">
+              @for(group of groups;track $index){
+                <div><small>Step {{$index+1}}</small>
+                  @for(key of group;track key){<code>{{key}}</code>}
+                </div>
+              }
+            </div>
+          </div>
+        }
+      }
+      @if((f.suggested||f.parallel).length===f.serial.length){
+        <p>A second worker saves no simulated steps{{f.suggested?' with the suggested order':''}}.</p>
+      } @else if(f.slots<2){
+        <p>Two workers could overlap editing tasks. The current plan and resource limits allow {{f.slots}} now.</p>
+      }
+      <small>Each column groups independent edits of equal assumed duration. Actual dispatch adapts as tasks finish. Local checks and independent review follow the edits. These comparisons leave worker limits unchanged.</small>
+    } @else if(tab()==='Usage and limits'){
+      <p>One call per editing task plus review. Up to {{f.usage.ceiling}} model attempts including retries. Planning is separate.</p>
+      @for(r of f.usage.routes;track r.role){
+        <div class="forecast-row">
+          <strong>{{r.role}} × {{r.calls}}<small>{{r.model}}</small></strong>
+          <div>{{amount(r.tokens,'tokens')}} · {{amount(r.cost,'cost')}} per call
+            <small>{{r.samples}} matching {{r.samples===1?'sample':'samples'}}</small>
+          </div>
+        </div>
+      }
+      <small>First-pass estimates use medians from verified attempts for each role and model in accepted project and ancestor work. Missing measurements can leave totals unknown. Retries and repairs can use different models and cost more.</small>
+      @for(b of f.budgets;track $index){
+        <div class="forecast-row">
+          <strong>{{b.scope}} · {{b.unit}}</strong>
+          <div>{{amount(b.remaining,b.unit)}} remaining <small>{{statuses[b.status]}}</small></div>
+        </div>
+      } @empty {<p>No token or cost thresholds configured.</p>}
+      <small>Daily usage includes other local jobs and planning since 00:00 UTC. Thresholds stop future calls. In-flight calls can exceed them.</small>
+    } @else {
+      <p>Choose guidance to append to worker instructions. It adds no executable checks. Approved workers receive the saved instructions.</p>
+      @for(c of f.recommendations;track c.path){
+        <label class="forecast-choice">
+          <input type="checkbox" [attr.aria-label]="'Include guidance for '+c.path" [checked]="selected().includes(c)" (change)="toggle(c)">
+          <span><strong>{{c.task}} · {{c.reason}}</strong>{{c.instruction}}</span>
+        </label>
+      } @empty {<p>No further guidance suggested. Check that the planned tests cover your requirements.</p>}
+      @if(tooLong()){<p role="alert">Select fewer suggestions to keep each task within 16,000 characters.</p>}
+      @if(f.recommendations.length){
+        <button type="button" [disabled]="!selected().length||tooLong()||busy()" (click)="preview.emit(selected())">Preview instruction changes</button>
+      }
+    }
+  }
+</details>

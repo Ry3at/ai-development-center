@@ -46,6 +46,9 @@
     @if(edits();as changes){
       <div class="editor">
         <h2>Revise {{r.name}} · revision {{r.revision}}</h2>
+        @if(amended){
+          <p class="ops-notice" role="status">Verification guidance added to {{amended}}. Review the unsaved instructions below. Test commands stay fixed.</p>
+        }
         @if(proposedOrder){
           <p class="ops-notice" role="status">Suggested order · {{proposedOrder}}. Review the selected prerequisites below. Changes are unsaved.</p>
         }
@@ -178,6 +181,9 @@
       <div class="review">
         <h2>Review {{r.name}} · revision {{r.revision}}</h2>
         @if(r.project){
+          @if(r.state==='DRAFT'){
+            <execution-forecast [review]="r" [request]="request()" [busy]="busy()" (preview)="editPlan(r,[],$event)"/>
+          }
           <plan-impact [review]="r" [request]="request()" [editable]="!busy()&&(state()==='DRAFT'||mayReplan())"
             (preview)="editPlan(r,$event)"/>
         }
