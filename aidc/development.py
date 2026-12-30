@@ -4,7 +4,7 @@ import json
 from pathlib import PurePosixPath
 import uuid
 
-from . import acceptance, agents, missions, planner, project_memory, routing, teams, workspace
+from . import acceptance, agents, missions, planner, project_memory, roadmap, routing, teams, workspace
 from .config import load_config
 from .spec import require
 
@@ -141,6 +141,8 @@ def develop(studio, db, body):
         fields.add("loop")
     if not discuss and "team" in body:
         fields.add("team")
+    if not discuss and "roadmap" in body:
+        fields.add("roadmap")
     if "memory" in body:
         fields.add("memory")
     require(set(body) == (fields | {"share"} if discuss else fields), "Invalid development request")
@@ -161,6 +163,8 @@ def develop(studio, db, body):
     require(body["model"] == cfg["model"] == studio.models[0] and type(body["context"]) is bool,
             "Check the configured model and conversation settings")
     request = prose(body["request"], 4000)
+    if "roadmap" in body:
+        roadmap.check_link(studio, db, project, body["roadmap"], request)
     attachments = discussion_files(source, row, files, body["share"]) if discuss else None
     notes = project_memory.selected(db, project, body["memory"]) if "memory" in body else []
     prompt = message(request, files, thread, body["context"], attachments, notes)
@@ -202,6 +206,8 @@ def develop(studio, db, body):
             policy["loop"] = loop
         policy["behavior"] = acceptance.plan(files, outputs, reply.get("examples", []), reply.get("requests", []))
         studio.insert_draft(db, name, brief, policy, spec, folder.name)
+        if "roadmap" in body:
+            roadmap.link(db, project, name)
     db.execute("INSERT INTO development_turns VALUES(?,?,?,?,?,?)",
                (project, turn+1, request, answer, name, folder.name))
     if name:

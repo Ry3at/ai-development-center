@@ -1028,3 +1028,135 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         edits = {t["id"]: dict(role="ai", prompt=t["prompt"], depends_on=t["depends_on"]) for t in workers}
         await self.post(dict(action="revise", mission=plain["mission"], revision=1, job=None,
                              mode="offline", updates=edits), 409, "/v1/management")
+
+    def roadmap_save(self, mode="step"):
+        return dict(action="save_roadmap", project="math", base=self.plan["base"], version=0, mode=mode,
+                    items=[dict(milestone="Basics", request="Add numbers"),
+                           dict(milestone="Release", request="PRIVATE future request")])
+
+    async def test_roadmap_proposal_validation_and_persistence(self):
+        await self.create()
+        path = "/v1/workspace/math/roadmap"
+        self.assertEqual((await self.session(False).get(path)).status_code, 403)
+        save = self.roadmap_save()
+        for change in (dict(version=True), dict(items=save["items"]*13), dict(mode="always"),
+                       dict(base="stale"), dict(items=[dict(milestone="a", request=" ")]),
+                       dict(items=[dict(save["items"][0], mission="forged")])):
+            await self.post(dict(save, **change), 409)
+        proposal = dict(action="propose_roadmap", project="math", base=save["base"], version=0,
+                        approved=True, model="test/local", goal="Plan a calculator")
+        for change in (dict(approved=1), dict(model="test/reader"), dict(goal=""), dict(files=[])):
+            await self.post(dict(proposal, **change), 409)
+        self.assertFalse((self.root/"planner-input").exists())
+        fixture = self.root/"proposal.json"
+        fixture.write_text(json.dumps([dict(save["items"][0], command="forged")]))
+        await self.post(proposal, 409)
+        fixture.write_text(json.dumps(save["items"][:1]))
+        self.assertEqual((await self.post(proposal))["items"], save["items"][:1])
+        prompt = (self.root/"planner-input").read_text()
+        self.assertEqual(json.loads(prompt.splitlines()[-1]), {"goal": proposal["goal"]})
+        self.assertNotIn("add.py", prompt)
+        self.assertEqual((await self.client.get(path)).json()["version"], 0)
+        board = await self.post(save)
+        self.assertEqual(board["pending"], save["items"])
+        self.assertEqual((await self.session().get(path)).json(), board)
+        await self.post(save, 409)
+        await self.post(proposal, 409)
+        self.assertNotIn("PRIVATE", (await self.client.get("/v1/workspace")).text)
+        self.assertFalse((await self.client.get("/v1/missions")).json())
+
+    async def test_roadmap_clarification_rejection_and_release(self):
+        await self.create()
+        save = self.roadmap_save()
+        await self.post(save)
+        request = dict(self.development_request(), roadmap=1, request="Add numbers")
+        for change in (dict(roadmap=True), dict(roadmap=2), dict(request="Other"),
+                       dict(action="discuss", share=dict(approved=True, files=[]))):
+            await self.post(dict(request, **change), 409)
+        self.assertFalse((self.root/"planner-input").exists())
+        fixture = self.root/"proposal.json"
+        fixture.write_text(json.dumps(dict(question="Which type?")))
+        self.assertIsNone((await self.post(request))["mission"])
+        fixture.write_text(json.dumps(dict(title="Math", summary="Plan", tasks=[
+            dict(file="add.py", role="software", prompt="Add integers", after=[])])))
+        name = (await self.post(dict(request, turn=1, request="Add numbers\nSigned integers")))["mission"]
+        path = "/v1/workspace/math/roadmap"
+        self.assertEqual((await self.session().get(path)).json()["active"]["mission"], name)
+        await self.post(dict(save, version=2), 409)
+        await self.post(dict(request, turn=2, roadmap=2), 409)
+        release = dict(action="release_roadmap", project="math", base=save["base"], version=2,
+                       mission=name, revision=1, job=None)
+        await self.post(release, 409)
+        await self.post(dict(action="reject", mission=name, revision=1, job=None, reason="Revise"),
+                        path="/v1/management")
+        await self.post(dict(release, revision=2), 409)
+        board = await self.post(release)
+        self.assertIsNone(board["active"])
+        self.assertEqual(board["version"], 3)
+        self.assertEqual(board["pending"], save["items"])
+        self.assertEqual(board["completed"], [])
+
+    async def roadmap_result(self, mode, same=False):
+        await self.create()
+        save = self.roadmap_save(mode)
+        if same:
+            save["items"][1]["milestone"] = "Basics"
+        await self.post(save)
+        (self.root/"proposal.json").write_text(json.dumps(dict(title="Math", summary="Plan", tasks=[
+            dict(file="add.py", role="software", prompt="Add integers", after=[])])))
+        request = dict(self.development_request(), roadmap=1, request="Add numbers")
+        name = (await self.post(request))["mission"]
+        self.assertNotIn("PRIVATE", (self.root/"planner-input").read_text())
+        approval = dict(action="approve", mission=name, revision=1, job=None)
+        job = (await self.post(approval, path="/v1/management"))["job"]
+        self.assertEqual((await self.client.post(f"/v1/jobs/{job}/start")).status_code, 202)
+        for _ in range(150):
+            await asyncio.sleep(.1)
+            view = (await self.client.get("/v1/management/"+name)).json()
+            if view["state"] in ("AWAITING_ACCEPTANCE", "FAILED"):
+                break
+        self.assertEqual(view["state"], "AWAITING_ACCEPTANCE")
+        self.assertEqual(view["roadmap"], dict(milestone="Basics", position=1, mode=mode))
+        advance = dict(action="advance_roadmap", project="math", base=save["base"], version=2,
+                       mission=name, revision=1, job=job)
+        await self.post(advance, 409)
+        decision = dict(approval, action="accept", digest=view["digest"], job=job)
+        return decision, advance
+
+    async def test_roadmap_milestone_boundary_and_verified_advance(self):
+        decision, advance = await self.roadmap_result("milestone")
+        result = await self.post(decision, path="/v1/management")
+        self.assertTrue(result["roadmap"]["paused"])
+        for change in (dict(mission="other"), dict(job="old"), dict(revision=True), dict(version=1)):
+            await self.post(dict(advance, **change), 409)
+        child = (await self.post(advance))["project"]
+        await self.post(advance, 409)
+        parent = (await self.client.get("/v1/workspace/math/roadmap")).json()
+        self.assertEqual(parent["successor"], child)
+        await self.post(dict(self.roadmap_save(), version=parent["version"]), 409)
+        saved = (await self.session().get(f"/v1/workspace/{child}/roadmap")).json()
+        self.assertEqual(saved["completed"][0]["job"], decision["job"])
+        self.assertEqual(saved["pending"], self.roadmap_save()["items"][1:])
+        self.assertIsNone(saved["active"])
+        self.assertIn("return a+b", (self.root/"state-workspaces"/child/"add.py").read_text())
+        self.assertEqual((self.root/"state-workspaces/math/add.py").read_text(), "pass\n")
+
+    async def test_roadmap_auto_advance_within_milestone(self):
+        decision, advance = await self.roadmap_result("milestone", same=True)
+        result = await self.post(decision, path="/v1/management")
+        child = result["roadmap"]["project"]
+        self.assertNotEqual(child, "math")
+        await self.post(advance, 409)
+        self.assertEqual(len((await self.client.get("/v1/missions")).json()), 1)
+        self.assertNotIn("PRIVATE", (self.root/"planner-input").read_text())
+
+    async def test_roadmap_auto_advance_failure_keeps_acceptance(self):
+        from unittest.mock import patch
+        decision, advance = await self.roadmap_result("automatic")
+        with patch.object(studio.Studio, "new_project", side_effect=OSError("disk")):
+            result = await self.post(decision, path="/v1/management")
+        self.assertTrue(result["roadmap"]["retry"])
+        board = (await self.client.get("/v1/workspace/math/roadmap")).json()
+        self.assertFalse(board["successor"])
+        self.assertEqual(board["active"]["state"], "ACCEPTED")
+        self.assertNotEqual((await self.post(advance))["project"], "math")

@@ -5,11 +5,12 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+import sqlite3
 import tempfile
 import zipfile
 
 from . import development, experiments, files, functional, missions, planner, preview, project_memory
-from . import routing, runtime, workflows, workspace
+from . import roadmap, routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -112,6 +113,7 @@ class Studio(Management):
             runtime.initialize(db)
             development.initialize(db)
             project_memory.initialize(db)
+            roadmap.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
@@ -145,6 +147,23 @@ class Studio(Management):
         with missions.database(self.home) as db:
             return project_memory.read(db, name)
 
+    def roadmap(self, name):
+        with missions.database(self.home) as db:
+            return roadmap.read(self.home, db, name)
+
+    def submit(self, body):
+        result = super().submit(body)
+        if body.get("action") == "accept":
+            # Acceptance must remain durable even when preparing the next checkout fails.
+            try:
+                with exclusive(self.home), missions.database(self.home, write=True) as db:
+                    progress = roadmap.after_accept(self, db, body["mission"])
+                if progress:
+                    result["roadmap"] = progress
+            except (Problem, OSError, sqlite3.Error):
+                result["roadmap"] = dict(project=self.members[body["mission"]]["workspace"], retry=True)
+        return result
+
     def templates(self):
         with missions.database(self.home) as db:
             return workflows.catalog(db)
@@ -168,6 +187,10 @@ class Studio(Management):
         with missions.database(self.home) as db:
             row = db.execute("SELECT files FROM workspaces WHERE name=?", (project,)).fetchone()
             result.update(project=project, inputs=json.loads(row["files"]))
+            board = roadmap.read(self.home, db, project)
+            if board["active"] and board["active"]["mission"] == name:
+                result["roadmap"] = dict(milestone=board["pending"][0]["milestone"],
+                                         position=len(board["completed"])+1, mode=board["mode"])
             origin = db.execute("SELECT detail FROM memory WHERE name=? AND n=1 AND action='WORKFLOW'", (name,)).fetchone()
             if origin:
                 result["workflow"] = json.loads(origin[0])
@@ -228,6 +251,8 @@ class Studio(Management):
         if body.get("action") == "review_changes":
             return self.review_changes(body)
         with exclusive(self.home), missions.database(self.home, write=True) as db:
+            if body.get("action") in roadmap.ACTIONS:
+                return roadmap.command(self, db, body)
             if body.get("action") in ("add_note", "edit_note", "delete_note"):
                 return project_memory.update(self, db, body)
             if body.get("action") == "inspect_data":
