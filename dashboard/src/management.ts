@@ -1,3 +1,4 @@
+import {PlanImpact,Handoff} from './impact';
 import {ChangeDiff} from './diff';
 import {Component, input, output, signal, OnChanges, SimpleChanges} from '@angular/core';
 
@@ -37,7 +38,7 @@ interface Draft {
 }
 export interface Change { name:string; job?:string|null; action:string; roadmap?:{project:string;paused?:boolean;retry?:boolean} }
 
-@Component({imports:[MissionHistory,ChangeDiff],selector:'mission-manager',templateUrl:'./management.html'})
+@Component({imports:[MissionHistory,ChangeDiff,PlanImpact],selector:'mission-manager',templateUrl:'./management.html'})
 export class MissionManager implements OnChanges {
   scope=input.required<Scope>();
   name=input.required<string>();
@@ -52,6 +53,7 @@ export class MissionManager implements OnChanges {
   message=signal('');
   review=signal<Review|null>(null);
   draft=signal<Draft|null>(null);
+  proposedOrder='';
   reason='';
   checked=false;
   readonly keys=Object.keys;
@@ -63,7 +65,7 @@ export class MissionManager implements OnChanges {
   close(){
     ++this.sequence;
     this.review.set(null);this.draft.set(null);this.message.set('');
-    this.checked=false;this.reason='';
+    this.checked=false;this.reason='';this.proposedOrder='';
     this.edits.set(null);this.showHistory.set(false);
   }
   async inspect(mode:'create'|'review'|'revise'){
@@ -77,8 +79,7 @@ export class MissionManager implements OnChanges {
       if(data.state!==this.state()||data.revision!==this.revision())throw Error('Mission changed. Refresh the review.');
       this.review.set(data);
       if(mode==='revise'){
-        this.edits.set(Object.fromEntries(data.spec.tasks.filter(t=>t.files.length).map(t=>
-          [t.id,{prompt:t.prompt,depends_on:[...t.depends_on],role:data.team?t.role:undefined}])));
+        this.editPlan(data);
       }else if(mode==='review'){
         this.showHistory.set(data.revision>1);
       }else{
@@ -93,6 +94,19 @@ export class MissionManager implements OnChanges {
       }
     }catch(e){if(seq===this.sequence)this.message.set(String(e));}
     finally{this.busy.set(false);}
+  }
+  editPlan(r:Review,proposals:Handoff[]=[]){
+    if(this.review()!==r)return;
+    this.checked=false;
+    this.edits.set(Object.fromEntries(r.spec.tasks.filter(t=>t.files.length).map(t=>
+      [t.id,{prompt:t.prompt,depends_on:[...t.depends_on],role:r.team?t.role:undefined}])));
+    const added=[];
+    for(const {task,needs} of proposals){
+      if(this.edits()![task].depends_on.includes(needs)||this.cyclic(task,needs))continue;
+      this.toggle(task,needs);
+      added.push(task+' after '+needs);
+    }
+    this.proposedOrder=added.join(', ');
   }
   mayReplan(){return ['REJECTED','FAILED','CANCELLED','MISSING'].includes(this.state());}
   suite(t:Stage){return t.files.some(f=>/(^|\/)test_[a-zA-Z0-9_]+\.py$/.test(f));}

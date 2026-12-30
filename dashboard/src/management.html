@@ -46,6 +46,9 @@
     @if(edits();as changes){
       <div class="editor">
         <h2>Revise {{r.name}} · revision {{r.revision}}</h2>
+        @if(proposedOrder){
+          <p class="ops-notice" role="status">Suggested order · {{proposedOrder}}. Review the selected prerequisites below. Changes are unsaved.</p>
+        }
         <p>Update worker instructions{{r.team?', specialists':''}} or prerequisites. Targets, budgets and checks stay fixed. A new draft needs its own approval.</p>
         <fieldset class="compose" [disabled]="busy()">
           @for(t of r.spec.tasks;track t.id){
@@ -174,6 +177,10 @@
     } @else {
       <div class="review">
         <h2>Review {{r.name}} · revision {{r.revision}}</h2>
+        @if(r.project){
+          <plan-impact [review]="r" [request]="request()" [editable]="!busy()&&(state()==='DRAFT'||mayReplan())"
+            (preview)="editPlan(r,$event)"/>
+        }
         @if(r.team;as team){
           <section class="team-plan" aria-label="Specialist team">
             <div class="between">

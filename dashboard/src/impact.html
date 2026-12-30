@@ -1,0 +1,77 @@
+<section class="impact" aria-label="Change impact">
+  <div class="between"><h3>Change impact</h3><span class="role">Local analysis · revision {{review().revision}}</span></div>
+  @if(loading()){<p role="status">Tracing imports and matching tests…</p>}
+  @if(error()){
+    <p role="alert">Analysis unavailable. {{error()}}</p>
+    <button type="button" (click)="load()">Retry analysis</button>
+  }
+  @if(data();as report){
+    <div class="impact-stats">
+      <span><b>{{edits()}}</b> to edit</span>
+      <span><b>{{report.targets.length-edits()}}</b> to create</span>
+      <span [class.caution]="report.outside.length"><b>{{report.outside.length}}</b> {{report.outside.length===1?'dependent':'dependents'}} outside scope</span>
+      <span [class.caution]="report.unplanned.length"><b>{{report.unplanned.length}}</b> {{report.unplanned.length===1?'test':'tests'}} outside plan</span>
+    </div>
+    @if(report.outside.length){
+      <p><strong>Check compatibility</strong> · These files depend on planned edits and have no editing task.</p>
+      <code>{{report.outside.join(', ')}}</code>
+    }
+    @if(report.unplanned.length){
+      <p><strong>Consider running separately</strong> · These related tests have no scheduled runner.</p>
+      <code>{{report.unplanned.join(', ')}}</code>
+    }
+    @if(report.gaps.length){
+      <p><strong>No linked behavior check</strong> · Review the test plan for these files. A build or syntax check alone cannot confirm behavior.</p>
+      <code>{{report.gaps.join(', ')}}</code>
+    }
+    @if(report.handoffs.length){
+      <div class="impact-order">
+        <strong>Check task order</strong>
+        @for(h of report.handoffs;track h.task+'-'+h.needs){
+          <p><code>{{h.path}}</code> ({{h.task}}) imports <code>{{h.source}}</code> ({{h.needs}}).
+            @if(h.conflict){Adding this prerequisite would create a cycle. Review the order manually.}
+            @else {Run {{h.needs}} before {{h.task}} so the worker sees the updated file.}
+          </p>
+        }
+        @if(editable()&&suggestions().length){
+          <button type="button" (click)="preview.emit(suggestions())">Preview prerequisite changes · {{suggestions().length}}</button>
+          <small>Opens the revision editor. You decide whether to save.</small>
+        }
+      </div>
+    }
+    <div class="impact-files">
+      @for(t of report.targets;track t.path){
+        <details>
+          <summary>
+            <bdi>{{t.path}}</bdi> · {{t.operation}} · {{t.task}}
+            <small>{{t.consumers.length}} {{t.consumers.length===1?'dependent':'dependents'}} · {{t.tests.length}} related {{t.tests.length===1?'test':'tests'}}</small>
+          </summary>
+          @if(t.operation==='create'){<p>New file. Import links will be available after the file exists in a saved project.</p>}
+          @for(c of t.consumers;track c.path){
+            <div class="impact-link">
+              <code>{{c.path}}</code>
+              <span>{{c.task||'Outside scope'}} · {{c.via.length?'via '+c.via.join(' → '):'Direct import'}}</span>
+            </div>
+          }
+          @for(test of t.tests;track test.path){
+            <div class="impact-link">
+              <code>{{test.path}}</code>
+              <span [class.caution]="!test.runner">{{test.runner?'Planned · '+test.runner:'Not scheduled'}} · {{reasons[test.reason]}}
+                @if(test.via.length){ via {{test.via.join(' → ')}}}
+              </span>
+            </div>
+          }
+          @for(example of t.examples;track example){<p>Planned · {{example}}</p>}
+          @if(!t.consumers.length&&!t.tests.length&&!t.examples.length){<p>No dependents, tests or examples linked.</p>}
+        </details>
+      }
+    </div>
+    @if(report.limits.length){
+      <details>
+        <summary>Incomplete map · {{report.limits.length}} {{report.limits.length===1?'file':'files'}}</summary>
+        @for(item of report.limits;track item.path){<p><code>{{item.path}}</code> · {{item.reason}}</p>}
+      </details>
+    }
+    <small>Based on saved imports and test names. Dynamic links may be missing. Matches do not prove coverage. Analysis runs no tests and leaves the plan unchanged.</small>
+  }
+</section>
