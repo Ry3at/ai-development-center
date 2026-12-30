@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev13
+# AI Development Center · 0.4.0.dev14
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -25,6 +25,21 @@ python3 -m unittest discover -s examples/development -v
 ```
 
 **Current limits.** The guided workflow handles up to 12 editable files per draft. It defaults to one worker. Planning shares the request and file names. You can include up to three recent exchanges and the first 2,000 characters of the parent delivery objective. The manager receives no source bodies from the workspace during planning. Approved workers can read project files. Use **Manual setup** for explicit routes and trusted test inputs.
+
+## Plan a project across multiple missions
+
+Start `./local dashboard --workspace`. Select a project or enter a project ID and choose **Create local project** to start empty. In the project manager, expand **Project roadmap** and choose **Plan milestones**.
+
+1. Use **Add roadmap item** to write each request yourself. Alternatively, describe the application under **Project goal** and choose **Suggest milestones with OpenCode**. This optional planning call shares only the goal and can incur charges. A proposal remains unsaved until you review it.
+
+   > Build a Python expense tracker. First support adding and listing expenses with SQLite. Then add monthly totals and CSV export. Include regression tests and usage instructions for each increment.
+
+2. Edit the requests and put them in dependency order. Use the same milestone label for consecutive related items. Each request should stand on its own and describe a testable change. You can save up to 24 upcoming items of 2,000 characters each.
+3. Choose what happens after acceptance and select **Save roadmap**. The default pauses after each item. **Pause at milestone boundaries** prepares a copy automatically only when the next item has the same label. **Always prepare the next project** also creates a local project with the final accepted files.
+4. Choose **Prepare next request**. Review the text and optionally select [project memory](#manage-project-memory) and [team settings](#coordinate-a-specialist-team). Confirm **Send to manager**. Only the current item goes into the request from the roadmap. If the manager asks a question, append your answer on a new line. A draft links the item to its mission. Review, approve, run and accept it as usual.
+5. Choose **Return to roadmap** after acceptance. At a pause, select **Continue with accepted files**. The new project includes the verified changes, project notes, completed work and remaining requests. Each new OpenCode request, plan approval, job start and acceptance stays under your control.
+
+Only an accepted mission advances the roadmap. You can revise a failed or rejected mission or choose **Return item to backlog** to unlink it and edit the queue. If automatic preparation fails, acceptance is preserved. Retry from the roadmap. Ordinary follow-ups and local edits create separate branches. Use the roadmap controls to carry the backlog forward.
 
 ## Coordinate a specialist team
 

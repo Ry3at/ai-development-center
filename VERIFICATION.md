@@ -479,3 +479,12 @@ The runtime doctor, Angular build, 222 Python tests (100 and 122 across the two 
 - A test with two available worker slots required the software and data workers to start concurrently. The longer data-to-AI chain started first. A missing edit triggered a debugger retry. The AI worker received the verified dataset and the actual debugger assignment, while an unrelated software change remained outside its worktree.
 - API tests preserved explicit edges, avoided a dependency cycle, protected QA ownership and rejected stale revisions, invalid roles and conflicting worker limits. A revised assignment survived a fresh API session and replanning. Requests without team coordination retained their previous behavior.
 - Chromium carried a two-worker limit through a clarification. The team review showed an inferred prerequisite for a Python test. The browser revised the API specialist, approved the new draft, exercised checkpoint repairs, accepted the result and completed a follow-up with team coordination disabled. The suite also checked the mobile layout.
+
+## Development build 0.4.0.dev14 · December 30, 2026
+
+The runtime doctor, isolated OpenCode profile check, Angular build, 227 Python tests (100 and 127 across the discovery groups) and all seven Chromium suites passed. The new browser workflow runs with `cd dashboard && npm run test:roadmap`. Disposable projects and a local OpenCode stand-in exercised the planning and execution paths without external model requests.
+
+- Chromium cancelled a roadmap proposal before any model invocation. The confirmed call received only the goal. The browser added, reordered and removed items, saved the list, reopened the workspace and confirmed the saved order.
+- The first accepted mission paused at a milestone boundary. Manual continuation created a project with the accepted Python implementation. A second mission used that implementation to write documentation. Automatic preparation preserved both files and recorded two accepted items. Neither transition invoked the planner.
+- API tests rejected stale versions, forged items, changed requests and early or duplicate progression. A clarification kept the item available. A rejected mission could be unlinked without counting as completed.
+- Automatic preparation within a milestone preserved future requests locally. A simulated filesystem failure after acceptance rolled back progression and a manual retry succeeded.

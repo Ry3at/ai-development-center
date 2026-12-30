@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev13
+## Software architecture · laptop edition 0.4.0.dev14
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -359,6 +359,14 @@ The workspace stores categorized notes in the `project_notes` table in the missi
 Search and request matching run locally in Angular. Matching counts distinct shared words of at least three characters. It never selects a note. Both guided requests accept an optional `memory` object with `approved: true` and one to eight distinct ID and version references. The server resolves them against the named project before calling OpenCode. Compact UTF-8 JSON for the resolved records must fit 8 KiB. Only category and text go into the initial prompt.
 
 A guided proposal stores the selected records in the existing mission lessons field. The management view displays the frozen versions. Live replanning and editing worker handoffs reuse that snapshot as background data. The general job and mission lists omit note bodies. Generated responses can repeat context, so the browser clears note selection and disables history inclusion after a successful turn with notes.
+
+### Multi-mission roadmaps
+
+Workspace mode maintains one versioned `project_roadmaps` record per participating project in the mission database. It stores ordered upcoming work, accepted history, checkpoint mode, an optional unique mission binding and the successor project. The scoped roadmap endpoint resolves the tracked mission's current revision and job on read. General project lists omit roadmap text.
+
+An optional metered planning turn in the empty OpenCode planning directory receives a confirmed goal. Its response is restricted to milestone labels and requests. Saving the reviewed list is a separate local action. The guided `develop` action can reference the saved version and must start with the first request verbatim. It may append clarifications on new lines. A proposed mission and the binding commit together. Questions leave the item pending. The server rejects stale writes and locks the queue while a mission is linked. Failed, rejected, cancelled or missing jobs can be unlinked explicitly.
+
+Workspace acceptance commits before optional local progression. In milestone mode, matching consecutive labels allow automatic progression. Automatic mode also prepares the final project. Manual progression checks the exact mission, revision, job and roadmap version. Both paths reuse verified delivery replay and register the successor, pending work, accepted history and copied notes in one SQLite transaction. The old roadmap becomes read-only. A failed replay leaves the acceptance intact and available for manual retry. Neither path initiates model traffic or queues another job.
 
 ### Guided specialist teams
 

@@ -220,3 +220,9 @@ The browser ranks relevant notes locally and shows the size and contents of a se
 The [guided workspace](README.md#coordinate-a-specialist-team) now builds a reviewable specialist team from the OpenCode proposal. AIDC uses file names and roles to assign specialist work and fill missing prerequisites. Operators can adjust assignments and dependencies in a new draft before approval. Python test suites stay with QA.
 
 The supervisor prioritizes ready work on the longest dependency chains. Independent tasks can use two workers within the approved limits. A debugger can take over eligible failed attempts. The workspace shows the change of specialist, and downstream workers receive the verified result with its actual author role.
+
+## Multi-mission project management · 0.4.0.dev14
+
+The [project roadmap](README.md#plan-a-project-across-multiple-missions) stores an ordered backlog with milestone labels and accepted history. Users can write requests themselves or review a proposed breakdown from OpenCode. A guided mission tracks one item across revisions.
+
+After acceptance, the workspace can pause after each item, pause at milestone boundaries or automatically prepare the next local project. The next mission starts from the verified files. Operators retain control over sharing, execution and acceptance.
