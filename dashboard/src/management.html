@@ -24,6 +24,12 @@
       <span>Base <code>{{r.base.slice(0,12)}}</code></span><span>{{r.attempts}} attempts per task</span>
       <span>{{r.isolated?'Isolated checks':'Host checks'}}</span>
     </div>
+    @if(r.roadmap&&!draft()){
+      <div class="ops-notice">
+        <strong>Roadmap item {{r.roadmap.position}} · {{r.roadmap.milestone}}</strong>
+        <p>{{r.roadmap.mode==='step'?'Pause after acceptance.':r.roadmap.mode==='milestone'?'Prepare local follow-ups within this milestone.':'Prepare a local follow-up after acceptance.'}} The next model request needs confirmation.</p>
+      </div>
+    }
     @if(r.project_notes?.length&&!draft()){
       <section class="loop-card">
         <h3>Project memory for this mission</h3>

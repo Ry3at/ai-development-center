@@ -20,6 +20,10 @@ if agent == "aidc-planner":
 elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+elif (root / "roadmap").exists() and agent == "aidc-documents":
+    assert "return a+b" in Path("add.py").read_text()
+    Path("README.md").write_text("Call add(2, 3) to get 5.\n")
+    reply = "Done"
 elif (root / "dynamic-team").exists():
     import time
     filename = json.loads(prompt.split("Only edit these files: ")[1].splitlines()[0])[0]

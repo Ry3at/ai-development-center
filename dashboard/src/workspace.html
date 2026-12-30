@@ -70,6 +70,13 @@
               }
             }
           }
+          @if(roadmap()?.linked()){
+            <div class="shared">
+              <strong>Tracking the next roadmap item</strong>
+              <small>Keep the original request. Append clarifications on a new line. Only this item is shared from your roadmap.</small>
+              <button type="button" (click)="roadmap()?.linked?.set(undefined)">Unlink request</button>
+            </div>
+          }
           <label>Development request
             <textarea rows="4" maxlength="4000" [value]="message" (input)="message=$any($event.target).value"
               placeholder="Build a Python command-line app that converts Celsius to Fahrenheit. Include tests and a usage example."></textarea>
@@ -155,6 +162,9 @@
   @if(selected();as p){
     @if(!experiments()&&!manual()&&!delivery()){
       @for(project of [p];track project.name){
+        <project-roadmap [project]="project" [model]="scope().models[0]" [request]="request()"
+          [active]="active()" [busy]="!!busy()||editing()" (prepare)="prepareItem($event)"
+          (inspect)="open.emit($event)" (navigate)="openRoadmap($event)"/>
         <project-memory [project]="project" [query]="message" [busy]="!!busy()" [request]="request()"/>
       }
     }

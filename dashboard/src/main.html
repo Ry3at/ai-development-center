@@ -70,6 +70,14 @@
         @if(scope();as access){
           @if(access.members[m.name]===m.revision){
             @if(access.workspace && m.state==='ACCEPTED'){
+              @if(roadmapResult()?.name===m.name){
+                @if(roadmapResult()?.roadmap;as next){
+                  <div class="ops-notice">
+                    <p>{{next.retry?'Accepted. Local preparation failed. Retry from the roadmap.':next.paused?'Accepted. Roadmap paused for your review.':'Accepted. Local project ready for the next step.'}}</p>
+                    <button [disabled]="!!workspace()?.busy()||workspace()?.editing()" (click)="returnToRoadmap(next.project)">Return to roadmap</button>
+                  </div>
+                }
+              }
               <div class="actions">
                 <button class="primary" [disabled]="busy()" (click)="download(m.name)">Download accepted ZIP</button>
                 <small>Changed files and verified patch · original snapshot preserved</small>

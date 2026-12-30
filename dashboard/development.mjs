@@ -25,7 +25,8 @@ try{
   const config=join(state,'config.json'), exe=join(home,'worker');
   writeFileSync(exe,readFileSync('../tests/fixtures/management_worker.py'),{mode:0o700});
   writeFileSync(config,JSON.stringify({...JSON.parse(readFileSync(config)),opencode:exe,model:'test/local',daily_token_limit:5000,daily_cost_limit_usd:1}));
-  writeFileSync(join(home,'cli-team'),'');
+  const roadmap=process.argv.includes('--roadmap');
+  writeFileSync(join(home,roadmap?'roadmap':'cli-team'),'');
   const raw=join(home,'proposal.json');
   writeFileSync(raw,JSON.stringify({question:'Which operation?'}));
   server=spawn('.venv/bin/python',[...prefix,'dashboard','--workspace','--allow-model','test/reader','--port',String(port)],
@@ -53,6 +54,11 @@ try{
   };
   const workspace=page.locator('project-workspace');
   const request=field('Development request');
+  if(roadmap){
+    const {verifyRoadmap}=await import('./roadmap.mjs');
+    await verifyRoadmap({page,url,workspace,request,manager,button,field,confirm,mobile,status,raw,home});
+    assert.deepEqual(errors,[]);
+  }else{
   await request.fill('Build a public integer calculator');
   assert(await field('Coordinate specialist team').isChecked());
   await field('Worker limit').selectOption('2');
@@ -400,6 +406,7 @@ try{
   assert.equal(await workspace.locator('.exchange').count(),0);
   assert.deepEqual(errors,[]);
   console.log('Two accepted revisions, agent activity, file explorer, editor, live Angular preview, local API, SQLite and follow-up passed');
+  }
 } catch(error){
   if(page)console.error('UI alerts',await page.getByRole('alert').allTextContents(),await page.locator('web-preview p').allTextContents(),errors);
   throw error;

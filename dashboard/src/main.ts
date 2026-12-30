@@ -56,6 +56,7 @@ class Panel implements OnDestroy {
   missions = signal<Mission[]>([]);
   showWorkspace = signal(false);
   workspace = viewChild(ProjectWorkspace);
+  roadmapResult=signal<Change|null>(null);
   showOperations = signal(false);
   showMissions = signal(false);
   missionName = signal('');
@@ -232,12 +233,21 @@ class Panel implements OnDestroy {
   }
   async managed(change:Change){
     this.error.set('');
+    if(change.roadmap)this.roadmapResult.set(change);
     try{
       this.scope.set(await this.api<Scope>('management'));
       this.missionName.set(change.name);
       await this.refresh();
       if(['approve','approve_repairs'].includes(change.action)&&change.job)this.openMissionJob(change.job);
     }catch(e){this.error.set(String(e));}
+  }
+  async returnToRoadmap(project:string){
+    const workspace=this.workspace();
+    if(!workspace||workspace.busy()||workspace.editing())return;
+    this.showMissions.set(false);
+    this.showWorkspace.set(true);
+    await workspace.openRoadmap(project);
+    window.scrollTo({top:0});
   }
   async workspaceCreated(name:string,open=true){
     try{

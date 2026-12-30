@@ -1,5 +1,6 @@
 import {ChangeDiff} from './diff';
 import {ProjectMemory} from './memory';
+import {ProjectRoadmap} from './roadmap';
 import {Task} from './graph';
 import {NgTemplateOutlet} from '@angular/common';
 import {ExperimentCenter} from './experiments';
@@ -35,7 +36,7 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
   });
 }
 
-@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff,ProjectMemory],selector:'project-workspace',templateUrl:'./workspace.html'})
+@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff,ProjectMemory,ProjectRoadmap],selector:'project-workspace',templateUrl:'./workspace.html'})
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
@@ -121,6 +122,7 @@ export class ProjectWorkspace implements OnChanges {
   outputs=[target()];
   library=viewChild(WorkflowLibrary);
   memory=viewChild(ProjectMemory);
+  roadmap=viewChild(ProjectRoadmap);
   workflow:TemplateRef|null=null;
   templateId='';description='';saved=signal('');
   readonly placeholder='{{objective}}';
@@ -176,6 +178,22 @@ export class ProjectWorkspace implements OnChanges {
   questionMode(enabled:boolean){
     this.asking.set(enabled);this.attachments.set([]);this.context=false;
     this.memory()?.clear();
+    this.roadmap()?.linked.set(undefined);
+  }
+  prepareItem(request:string){
+    const panel=this.roadmap();
+    if(!panel||!panel.data()||this.busy()||this.editing())return;
+    if(this.message.trim()&&this.message!==request&&!confirm('Replace the unsent development request?'))return;
+    this.questionMode(false);
+    this.message=request;
+    panel.linked.set(panel.data()!.version);
+    document.querySelector<HTMLTextAreaElement>('.assistant textarea')?.focus();
+  }
+  async openRoadmap(name:string){
+    if(this.busy()||this.editing())return;
+    if(this.selected()?.name!==name&&this.message.trim()&&!confirm('Discard the unsent request and open this roadmap project?'))return;
+    await this.load(name);
+    await this.roadmap()?.load();
   }
   attach(path:string){
     const files=this.attachments();
@@ -190,6 +208,7 @@ export class ProjectWorkspace implements OnChanges {
       this.error.set('Create the local project with your selected files before sending.');return;
     }
     const include=this.context, asking=this.asking(), attachments=this.attachments();
+    const roadmap=asking?undefined:this.roadmap()?.linked();
     const team=this.coordinate&&!asking?{workers:Number(this.loopWorkers)}:undefined;
     const notes=this.memory()?.picked()||[];
     const memory=notes.length?{approved:true,notes:notes.map(({id,version})=>({id,version}))}:undefined;
@@ -224,14 +243,19 @@ export class ProjectWorkspace implements OnChanges {
       }
       const p=this.selected()!;
       const {turns,parent}=this.thread();
-      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop,team};
+      const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop,team,roadmap};
       const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
         request:message,model,memory,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;
       this.thread.set({turns:[...turns.slice(-19),reply],parent});
       this.context=!memory&&!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
       this.memory()?.clear();
-      if(reply.mission){this.focus.set(reply.mission);this.drafted.emit(reply.mission);}
+      if(reply.mission){
+        this.roadmap()?.linked.set(undefined);
+        this.focus.set(reply.mission);this.drafted.emit(reply.mission);
+      }else if(roadmap){
+        this.message=message+'\n';
+      }
     });
   }
   changes(name:string){return this.missions().find(m=>m.name===name)?.tasks.filter(t=>t.files.length)||[];}

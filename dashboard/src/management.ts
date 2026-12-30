@@ -18,6 +18,7 @@ interface Stage {
   id:string; role:string; files:string[]; depends_on:string[]; prompt:string; checks:string[][];
 }
 interface Review {
+  roadmap?:{milestone:string;position:number;mode:string};
   team?:{roles:string[];levels:string[][]};
   project_notes?:{id:number;version:number;text:string}[];
   loop?:Loop;
@@ -34,7 +35,7 @@ interface Draft {
   prompts:Record<string,string>; assignments:Record<string,string>; models:Record<string,string>;
   workers:number; tokens:string; cost:string; recovery:boolean;
 }
-export interface Change { name:string; job?:string|null; action:string }
+export interface Change { name:string; job?:string|null; action:string; roadmap?:{project:string;paused?:boolean;retry?:boolean} }
 
 @Component({imports:[MissionHistory,ChangeDiff],selector:'mission-manager',templateUrl:'./management.html'})
 export class MissionManager implements OnChanges {

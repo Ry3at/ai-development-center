@@ -1,0 +1,103 @@
+<details class="roadmap" [open]="!!total()">
+  <summary>Project roadmap
+    @if(total()){<span class="role">{{count()}} / {{total()}} accepted</span>}
+    @else {<small>Plan milestones</small>}
+  </summary>
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  @if(loading()){<p role="status">Updating roadmap…</p>}
+  @if(data();as b){
+    <fieldset [disabled]="loading()||busy()">
+      @if(total()){
+        <progress aria-label="Roadmap progress" [value]="count()" [max]="total()"></progress>
+      }
+      @if(b.completed.length){
+        <details class="completed">
+          <summary>Accepted work · {{b.completed.length}}</summary>
+          @for(item of b.completed;track item.mission){
+            <div class="road-item">
+              <strong>{{item.milestone}}</strong><p>{{item.request}}</p>
+              <button (click)="inspect.emit(item.mission)">Review {{item.mission}} · r{{item.revision}}</button>
+            </div>
+          }
+        </details>
+      }
+      @if(b.successor){
+        <p>This snapshot has advanced. Continue in the project with the accepted changes.</p>
+        <button class="primary" (click)="navigate.emit(b.successor)">Open {{b.successor}}</button>
+      } @else if(editing()){
+        <div class="road-editor">
+          <label>Project goal
+            <textarea rows="3" maxlength="4000" [value]="goal" (input)="goal=$any($event.target).value"
+              placeholder="Build an expense tracker with monthly totals and CSV export."></textarea>
+          </label>
+          <div class="actions">
+            <button type="button" [disabled]="!goal.trim()" (click)="propose()">Suggest milestones with OpenCode</button>
+            <small>Only the goal is shared. Review and save the proposed items below.</small>
+          </div>
+          <form (submit)="$event.preventDefault();save()">
+            <h3>Upcoming work · {{items.length}} / 24</h3>
+            @for(item of items;track item){
+              <div class="road-item">
+                <label>Milestone {{$index+1}}
+                  <input required maxlength="80" [value]="item.milestone" (input)="item.milestone=$any($event.target).value">
+                </label>
+                <label>Request {{$index+1}}
+                  <textarea rows="3" required maxlength="2000" [value]="item.request" (input)="item.request=$any($event.target).value"></textarea>
+                </label>
+                <div class="actions">
+                  <button type="button" [disabled]="$first" (click)="move($index,-1)">Move up</button>
+                  <button type="button" [disabled]="$last" (click)="move($index,1)">Move down</button>
+                  <button type="button" (click)="items.splice($index,1)">Remove item</button>
+                </div>
+              </div>
+            }
+            <button type="button" [disabled]="items.length>=24" (click)="add()">Add roadmap item</button>
+            <label>After accepting a result
+              <select aria-label="After accepting a result" [value]="mode" (change)="mode=$any($event.target).value">
+                <option value="step">Pause after each item</option>
+                <option value="milestone">Pause at milestone boundaries</option>
+                <option value="automatic">Always prepare the next project</option>
+              </select>
+            </label>
+            <p>Use the same milestone label for consecutive related items. Automatic preparation copies accepted files locally. You choose when to send the next request.</p>
+            <div class="actions">
+              <button class="primary" type="submit">Save roadmap</button>
+              <button type="button" (click)="editing.set(false);error.set('')">Cancel roadmap edits</button>
+            </div>
+          </form>
+        </div>
+      } @else {
+        @if(b.pending.length){
+          @for(item of b.pending;track $index){
+            <div class="road-item" [class.next]="$first">
+              <strong>{{b.completed.length+$index+1}} · {{item.milestone}}</strong>
+              <p>{{item.request}}</p>
+              @if($first){
+                @if(b.active;as a){
+                  <div class="actions">
+                    <button (click)="inspect.emit(a.mission)">View tracked mission</button>
+                    <span class="role">{{a.state.replaceAll('_',' ')}}</span>
+                    @if(a.state==='ACCEPTED'){
+                      <button class="primary" (click)="transition('advance_roadmap')">Continue with accepted files</button>
+                    } @else if(['FAILED','CANCELLED','REJECTED','MISSING'].includes(a.state)){
+                      <button (click)="transition('release_roadmap')">Return item to backlog</button>
+                    }
+                  </div>
+                } @else {
+                  <button class="primary" [disabled]="!!linked()" (click)="prepare.emit(item.request)">Prepare next request</button>
+                }
+              }
+            </div>
+          }
+          <small>{{b.mode==='step'?'Pause after each item':b.mode==='milestone'?'Pause at milestone boundaries':'Always prepare the next project'}} · Each model request needs confirmation.</small>
+        } @else {
+          <p>{{b.completed.length?'All roadmap items accepted.':'Break a goal into ordered requests manually or ask OpenCode to suggest milestones.'}}</p>
+        }
+        <div class="actions">
+          @if(!b.active){<button [disabled]="!!linked()" (click)="edit(b)">{{b.pending.length?'Edit roadmap':'Plan milestones'}}</button>}
+          <button [disabled]="!!linked()" (click)="load()">Refresh roadmap</button>
+        </div>
+      }
+    </fieldset>
+  } @else if(!loading()){<button (click)="load()">Retry roadmap</button>}
+</details>
