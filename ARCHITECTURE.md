@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev17
+## Software architecture · laptop edition 0.4.0.dev18
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -42,6 +42,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
 | `functional.py` | Construct pinned Python suite commands and summarize test outcomes | Require an isolated read-only checkout, a completion record and a nonempty passing suite. |
 | `workflows.py` | Define five team workflows and store versioned local configurations | No projects, jobs or provider permissions are created by saving or reading a template. |
+| `forecast.py` | Simulate draft schedules and estimate first-pass usage from accepted attempts | Read-only. No model calls, resource reservations or changes to admission. |
 | `impact.py` | Trace dependencies and compare related tests with a workspace plan | Advisory only. Uses the pinned inventory and existing checks. |
 | `code_map.py` | Resolve local imports, related tests and approved outlines | Reads pinned Git blobs. Never executes project code. |
 | `studio.py` | Store dashboard projects, construct fixed checks, preview inputs and package accepted outputs | No client-selected filesystem roots or executable commands. |
@@ -369,6 +370,18 @@ The workspace-only endpoint `GET /v1/workspace/{mission}/impact/{revision}` vali
 For each editable file, breadth-first traversal over reverse imports records a shortest path to each downstream file. The report separates implementation consumers from code files with test naming conventions. It counts unique consumers outside the task set and unique related tests without a scheduled runner. Test candidates come from import links, assigned unittest checks, test targets and matching names in the same language family. Guided pytest suites and trusted unittest commands determine runner status. CLI examples and API requests link to their specified entry points. A code target without a linked scheduled test or explicit example is flagged even if it has a build or syntax check. These signals do not measure executed coverage.
 
 For direct imports between distinct editing tasks, the analyzer skips prerequisites already satisfied through the task graph. It evaluates all remaining suggestions together and marks edges on cycles for manual review. Only nonconflicting edges enter the optional revision preview. The editor copies the worker settings and checks each proposed edge again. Saving uses the existing offline revision validator and requires a separate approval. This analysis never modifies a saved plan or sends input to OpenCode.
+
+### Draft execution forecast
+
+The workspace-only `GET /v1/workspace/{mission}/forecast/{revision}` uses the impact report's session, revision and clean snapshot checks and requires a draft. The dashboard fetches the forecast on demand. A failure leaves ordinary review available. Forecasts are transient and do not participate in supervisor admission.
+
+The simulator uses the validated task order or the coordinated team's longest-chain priority. It schedules equal-duration groups with one and two editing slots and optionally recomputes the order after adding the nonconflicting import prerequisites to a copy. Local gates and independent review follow the edits. The slots figure takes the minimum of host capacity, configured workers and mission limit, falling to zero below 1 GiB of free disk. Neither a simulation nor a capacity reading reserves those slots.
+
+The sample pool takes up to twenty accepted jobs on the current project plus the accepted deliveries in up to twelve parent links. Only completed, verified attempts with recorded usage from passing runs contribute. Actual role assignments and their pinned model routes distinguish debugger work from the original role. No unrelated project contributes a sample. Token estimates use the median of input plus output per role and model. Reported costs use a separate median if every included sample has a cost. Multiplying each median by the number of matching first-pass tasks, including independent review, gives the estimate. A missing route leaves the affected total unknown. The attempt ceiling uses the pinned per-task limit. Planning, local checks and extra attempts are excluded from first-pass estimates.
+
+Mission thresholds and the configured job token limit are compared separately. When daily limits exist, the forecast subtracts usage across the local state directory since UTC midnight, including planning. Incomplete meters, active cooldowns and pinned configuration changes are surfaced without altering them. The real dispatch checks remain authoritative.
+
+Verification suggestions use task roles, file types and local impact findings. Choosing suggestions copies the exact text to the unsaved offline revision editor. The existing validator preserves targets, policies and commands. New instructions reach workers only through a separately approved job.
 
 ### Workspace project memory
 

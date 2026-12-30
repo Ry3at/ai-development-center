@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev17
+# AI Development Center · 0.4.0.dev18
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -11,7 +11,7 @@ From this configured checkout, run `./local dashboard --workspace` and open the 
    > Build a Python command-line calculator using the standard library. Accept two signed integers, print their sum and return an error on invalid input. Include a separate test file with unittest cases.
 
 2. Select **Start with OpenCode** and check the disclosure before sending. The project manager may ask a question. Answer in the same box, keeping the relevant conversation included. A draft shows the proposed files, agents and prerequisites. No workers start during planning.
-3. Choose **Open draft** and **Review plan**. Inspect the [change impact](#review-change-impact), instructions, files, [behavior checks](#check-behavior-before-acceptance) and model routes. Use **Revise plan** for task instructions and dependencies. To change the files or examples, return to **Workspace** and request another proposal. Each proposal gets its own draft.
+3. Choose **Open draft** and **Review plan**. Inspect the [execution forecast](#forecast-a-draft), [change impact](#review-change-impact), instructions, files, [behavior checks](#check-behavior-before-acceptance) and model routes. Use **Revise plan** for task instructions and dependencies. To change the files or examples, return to **Workspace** and request another proposal. Each proposal gets its own draft.
 4. Only authorize a project whose entire contents may be shared with the selected providers. Acknowledge the review, choose **Approve and queue**, then **Start live job**. Watch the timeline and usage. Planning and execution can incur separate charges.
 5. After the job passes, choose **Manage** for that mission, then **Review result**. Inspect the patch, including any generated tests. A syntax check alone cannot establish that the program works. Choose **Accept result** only after review.
 6. Under **Try the accepted application**, select the changed Python entry point. Enter `-5` and `8` on separate lines, then choose **Run Python**. Expect `3`. Select a generated `test_*.py` output and choose **Run tests without arguments** to run its unittest suite. Preview runs are separate from the recorded job verdict.
@@ -38,6 +38,16 @@ Start `./local dashboard --workspace`, open a project with saved files and expan
 Each selection applies to one question or initial plan. Switching modes or sending successfully clears the selection. Supervised runs skip outline sharing. Answers and plans can repeat shared details. Attaching full files to a question is a separate choice. Approved editing workers still have access to the project.
 
 The map reads Python, TypeScript, JavaScript, TSX, JSX, Markdown headings, JSON object keys and CSV headers. It scans UTF-8 files up to 128 KiB each and lists up to 40 symbols per file. Static import matching can miss dynamic imports and aliases. Related tests are suggestions. The map never runs tests or changes which checks must pass.
+
+## Forecast a draft
+
+Choose **Review plan** on a guided or manual workspace draft, then open **Execution forecast**. This optional calculation uses local records. Opening or refreshing it makes no provider request, reserves no capacity and leaves the draft unchanged.
+
+1. **Schedule** compares one and two editing workers. Tasks in the same column can overlap under the saved prerequisites. For example, two independent files can share a step. If one imports the other, inspect the suggested order and the [change impact](#review-change-impact) before deciding whether to revise. The simulation assumes equal task durations. Actual workers start as prerequisites finish, subject to the plan, configured worker limit and current host capacity.
+2. **Usage and limits** shows model calls, retry limits, sample counts, estimated input plus output tokens and reported USD cost. AIDC uses verified attempts from accepted work in this project and its direct history. A new role or model can leave totals unknown. Check the remaining daily and job budgets even with a small estimate. In-flight calls, longer prompts and debugger retries can exceed the estimate.
+3. **Verification** offers guidance for individual tasks, such as checking an invalid input or keeping AI evaluation data separate. Select only the instructions you want and choose **Preview instruction changes**. Edit the wording or close the draft to discard it. Saving creates a new revision for approval. Worker guidance adds no automated checks. To require a new executable test, request a new plan with that test.
+
+The forecast counts one OpenCode invocation per editing task and one independent review. An invocation may include multiple model steps. Local checks use no model. Estimates exclude the planning call and retries. The attempt ceiling includes retries and repairs. Use **Refresh forecast** to recheck capacity, budget and provider cooldowns before approval.
 
 ## Review change impact
 

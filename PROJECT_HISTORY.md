@@ -244,3 +244,9 @@ The operator can preview and approve individual outlines for a question or initi
 The [plan review](README.md#review-change-impact) now traces affected files and explains how related tests were found. It shows which suites and examples are already scheduled, identifies gaps and flags incomplete maps. Both manual and guided workspace plans use the same local analysis.
 
 When a planned file imports another file in the same plan, the operator can preview missing prerequisites in the revision editor. Conflicting suggestions stay out of the preview. Saving and approval remain separate decisions.
+
+## Draft execution forecast · 0.4.0.dev18
+
+The [execution forecast](README.md#forecast-a-draft) compares one and two workers, shows how suggested prerequisites affect parallel work and reports current capacity. The operator can compare estimated first-pass usage with mission, job and daily limits. Estimates draw on verified attempts from accepted work on matching roles and models.
+
+The verification view offers task-specific guidance for software, AI, data, tests and documentation. Choosing a suggestion opens an unsaved revision. The original automated checks and approval process remain in place.

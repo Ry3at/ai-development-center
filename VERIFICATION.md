@@ -514,3 +514,11 @@ All 244 Python tests passed across groups of 100 and 144. The Angular build, all
 - Workspace tests checked access restrictions, latest-revision binding and a clean Git base. The report excluded source markers, planner instructions and unrelated tests. Repeated analysis left the mission unchanged. Dirty snapshots and superseded revisions were rejected.
 - The analyzer traced a three-step import path to an unscheduled regression suite, distinguished a scheduled unittest from a pytest name match, linked CLI and API examples to their entry points and flagged a build-only Angular target. Tests also covered missing, transitive and cyclic prerequisites.
 - Chromium checked the local report on a manual draft, including a 390-pixel viewport. Closing the prerequisite preview left the suggestion available. Saving the second revision changed the task order, removed the suggestion and required a fresh approval. The planner input stayed unchanged.
+
+## Development build 0.4.0.dev18 · December 30, 2026
+
+All 249 Python tests passed across discovery groups of 103 and 146. The Angular build and all seven Chromium suites passed. Verification used disposable local projects and an OpenCode stand-in. The runtime doctor and ten isolated OpenCode profiles passed. Real application tests and live provider inference remain deferred.
+
+- Schedule tests compared the normal and coordinated dispatch orders, parallel edits and a proposed prerequisite. They checked the saved specification for unintended mutations and simulated low disk space. The forecast endpoint rejected ordinary dashboard sessions, stale revisions, dirty snapshots and queued jobs.
+- A follow-up project inherited two matching synthetic measurements from an accepted parent, yielding a first-pass estimate of 260 tokens and USD 0.02. A separate project with the same files had no estimate. Unit tests checked exact role and model matching, medians, missing costs, zero costs, job thresholds and incomplete daily usage.
+- Chromium compared one and two workers and the suggested order, inspected daily limits, dismissed an unsaved instruction preview and saved selected guidance on a later revision. It verified that prerequisites and the trusted suite stayed in place, approval remained a separate step, the planner input was unchanged and a 390-pixel viewport had no horizontal page overflow.
