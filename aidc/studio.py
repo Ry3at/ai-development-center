@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 from . import development, experiments, files, functional, missions, planner, preview, project_memory
-from . import roadmap, routing, runtime, workflows, workspace
+from . import milestones, roadmap, routing, runtime, workflows, workspace
 from .config import Problem, load_config
 from .dashboard import record
 from .management import Management
@@ -114,6 +114,7 @@ class Studio(Management):
             development.initialize(db)
             project_memory.initialize(db)
             roadmap.initialize(db)
+            milestones.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS workspaces(name TEXT PRIMARY KEY, base TEXT, files TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_parents(project TEXT PRIMARY KEY, "
                        "parent TEXT, mission TEXT, revision INTEGER, job TEXT)")
@@ -149,7 +150,11 @@ class Studio(Management):
 
     def roadmap(self, name):
         with missions.database(self.home) as db:
-            return roadmap.read(self.home, db, name)
+            board = roadmap.read(self.home, db, name)
+            status = milestones.latest(self.home, db, name)
+            if status:
+                board["run"] = status
+            return board
 
     def submit(self, body):
         result = super().submit(body)
@@ -191,6 +196,11 @@ class Studio(Management):
             if board["active"] and board["active"]["mission"] == name:
                 result["roadmap"] = dict(milestone=board["pending"][0]["milestone"],
                                          position=len(board["completed"])+1, mode=board["mode"])
+                run = db.execute("""SELECT r.summary FROM memory m JOIN milestone_runs r ON m.detail=r.id
+                                    WHERE m.action='MILESTONE' AND m.name=? AND m.n=?""",
+                                 (name, result["revision"])).fetchone()
+                if run:
+                    result["roadmap"]["supervision"] = json.loads(run["summary"])["approval"]
             origin = db.execute("SELECT detail FROM memory WHERE name=? AND n=1 AND action='WORKFLOW'", (name,)).fetchone()
             if origin:
                 result["workflow"] = json.loads(origin[0])
@@ -246,6 +256,10 @@ class Studio(Management):
         return dict(project=name)
 
     def command(self, body):
+        if body.get("action") == "run_milestone":
+            return milestones.start(self, body)
+        if body.get("action") == "stop_milestone":
+            return milestones.stop(self.home, body)
         if body.get("action") in ("validate_experiment", "run_experiment"):
             return experiments.command(self, body)
         if body.get("action") == "review_changes":

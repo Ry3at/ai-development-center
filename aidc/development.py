@@ -134,7 +134,7 @@ def execution_limits(options, cfg):
     return loop, routing.validate({k: v for k, v in options.items() if k not in loop}, cfg["model"])
 
 
-def develop(studio, db, body):
+def develop(studio, db, body, *, supervision=None):
     discuss = body["action"] == "discuss"
     fields = {"action", "project", "base", "turn", "request", "context", "model"}
     if not discuss and "loop" in body:
@@ -168,7 +168,10 @@ def develop(studio, db, body):
     attachments = discussion_files(source, row, files, body["share"]) if discuss else None
     notes = project_memory.selected(db, project, body["memory"]) if "memory" in body else []
     prompt = message(request, files, thread, body["context"], attachments, notes)
-    reply, folder = asyncio.run(planner.ask(studio.home, cfg, prompt))
+    if supervision:
+        reply, folder = supervision.plan(cfg, prompt, settings, loop)
+    else:
+        reply, folder = asyncio.run(planner.ask(studio.home, cfg, prompt))
     require(isinstance(reply, dict), "Expected a project manager response")
     name = None
     if discuss:

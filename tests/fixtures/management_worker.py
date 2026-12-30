@@ -17,9 +17,17 @@ if agent == "aidc-planner":
     assert not list(Path.cwd().iterdir()) and "unittest" not in prompt
     (root / "planner-input").write_text(prompt)
     reply = (root / "proposal.json").read_text()
+    if (root / "milestone").exists():
+        request = json.loads(prompt.splitlines()[-1])
+        assert set(request) == {"files", "request"}
+        if request["request"] == "Document the sum":
+            reply = json.dumps(dict(title="Usage", summary="Document the interface", tasks=[
+                dict(file="README.md", role="documents", after=[], prompt="Explain addition")]))
 elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+    if (root/"reject-review").exists():
+        reply = json.dumps(dict(verdict="reject", reason="Missing required behavior"))
 elif (root / "roadmap").exists() and agent == "aidc-documents":
     assert "return a+b" in Path("add.py").read_text()
     Path("README.md").write_text("Call add(2, 3) to get 5.\n")
@@ -172,4 +180,5 @@ else:
         target.write_text("def add(a,b): return a+b\n")
     reply = "Done"
 print(json.dumps(dict(type="text", part=dict(text=reply))))
-print(json.dumps(dict(type="step_finish", part=dict(tokens=dict(input=100, output=30), cost=0.01))))
+if not (root/"unmetered").exists():
+    print(json.dumps(dict(type="step_finish", part=dict(tokens=dict(input=100, output=30), cost=0.01))))

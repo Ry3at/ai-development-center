@@ -128,7 +128,7 @@ async def generate(home, cfg, brief, context=""):
     return assemble(brief, reply), folder
 
 
-async def ask(home, cfg, message, *, specialist=True):
+async def ask(home, cfg, message, *, specialist=True, meter=None):
     """Run one metered, JSON-only planning turn from an empty directory."""
     require(len(message.encode()) < 128000 and "\0" not in message, "Planning request too large or invalid")
     if resources(home)["disk"] < 1:
@@ -172,6 +172,8 @@ async def ask(home, cfg, message, *, specialist=True):
             loop.remove_signal_handler(signal.SIGTERM)
         usage["complete"] = result is not None
         save(folder / "usage.json", json.dumps(usage, indent=2).encode())
+        if meter:
+            meter(capture.usage)
         if capture.usage.steps:
             print("OpenCode", capture.usage.summary())
     if result.reason:

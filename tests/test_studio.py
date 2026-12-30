@@ -1160,3 +1160,166 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(board["successor"])
         self.assertEqual(board["active"]["state"], "ACCEPTED")
         self.assertNotEqual((await self.post(advance))["project"], "math")
+
+    async def milestone_request(self):
+        await self.create()
+        for marker in ("milestone", "roadmap"):
+            (self.root/marker).touch()
+        (self.root/"proposal.json").write_text(json.dumps(dict(title="Math", summary="Plan", tasks=[
+            dict(file="add.py", role="software", prompt="Add integers", after=[])])))
+        save = self.roadmap_save()
+        save["items"].insert(1, dict(milestone="Basics", request="Document the sum"))
+        board = await self.post(save)
+        return dict(action="run_milestone", project="math", base=save["base"], version=board["version"],
+                    items=save["items"][:2], model="test/local", approved=True, approval="milestone",
+                    limits=dict(token_limit=2000, cost_limit_usd=1, mode="automatic", seconds=120, workers=1, rounds=1))
+
+    async def milestone_status(self, run_id):
+        for _ in range(300):
+            data = (await self.client.get("/v1/workspace/math/roadmap")).json()["run"]
+            self.assertEqual(data["id"], run_id)
+            if data["state"] != "RUNNING":
+                return data
+            await asyncio.sleep(.1)
+        self.fail("Milestone did not finish")
+
+    async def test_milestone_requires_explicit_pinned_scope(self):
+        request = await self.milestone_request()
+        cross = [*request["items"], self.roadmap_save()["items"][1]]
+        for change in (dict(approved=1), dict(approved=False), dict(project="other"), dict(version=True),
+                       dict(version=0), dict(base="stale"), dict(model="test/reader"), dict(approval="other"),
+                       dict(items=[]), dict(items=cross), dict(items=request["items"][1:]), dict(approval="review"),
+                       dict(items=[dict(request["items"][0], request="Replace")]), dict(memory=[])):
+            await self.post(dict(request, **change), 409)
+        for limits in (dict(mode="checkpoint"), dict(seconds=1), dict(workers=3), dict(token_limit=0),
+                       dict(rounds=2), dict(cost_limit_usd=-1), dict(models={"software":"test/reader"})):
+            await self.post(dict(request, limits=dict(request["limits"], **limits)), 409)
+        self.assertFalse((self.root/"planner-input").exists())
+        self.assertFalse((await self.client.get("/v1/missions")).json())
+
+    async def test_milestone_runs_exact_prefix_and_persists_usage(self):
+        request = await self.milestone_request()
+        start = await self.post(request)
+        await self.post(request, 409)
+        data = await self.milestone_status(start["id"])
+        self.assertEqual(data["state"], "COMPLETE", data)
+        self.assertEqual((data["accepted"], data["tokens"]), (2, 780))
+        self.assertAlmostEqual(data["cost"], .06)
+        child = data["project"]
+        board = (await self.session().get(f"/v1/workspace/{child}/roadmap")).json()
+        self.assertEqual(board["run"], data)
+        self.assertEqual(board["pending"], self.roadmap_save()["items"][1:])
+        self.assertEqual(len(board["completed"]), 2)
+        self.assertNotIn("PRIVATE", str(data))
+        self.assertEqual([x["state"] for x in (await self.client.get("/v1/missions")).json()],
+                         ["ACCEPTED", "ACCEPTED"])
+        second = data["history"][1]
+        review = (await self.client.get("/v1/management/"+second["mission"])).json()
+        self.assertEqual(review["policy"]["token_limit"], 1480)
+        self.assertAlmostEqual(review["policy"]["cost_limit_usd"], .96)
+        self.assertIn("Call add", (self.root/"state-workspaces"/child/"README.md").read_text())
+        self.assertEqual((self.root/"state-workspaces/math/add.py").read_text(), "pass\n")
+        await self.post(request, 409)
+
+    async def test_milestone_cost_stop_after_planning(self):
+        request = await self.milestone_request()
+        request["limits"]["cost_limit_usd"] = .01
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["reason"], "Cost limit reached")
+        self.assertEqual(data["tokens"], 130)
+        self.assertEqual(data["history"], [])
+        self.assertEqual((await self.client.get("/v1/missions")).json(), [])
+        await self.post(request, 409)
+
+    async def test_milestone_token_stop_before_review(self):
+        request = await self.milestone_request()
+        request["limits"]["token_limit"] = 260
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["reason"], "Token limit reached")
+        self.assertEqual((data["tokens"], data["accepted"]), (260, 0))
+        job = (await self.client.get("/v1/jobs/"+data["history"][0]["job"])).json()
+        self.assertNotIn("review", [a["role"] for a in job["attempts"]])
+
+    async def test_milestone_review_waits_for_operator(self):
+        request = await self.milestone_request()
+        request.update(approval="review", items=request["items"][:1])
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["accepted"], 0)
+        self.assertEqual(data["state"], "PAUSED")
+        board = (await self.client.get("/v1/workspace/math/roadmap")).json()
+        self.assertEqual(board["active"]["state"], "AWAITING_ACCEPTANCE")
+        self.assertFalse(board["successor"])
+
+    async def test_milestone_unmetered_planning_and_clarification(self):
+        request = await self.milestone_request()
+        (self.root/"unmetered").touch()
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["reason"], "Planner usage unavailable")
+        (self.root/"unmetered").unlink()
+        request["version"] += 1
+        (self.root/"proposal.json").write_text(json.dumps(dict(question="What type?")))
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertIn("clarification", data["reason"])
+        self.assertFalse((await self.client.get("/v1/missions")).json())
+
+    async def test_milestone_stop_interrupts_and_prevents_next_plan(self):
+        request = await self.milestone_request()
+        (self.root/"hold").touch()
+        started = await self.post(request)
+        for _ in range(150):
+            if (self.root/"running").exists():
+                break
+            await asyncio.sleep(.1)
+        stop = dict(action="stop_milestone", project="math", id=started["id"])
+        await self.post(dict(stop, id="unknown"), 409)
+        await self.post(stop)
+        result = await self.milestone_status(started["id"])
+        self.assertEqual(result["reason"], "Stop requested")
+        self.assertEqual(result["accepted"], 0)
+        self.assertEqual(len(result["history"]), 1)
+        self.assertEqual((await self.client.get("/v1/missions")).json()[0]["state"], "INTERRUPTED")
+        await self.post(stop, 409)
+
+    async def test_milestone_reviewer_rejection_blocks_next_item(self):
+        request = await self.milestone_request()
+        (self.root/"reject-review").touch()
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["state"], "PAUSED")
+        self.assertEqual((len(data["history"]), data["accepted"]), (1, 0))
+        job = (await self.client.get("/v1/jobs/"+data["history"][0]["job"])).json()
+        self.assertEqual(job["attempts"][-1]["reason"], "REVIEW_REJECTED")
+        self.assertEqual(len((await self.client.get("/v1/workspace")).json()), 1)
+
+    @unittest.skipUnless((studio.runtime.PACKAGES/"pytest").exists(), "requires requirements-runtime.txt")
+    async def test_milestone_repairs_and_charges_the_shared_budget(self):
+        self.project["files"].append(upload("test_add.py", b"import add\ndef test_sum(): assert add.add(1,2)==3\n"))
+        request = await self.milestone_request()
+        request.update(items=request["items"][:1])
+        (self.root/"retry").touch()
+        data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["state"], "COMPLETE", data)
+        self.assertEqual(data["tokens"], 520)
+        review = (await self.client.get("/v1/management/"+data["history"][0]["mission"])).json()
+        self.assertEqual(review["roadmap"]["supervision"], "milestone")
+        self.assertEqual([x["passed"] for x in review["evidence"]], [0, 1])
+
+    async def test_milestone_deadline_and_abandoned_record(self):
+        from unittest.mock import patch
+        from aidc import milestones, missions
+        request = await self.milestone_request()
+        original = milestones.Runner.authorize
+
+        def expired(runner, db):
+            original(runner, db)
+            runner.deadline = 0
+
+        with patch.object(milestones.Runner, "authorize", expired):
+            data = await self.milestone_status((await self.post(request))["id"])
+        self.assertEqual(data["reason"], "Time limit reached")
+        self.assertFalse((self.root/"planner-input").exists())
+        data["state"] = "RUNNING"
+        with missions.database(self.home, write=True) as db:
+            db.execute("UPDATE milestone_runs SET state='RUNNING',summary=?", (json.dumps(data),))
+        board = (await self.session().get("/v1/workspace/math/roadmap")).json()
+        self.assertEqual(board["run"]["state"], "INTERRUPTED")
+        self.assertFalse((self.root/"planner-input").exists())

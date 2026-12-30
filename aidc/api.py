@@ -36,6 +36,8 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     allowed = approved["registration"] if approved else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = lambda: False
+    if workspace:
+        manager.stopping = lambda: app.state.stopping()
     host = f"127.0.0.1:{port}"
     assets = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
               "/styles.css": ("styles.css", "text/css")}
