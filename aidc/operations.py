@@ -1,5 +1,5 @@
 """Cross-mission monitoring. Never expose source paths, prompts, checks or raw events."""
-from . import missions, portfolio, quota, usage
+from . import missions, portfolio, quota, teams, usage
 from .config import Problem, load_config
 from .dashboard import JOB, record
 
@@ -40,8 +40,7 @@ def snapshot(home, manager=None, approved=None):
                     role = assigned.get((name, row["tries"]), role)
                     bucket = "active"
                 else:
-                    if meta.get("mission") and (run.repair(name) or
-                                                (role in {"software", "ai"} and run.failed_check(name))):
+                    if meta.get("mission") and (run.repair(name) or teams.escalation(run, task, meta.get("team"))):
                         role = "debug"
                     bucket = "ready" if all(rows[d]["state"] == "PASSED" for d in task["depends_on"]) else "waiting"
                     if state in {"INTERRUPTED", "REPAIR_PENDING"}:

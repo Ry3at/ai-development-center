@@ -8,7 +8,8 @@ import re
 import sqlite3
 import time
 
-from . import planner, projects, routing
+from . import planner, projects, routing, teams
+from .teams import specialist
 from .compose import leaves
 from .config import Problem, resources
 from .dashboard import record
@@ -145,24 +146,6 @@ def state(home, row):
     return "AWAITING_ACCEPTANCE" if result == "PASSED" else result
 
 
-def specialist(name):
-    """Conservative path-based defaults. An explicit brief role map wins."""
-    path = Path(name.lower())
-    if path.stem.startswith("test_") or path.stem.endswith(("_test", ".spec", ".test")) or "tests" in path.parts:
-        return "qa"
-    if path.stem in {"architecture", "design", "adr"}:
-        return "architect"
-    if path.suffix in {".md", ".rst", ".txt", ".adoc", ".tex"}:
-        return "documents"
-    if path.name in {"dockerfile", "makefile"} or path.suffix in {".yml", ".yaml", ".sh", ".tf"}:
-        return "operations"
-    if path.suffix in {".csv", ".tsv", ".json", ".jsonl", ".sql"}:
-        return "data"
-    if set(re.split("[^a-z]+", path.stem)) & {"model", "classifier", "infer", "train", "embedding", "evaluate"}:
-        return "ai"
-    return "software"
-
-
 def check_policy(policy, cfg):
     require(all(cfg[k] == policy[k] for k in ("opencode", "model", "attempts")),
             "Restore the mission's pinned worker, model and attempt limit")
@@ -271,6 +254,8 @@ def generated(home, cfg, policy, brief, context=""):
                     + json.dumps([item["text"] for item in policy["lessons"]], ensure_ascii=False))
     planner_cfg = dict(cfg, model=routing.model_for(policy, "planner"))
     spec, folder = asyncio.run(planner.generate(home, planner_cfg, brief, context))
+    if policy.get("team"):
+        teams.coordinate(spec)
     return spec, folder.name
 
 
@@ -284,8 +269,11 @@ def prepare_revision(home, db, cfg, row, *, editing):
     else:
         require(current in {"FAILED", "CANCELLED", "REJECTED", "MISSING"},
                 "Finish or reject the current revision first")
-    check_policy(snapshot(db, row), cfg)
+    parent = snapshot(db, row)
+    check_policy(parent, cfg)
     brief = json.loads(db.execute("SELECT brief FROM missions WHERE name=?", (name,)).fetchone()[0])
+    if parent.get("team"):
+        brief["roles"] = {f: t["role"] for t in parent["spec"]["tasks"] for f in t["files"]}
     return brief, replan_context(db, row, current)
 
 
@@ -412,11 +400,18 @@ def catalog(home, *, graphs=False):
                 policy = json.loads(saved)
                 item.update(model=policy["model"], policy=policy.get("policy", {}),
                             lesson_count=len(policy.get("lessons", [])))
-                rows = None
+                rows, assigned = None, {}
                 if row["job"] and (home / "jobs" / row["job"] / "run.db").is_file():
                     with record(home, row["job"]) as run:
                         rows = run.rows()
+                        if policy.get("team"):
+                            assigned = run.assignments()
                 item["tasks"] = projects.graph(spec, rows)
+                if assigned:
+                    for task in item["tasks"]:
+                        actual = assigned.get((task["id"], task["tries"]))
+                        if actual and actual != task["role"]:
+                            task["assigned"] = actual
             result.append(item)
         return result
 

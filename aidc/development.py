@@ -4,7 +4,7 @@ import json
 from pathlib import PurePosixPath
 import uuid
 
-from . import acceptance, agents, missions, planner, project_memory, routing, workspace
+from . import acceptance, agents, missions, planner, project_memory, routing, teams, workspace
 from .config import load_config
 from .spec import require
 
@@ -139,6 +139,8 @@ def develop(studio, db, body):
     fields = {"action", "project", "base", "turn", "request", "context", "model"}
     if not discuss and "loop" in body:
         fields.add("loop")
+    if not discuss and "team" in body:
+        fields.add("team")
     if "memory" in body:
         fields.add("memory")
     require(set(body) == (fields | {"share"} if discuss else fields), "Invalid development request")
@@ -150,6 +152,12 @@ def develop(studio, db, body):
             "Project or conversation changed. Reload before sending")
     cfg = load_config(studio.home)
     loop, settings = execution_limits(body["loop"], cfg) if "loop" in body else (None, dict(workers=1))
+    if "team" in body:
+        team = body["team"]
+        require(isinstance(team, dict) and set(team) == {"workers"}, "Choose a team worker limit")
+        routing.validate(team, cfg["model"])
+        require(not loop or team["workers"] == settings["workers"], "Team and loop worker limits must match")
+        settings.update(team)
     require(body["model"] == cfg["model"] == studio.models[0] and type(body["context"]) is bool,
             "Check the configured model and conversation settings")
     request = prose(body["request"], 4000)
@@ -169,6 +177,9 @@ def develop(studio, db, body):
                 "Invalid development plan fields")
         answer = prose(reply["summary"], 2000)
         outputs = assignments(reply["tasks"], files)
+        if "team" in body:
+            for output in outputs:
+                output["role"] = teams.owner(output["name"], output["role"])
         name = project[:27] + "-" + uuid.uuid4().hex[:10]
         missions.new_name(db, name)
         goal = request
@@ -179,8 +190,12 @@ def develop(studio, db, body):
         plan = dict(title=prose(reply["title"], 150), goal=goal, outputs=outputs, mode="offline")
         brief, items = studio.brief(plan, files)
         spec = planner.assemble(brief, items)
+        if "team" in body:
+            teams.coordinate(spec)
         missions.add_review(brief, spec)
         policy = studio.policy(cfg, row, settings, source)
+        if "team" in body:
+            policy["team"] = True
         if notes:
             policy["lessons"] = notes
         if loop:

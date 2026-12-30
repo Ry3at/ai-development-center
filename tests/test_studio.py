@@ -554,7 +554,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")
 
-    async def guided_job(self, suite=None, tasks=None, loop=None):
+    async def guided_job(self, suite=None, tasks=None, loop=None, team=None):
         if suite:
             self.project["files"].append(upload("tests/test_add.py", suite))
         await self.create()
@@ -565,6 +565,8 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         request = self.development_request()
         if loop is not None:
             request["loop"] = loop
+        if team is not None:
+            request["team"] = team
         mission = (await self.post(request))["mission"]
         path = "/v1/management/" + mission
         draft = (await self.client.get(path)).json()
@@ -941,3 +943,88 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         error = await self.post(dict(request, memory=dict(approved=True, notes=[first, second])), 409)
         self.assertIn("8 KiB", str(error))
         self.assertFalse((self.root / "planner-input").exists())
+
+    async def test_dynamic_team_parallel_execution_and_debug_handoff(self):
+        from unittest.mock import patch
+        (self.root / "dynamic-team").touch()
+        cfg = config.load_config(self.home)
+        (self.home / "config.json").write_text(json.dumps(dict(cfg, workers=2)))
+        tasks = [dict(file=f, role="software", prompt="Prepare the assigned file", after=[])
+                 for f in ("add.py", "train.py", "dataset.csv")]
+        with patch("aidc.engine.capacity", return_value=2):
+            data, result = await self.guided_job(tasks=tasks, team=dict(workers=2))
+        self.assertEqual(data["state"], "PASSED", data["attempts"])
+        self.assertEqual(result["team"]["levels"], [["task3", "task1"], ["task2"]])
+        self.assertEqual([a["role"] for a in data["attempts"]],
+                         ["data", "software", "debug", "ai", "gate", "review"])
+        self.assertEqual(data["attempts"][0]["reason"], "NO_CHANGE")
+        self.assertLess(data["attempts"][1]["start"], data["attempts"][0]["end"])
+        folder = self.home / "jobs" / result["job"]
+        retry = json.loads((folder/"task3/2/handoff.json").read_text())
+        self.assertEqual((retry["previous_role"], retry["reason"]), ("data", "NO_CHANGE"))
+        handoff = json.loads((folder/"task2/1/handoff.json").read_text())
+        self.assertEqual(handoff["verified_inputs"], [dict(role="debug", task="task3", files=["dataset.csv"])])
+        graph = (await self.client.get("/v1/missions")).json()[0]["tasks"]
+        self.assertEqual(next(t["assigned"] for t in graph if t["id"] == "task3"), "debug")
+
+    async def test_dynamic_team_revisions_and_replanning(self):
+        await self.create()
+        request = dict(self.development_request(), team=dict(workers=1))
+        for team in (None, {}, dict(workers=True), dict(workers=3), dict(workers=1, models={})):
+            await self.post(dict(request, team=team), 409)
+        await self.post(dict(request, loop=dict(mode="automatic", seconds=120, rounds=1, workers=2)), 409)
+        await self.post(dict(request, action="discuss", share=dict(approved=True, files=[])), 409)
+        self.assertFalse((self.root/"planner-input").exists())
+        fixture = self.root / "proposal.json"
+        tasks = [dict(file=f, role="software", prompt="Make changes", after=[])
+                 for f in ("test_add.py", "README.md", "add.py", "design.md")]
+        fixture.write_text(json.dumps(dict(title="Math", summary="Plan", tasks=tasks, team={})))
+        await self.post(request, 409)
+        fixture.write_text(json.dumps(dict(title="Math", summary="Plan", tasks=tasks)))
+        name = (await self.post(request))["mission"]
+        path = "/v1/management/" + name
+        draft = (await self.client.get(path)).json()
+        self.assertEqual(draft["team"], dict(levels=[["task4"], ["task3"], ["task1", "task2"]],
+                                            roles=["architect", "software", "qa", "documents"]))
+        edits = {t["id"]: dict(role=t["role"], prompt=t["prompt"], depends_on=t["depends_on"])
+                 for t in draft["spec"]["tasks"] if t["files"]}
+        update = dict(action="revise", mission=name, revision=1, job=None, mode="offline", updates=edits)
+        for key, role in (("task1", "software"), ("task3", "review"), ("task3", "gate"), ("task3", [])):
+            bad = dict(edits, **{key: dict(edits[key], role=role)})
+            await self.post(dict(update, updates=bad), 409, "/v1/management")
+        edits["task3"]["role"] = "ai"
+        await self.post(update, path="/v1/management")
+        await self.post(update, 409, "/v1/management")
+        client = self.session()
+        revised = (await client.get(path)).json()
+        self.assertEqual(revised["revision"], 2)
+        self.assertIn("ai", revised["team"]["roles"])
+        self.assertEqual(revised["spec"]["checks"], draft["spec"]["checks"])
+        await self.post(dict(action="reject", mission=name, revision=2, job=None, reason="Replan"),
+                        path="/v1/management")
+        fixture.write_text(json.dumps([dict(id=t["id"], files=t["files"], prompt=t["prompt"], depends_on=[])
+                                        for t in revised["spec"]["tasks"] if t["files"]]))
+        await self.post(dict(update, revision=2, mode="live", updates={}), path="/v1/management")
+        replanned = (await self.client.get(path)).json()
+        self.assertEqual(replanned["team"], revised["team"])
+        self.assertEqual(replanned["revision"], 3)
+
+    async def test_dynamic_team_preserves_explicit_edges_and_avoids_cycles(self):
+        await self.create()
+        tasks = [dict(file=f, role="software", prompt="Prepare this file", after=after)
+                 for f, after in (("app.py", []), ("design.md", ["app.py"]),
+                                  ("deploy.sh", []), ("test_app.py", []), ("guide.md", ["app.py"]))]
+        fixture = self.root / "proposal.json"
+        fixture.write_text(json.dumps(dict(title="Project", summary="Plan", tasks=tasks)))
+        draft = await self.post(dict(self.development_request(), team=dict(workers=1)))
+        plan = (await self.client.get("/v1/management/" + draft["mission"])).json()
+        graph = {t["id"]: t["depends_on"] for t in plan["spec"]["tasks"] if t["files"]}
+        self.assertEqual(graph, dict(task1=[], task2=["task1"], task3=["task2"], task4=["task1"], task5=["task1"]))
+        plain = await self.post(dict(self.development_request(), turn=1))
+        legacy = (await self.client.get("/v1/management/" + plain["mission"])).json()
+        self.assertNotIn("team", legacy)
+        workers = [t for t in legacy["spec"]["tasks"] if t["files"]]
+        self.assertTrue(all(t["role"] == "software" for t in workers))
+        edits = {t["id"]: dict(role="ai", prompt=t["prompt"], depends_on=t["depends_on"]) for t in workers}
+        await self.post(dict(action="revise", mission=plain["mission"], revision=1, job=None,
+                             mode="offline", updates=edits), 409, "/v1/management")

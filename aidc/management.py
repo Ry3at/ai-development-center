@@ -3,7 +3,7 @@ import hashlib
 import json
 import time
 
-from . import agents, missions, planner, portfolio, queue, quota, routing, usage
+from . import acceptance, agents, missions, planner, portfolio, queue, quota, routing, teams, usage
 from .config import Problem, load_config
 from .dashboard import PATCH_LIMIT, record
 from .spec import require
@@ -85,6 +85,8 @@ class Management:
                           lesson_ids=[item["id"] for item in meta.get("lessons", [])])
             if meta.get("workspace") and meta.get("lessons"):
                 result["project_notes"] = meta["lessons"]
+            if meta.get("team"):
+                result["team"] = teams.overview(meta["spec"])
             if "behavior" in meta:
                 result.update(behavior=meta["behavior"], evidence=[])
                 if "loop" in meta:
@@ -153,6 +155,13 @@ class Management:
             items = []
             for task in workers:
                 edit = updates[task["id"]]
+                if parent.get("team") and isinstance(edit, dict) and "role" in edit:
+                    edit = dict(edit)
+                    role = edit.pop("role")
+                    require(isinstance(role, str) and role in agents.WORKERS, "Choose an editing specialist")
+                    for path in task["files"]:
+                        require(not acceptance.suite(path) or role == "qa", "Python tests require QA ownership")
+                        brief["roles"][path] = role
                 require(isinstance(edit, dict) and set(edit) == {"prompt", "depends_on"},
                         "Only worker instructions and prerequisites can be edited")
                 items.append(dict(edit, id=task["id"], files=task["files"]))

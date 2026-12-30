@@ -20,6 +20,31 @@ if agent == "aidc-planner":
 elif agent == "aidc-review":
     assert "diff --git" in prompt and not list(Path.cwd().iterdir())
     reply = json.dumps(dict(verdict="approve", reason="Verified integer addition"))
+elif (root / "dynamic-team").exists():
+    import time
+    filename = json.loads(prompt.split("Only edit these files: ")[1].splitlines()[0])[0]
+    target = Path(filename)
+    if agent in ("aidc-data", "aidc-software"):
+        (root / agent).touch()
+        peer = "aidc-data" if agent == "aidc-software" else "aidc-software"
+        for _ in range(100):
+            if (root / peer).exists():
+                break
+            time.sleep(.05)
+        assert (root / peer).exists(), "Expected concurrent dispatch"
+        if agent == "aidc-software":
+            target.write_text("def add(a,b): return a+b\n")
+        # A data worker returns without an edit, exercising the approved fallback.
+    elif agent == "aidc-debug":
+        assert filename == "dataset.csv" and "NO_CHANGE" in prompt
+        target.write_text("x,y\n1,2\n")
+    elif agent == "aidc-ai":
+        assert Path("dataset.csv").read_text() == "x,y\n1,2\n"
+        assert Path("add.py").read_text() == "pass\n"
+        target.write_text("def train(): return 1\n")
+    else:
+        raise AssertionError(agent)
+    reply = "Done"
 elif (root / "pair").exists():
     filename = json.loads(prompt.split("Only edit these files: ")[1].splitlines()[0])[0]
     target = Path(filename)

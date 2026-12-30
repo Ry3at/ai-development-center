@@ -8,7 +8,7 @@ import tempfile
 
 from .config import Problem, capacity, resources
 from .process import execute, scrub
-from . import agents, usage as meters
+from . import agents, teams, usage as meters
 from .planner import Proposal
 from .spec import ancestors, validate
 from .store import save
@@ -71,6 +71,7 @@ class Supervisor:
         if (executable is None) != (self.meta["mode"] == "demo"):
             raise Problem("Worker mode mismatch")
         self.tasks = validate(self.meta["spec"])
+        self.dispatch = teams.priority(self.tasks) if self.meta.get("team") else list(self.tasks)
         if "behavior" in self.meta and not (self.meta.get("workspace") and sandbox and
                                            self.tasks.get("mission-check", {}).get("role") == "gate"):
             raise Problem("Behavior checks require an isolated workspace gate")
@@ -129,7 +130,7 @@ class Supervisor:
         save(folder / "review.json", json.dumps(verdict, indent=2).encode())
         return "" if verdict["verdict"] == "approve" else "REVIEW_REJECTED"
 
-    async def attempt(self, key, n, feedback, assignment=None, repair=None):
+    async def attempt(self, key, n, feedback, assignment=None, repair=None, escalation=None):
         task = self.tasks[key]
         folder = self.run.path / key / str(n)
         folder.mkdir(parents=True)
@@ -158,7 +159,7 @@ class Supervisor:
                 if pending:
                     handoff["pending_repairs"] = [self.tasks[k]["files"][0] for k in pending]
             elif role != task["role"]:
-                handoff.update(previous_role=task["role"], reason="CHECK_FAILED")
+                handoff.update(previous_role=task["role"], reason=escalation)
             save(folder / "handoff.json", json.dumps(handoff, indent=2).encode())
         patch = None
         if role == "review":
@@ -208,13 +209,15 @@ class Supervisor:
             self.run.task(key, "FAILED", "BUDGET_EXHAUSTED")
             return
         assignment = None
+        escalation = None
         repair = self.run.repair(key) if "behavior" in self.meta else None
         if "mission" in self.meta:
             assignment = self.tasks[key]["role"]
-            if repair or (assignment in {"software", "ai"} and self.run.failed_check(key)):
+            escalation = teams.escalation(self.run, self.tasks[key], self.meta.get("team"))
+            if repair or escalation:
                 assignment = "debug"
         n = self.run.start(key, assignment)
-        reason, detail, patch = await self.attempt(key, n, row["feedback"], assignment, repair)
+        reason, detail, patch = await self.attempt(key, n, row["feedback"], assignment, repair, escalation)
         if reason == "REPAIR_QUEUED":
             return
         if not reason:
@@ -248,7 +251,8 @@ class Supervisor:
                         capped = True
                 if host["disk"] < 1:
                     slots = 0
-                for key, task in self.tasks.items():
+                for key in self.dispatch:
+                    task = self.tasks[key]
                     if key in active or rows[key]["state"] not in {"PENDING", "RETRY"}:
                         continue
                     # A repaired ancestor may sit behind a completed QA or documentation task.
