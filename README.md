@@ -1,4 +1,4 @@
-# AI Development Center · 0.4.0.dev16
+# AI Development Center · 0.4.0.dev17
 
 Describe a software or AI project in the browser. AIDC uses OpenCode for planning, implementation and independent review. The local supervisor runs checks, manages retries and preserves your original files.
 
@@ -11,7 +11,7 @@ From this configured checkout, run `./local dashboard --workspace` and open the 
    > Build a Python command-line calculator using the standard library. Accept two signed integers, print their sum and return an error on invalid input. Include a separate test file with unittest cases.
 
 2. Select **Start with OpenCode** and check the disclosure before sending. The project manager may ask a question. Answer in the same box, keeping the relevant conversation included. A draft shows the proposed files, agents and prerequisites. No workers start during planning.
-3. Choose **Open draft** and **Review plan**. Inspect the instructions, files, [behavior checks](#check-behavior-before-acceptance) and model routes. Use **Revise plan** for task instructions and dependencies. To change the files or examples, return to **Workspace** and request another proposal. Each proposal gets its own draft.
+3. Choose **Open draft** and **Review plan**. Inspect the [change impact](#review-change-impact), instructions, files, [behavior checks](#check-behavior-before-acceptance) and model routes. Use **Revise plan** for task instructions and dependencies. To change the files or examples, return to **Workspace** and request another proposal. Each proposal gets its own draft.
 4. Only authorize a project whose entire contents may be shared with the selected providers. Acknowledge the review, choose **Approve and queue**, then **Start live job**. Watch the timeline and usage. Planning and execution can incur separate charges.
 5. After the job passes, choose **Manage** for that mission, then **Review result**. Inspect the patch, including any generated tests. A syntax check alone cannot establish that the program works. Choose **Accept result** only after review.
 6. Under **Try the accepted application**, select the changed Python entry point. Enter `-5` and `8` on separate lines, then choose **Run Python**. Expect `3`. Select a generated `test_*.py` output and choose **Run tests without arguments** to run its unittest suite. Preview runs are separate from the recorded job verdict.
@@ -38,6 +38,17 @@ Start `./local dashboard --workspace`, open a project with saved files and expan
 Each selection applies to one question or initial plan. Switching modes or sending successfully clears the selection. Supervised runs skip outline sharing. Answers and plans can repeat shared details. Attaching full files to a question is a separate choice. Approved editing workers still have access to the project.
 
 The map reads Python, TypeScript, JavaScript, TSX, JSX, Markdown headings, JSON object keys and CSV headers. It scans UTF-8 files up to 128 KiB each and lists up to 40 symbols per file. Static import matching can miss dynamic imports and aliases. Related tests are suggestions. The map never runs tests or changes which checks must pass.
+
+## Review change impact
+
+Open a guided or manual workspace draft and choose **Review plan**. The **Change impact** panel compares planned edits with the saved project locally. It makes no model calls and runs no tests.
+
+1. Look for files outside the editing scope. For example, if `display.py` imports `calc.py` and `calc.py` imports `add.py`, an edit to `add.py` could affect both. Expand a target to see the import path and which tasks own the affected files.
+2. Check the related tests. **Planned** identifies a pytest or unittest suite already in the plan. **Not scheduled** identifies a candidate to review separately. A filename match alone is weaker evidence than an import. Neither proves which behavior the test exercises.
+3. For files with **No linked behavior check**, inspect the planned suites and examples. If needed, request a fresh draft with a specific regression test, CLI example or API request. For manual planning you can choose a trusted Python suite when creating the draft. An Angular build verifies compilation.
+4. If one planned file imports another, check that its worker receives the updated dependency. **Preview prerequisite changes** opens the revision editor with the suggested order selected. Adjust it, then **Save revision** and review the new draft before approval. **Close draft** discards the preview. Conflicting orders require manual review.
+
+Analysis uses the pinned snapshot. It can miss dynamic references, aliases, data dependencies and relationships introduced by the new code. The panel flags incomplete files. Suggestions never expand the editable scope, change test commands or pause a supervised run.
 
 ## Plan a project across multiple missions
 

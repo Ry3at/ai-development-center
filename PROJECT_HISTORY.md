@@ -238,3 +238,9 @@ The workspace monitors progress, shared model usage, repair attempts and the cur
 The [project map](README.md#explore-a-project-before-planning) connects saved files to their symbols, imports and related tests. Developers can search by name, follow links and compare the files matching a planned change. Markdown, CSV and JSON outlines support documentation and data work.
 
 The operator can preview and approve individual outlines for a question or initial plan. The team coordinator can use selected imports to fill missing handoffs while preserving explicit dependencies. Supervised milestones continue to plan from the request and file inventory.
+
+## Change impact and regression planning · 0.4.0.dev17
+
+The [plan review](README.md#review-change-impact) now traces affected files and explains how related tests were found. It shows which suites and examples are already scheduled, identifies gaps and flags incomplete maps. Both manual and guided workspace plans use the same local analysis.
+
+When a planned file imports another file in the same plan, the operator can preview missing prerequisites in the revision editor. Conflicting suggestions stay out of the preview. Saving and approval remain separate decisions.

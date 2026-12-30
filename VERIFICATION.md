@@ -506,3 +506,11 @@ All 241 Python tests passed across groups of 100, 56 and 85. The runtime doctor,
 - API tests rejected access outside workspace mode, dirty snapshots, duplicate paths, mismatched digests, extra client text, invalid consent and excess UTF-8 bytes. A selected import added the expected prerequisite to the coordinated plan. A subsequent request omitted the outlines.
 - Chromium searched for a method, followed an import to its related test, opened the file and checked the layout at 390 pixels. Dismissing confirmation preserved the previous planner input. Confirming sent exactly the displayed outline with no full-file attachment. Sending and switching request modes cleared the selection.
 - A parallel dispatch test originally set the two-worker capacity in the API process while launching a separate supervisor that could admit only one worker. The test now uses the approved queued job and runs the supervisor in the same process as the capacity fixture. Both workers must overlap and the AI worker must receive the debugger's verified output. Production resource admission is unchanged.
+
+## Development build 0.4.0.dev17 · December 30, 2026
+
+All 244 Python tests passed across groups of 100 and 144. The Angular build, all seven Chromium suites, the runtime doctor and ten isolated OpenCode profiles passed. Verification used disposable projects and the local OpenCode stand-in. Real application testing and provider inference remain deferred.
+
+- Workspace tests checked access restrictions, latest-revision binding and a clean Git base. The report excluded source markers, planner instructions and unrelated tests. Repeated analysis left the mission unchanged. Dirty snapshots and superseded revisions were rejected.
+- The analyzer traced a three-step import path to an unscheduled regression suite, distinguished a scheduled unittest from a pytest name match, linked CLI and API examples to their entry points and flagged a build-only Angular target. Tests also covered missing, transitive and cyclic prerequisites.
+- Chromium checked the local report on a manual draft, including a 390-pixel viewport. Closing the prerequisite preview left the suggestion available. Saving the second revision changed the task order, removed the suggestion and required a fresh approval. The planner input stayed unchanged.

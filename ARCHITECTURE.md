@@ -1,5 +1,5 @@
 # AI Development Center
-## Software architecture · laptop edition 0.4.0.dev16
+## Software architecture · laptop edition 0.4.0.dev17
 
 **Decision.** Run the orchestration loop as a local Python process. OpenCode handles model calls and tools. A deterministic supervisor owns scheduling, time limits, acceptance and recovery. Each run produces a reviewable patch against a recorded Git revision.
 
@@ -42,6 +42,7 @@ Rebuild all patches from the pinned base ──► integration checks
 | `aidc/__main__.py` | CLI, preflight, explicit live opt-in, signal handling | A demo cannot silently become a live run. |
 | `functional.py` | Construct pinned Python suite commands and summarize test outcomes | Require an isolated read-only checkout, a completion record and a nonempty passing suite. |
 | `workflows.py` | Define five team workflows and store versioned local configurations | No projects, jobs or provider permissions are created by saving or reading a template. |
+| `impact.py` | Trace dependencies and compare related tests with a workspace plan | Advisory only. Uses the pinned inventory and existing checks. |
 | `code_map.py` | Resolve local imports, related tests and approved outlines | Reads pinned Git blobs. Never executes project code. |
 | `studio.py` | Store dashboard projects, construct fixed checks, preview inputs and package accepted outputs | No client-selected filesystem roots or executable commands. |
 | `management.py` | Scope browser actions to named missions and their session drafts | Inherit the checkout, targets, checks and attempt budget. Bind decisions to the saved revision and job. |
@@ -360,6 +361,14 @@ Opening the map calls `GET /v1/workspace/{name}/map`. The workspace session veri
 The map keeps at most 40 symbols and considers up to 256 imports per file. Python module paths and relative JavaScript or TypeScript imports resolve against the saved inventory. Reverse traversal with a visited set finds reachable files matching the QA naming rules. These links do not qualify a suite for execution. The dashboard ranks files locally by distinct matching words in paths and symbols.
 
 Guided `develop` and `discuss` accept an optional `outlines` object containing `approved: true` and one to six distinct path and digest references in `files`. Each SHA-256 digest covers the project, commit and exact outline shown. The server validates references and reconstructs the strings from the map. The compact UTF-8 JSON array fits 8 KiB. Only this array is added as `file_outlines` for the current manager request. Reverse links and test suggestions stay local. The selection is omitted from mission policy, subsequent replanning and supervised requests. Model responses may quote it.
+
+### Change impact in plan review
+
+The workspace-only endpoint `GET /v1/workspace/{mission}/impact/{revision}` validates session membership, latest revision, source and clean Git base. The report uses the saved specification and project map. It returns paths, task relationships and check labels. Source bodies, outlines, examples' payloads and prompts remain outside the report. The browser requests it independently when opening a review. Failure to load analysis leaves the existing review controls available.
+
+For each editable file, breadth-first traversal over reverse imports records a shortest path to each downstream file. The report separates implementation consumers from code files with test naming conventions. It counts unique consumers outside the task set and unique related tests without a scheduled runner. Test candidates come from import links, assigned unittest checks, test targets and matching names in the same language family. Guided pytest suites and trusted unittest commands determine runner status. CLI examples and API requests link to their specified entry points. A code target without a linked scheduled test or explicit example is flagged even if it has a build or syntax check. These signals do not measure executed coverage.
+
+For direct imports between distinct editing tasks, the analyzer skips prerequisites already satisfied through the task graph. It evaluates all remaining suggestions together and marks edges on cycles for manual review. Only nonconflicting edges enter the optional revision preview. The editor copies the worker settings and checks each proposed edge again. Saving uses the existing offline revision validator and requires a separate approval. This analysis never modifies a saved plan or sends input to OpenCode.
 
 ### Workspace project memory
 
