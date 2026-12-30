@@ -158,6 +158,10 @@ def create_app(home, token, port, *, live_project=None, manage=None, allow_model
     def project_map(name: str):
         return studio().code_map(name)
 
+    @app.get("/v1/workspace/{name}/impact/{revision}")
+    def plan_impact(name: str, revision: int):
+        return studio().impact(name, revision)
+
     @app.get("/v1/workspace/{name}/memory")
     def project_memory(name: str):
         return studio().memory(name)

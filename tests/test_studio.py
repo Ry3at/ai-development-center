@@ -642,6 +642,88 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         await self.post(dict(self.development_request(), project="other", base=other["base"], outlines=approval), 409)
         self.assertFalse((self.root / "planner-input").exists())
 
+    async def test_plan_impact_local_trails_and_revision_scope(self):
+        self.project["files"] = [
+            upload("add.py", b"def PRIVATE(): pass"),
+            upload("calc.py", b"import add"), upload("cli.py", b"import calc"),
+            upload("tests/test_cli.py", b"import cli"), upload("test_add.py", b"import add"),
+            upload("bad.py", b"def PRIVATE"), upload("data.json", b'{"PRIVATE": 0}')]
+        await self.create()
+        suite = dict(self.output, check="unittest", suite="test_add.py")
+        await self.post(dict(self.plan, outputs=[suite, dict(self.output, name="calc.py")]))
+        url = "/v1/workspace/sum/impact/"
+        self.assertEqual((await self.session(False).get(url+"1")).status_code, 403)
+        self.assertEqual((await self.client.get(url+"2")).status_code, 409)
+        self.assertEqual((await self.client.get("/v1/workspace/unknown/impact/1")).status_code, 409)
+        before = (await self.client.get("/v1/management/sum")).json()
+        response = await self.client.get(url+"1")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("PRIVATE", response.text)
+        self.assertNotIn(self.plan["goal"], response.text)
+        report = response.json()
+        self.assertEqual(report["base"], self.plan["base"])
+        self.assertEqual(report["outside"], ["cli.py"])
+        self.assertEqual(report["unplanned"], ["tests/test_cli.py"])
+        self.assertEqual(report["gaps"], ["calc.py"])
+        self.assertEqual(report["limits"], [dict(path="bad.py", reason="Cannot parse file")])
+        self.assertEqual(report["handoffs"], [dict(task="task2", needs="task1", path="calc.py",
+                                                   source="add.py", conflict=False)])
+        add, calc = report["targets"]
+        self.assertEqual(add["consumers"], [dict(path="calc.py", via=[], task="task2"),
+                                            dict(path="cli.py", via=["calc.py"], task=None)])
+        self.assertEqual(add["tests"], [
+            dict(path="test_add.py", via=[], reason="assigned", runner="unittest"),
+            dict(path="tests/test_cli.py", via=["calc.py", "cli.py"], reason="import", runner=None)])
+        self.assertEqual((await self.client.get("/v1/management/sum")).json(), before)
+        updates = {t["id"]: dict(prompt=t["prompt"], depends_on=["task1"] if t["id"] == "task2" else [])
+                   for t in before["spec"]["tasks"] if t["files"]}
+        await self.post(dict(action="revise", mission="sum", revision=1, job=None, mode="offline", updates=updates),
+                        path="/v1/management")
+        self.assertEqual((await self.client.get(url+"1")).status_code, 409)
+        self.assertEqual((await self.client.get(url+"2")).json()["handoffs"], [])
+        (self.root / "state-workspaces/math/add.py").write_text("dirty")
+        self.assertEqual((await self.client.get(url+"2")).status_code, 409)
+        self.assertFalse((self.root / "planner-input").exists())
+
+    async def test_plan_impact_cycles_and_transitive_prerequisites(self):
+        self.project["files"] = [upload("add.py", b"import calc"), upload("calc.py", b"import add"),
+                                 upload("app.py", b"import add")]
+        await self.create()
+        second = dict(self.output, name="calc.py")
+        await self.post(dict(self.plan, outputs=[self.output, second]))
+        report = (await self.client.get("/v1/workspace/sum/impact/1")).json()
+        self.assertEqual(len(report["handoffs"]), 2)
+        self.assertTrue(all(h["conflict"] for h in report["handoffs"]))
+        self.assertEqual(report["outside"], ["app.py"])
+        await self.post(dict(self.plan, name="ordered", outputs=[self.output, dict(second, depends_on=["task1"]),
+                             dict(self.output, name="app.py", depends_on=["task2"])]))
+        report = (await self.client.get("/v1/workspace/ordered/impact/1")).json()
+        self.assertEqual(report["handoffs"], [dict(task="task1", needs="task2", path="add.py",
+                                                   source="calc.py", conflict=True)])
+        self.assertEqual(report["outside"], [])
+
+    async def test_plan_impact_guided_distinguishes_test_names_examples_and_builds(self):
+        self.project["files"] = [upload("test_other.py", b"pass")]
+        await self.create()
+        tasks = [dict(file=f, role="software", prompt="Prepare this file", after=[])
+                 for f in ("add.py", "test_add.py", "app.py", "api.py", "src/main.ts", "lib.py", "guide.md")]
+        proposal = dict(title="Math", summary="Plan", tasks=tasks,
+                        examples=[dict(entry="app.py", args=["2"], expect="4")],
+                        requests=[dict(entry="api.py", method="GET", path="/", body=None, status=200, expect={})])
+        (self.root / "proposal.json").write_text(json.dumps(proposal))
+        name = (await self.post(self.development_request()))["mission"]
+        prompt = (self.root / "planner-input").read_text()
+        report = (await self.client.get("/v1/workspace/"+name+"/impact/1")).json()
+        files = {f["path"]: f for f in report["targets"]}
+        self.assertEqual(files["add.py"]["operation"], "create")
+        self.assertEqual(files["add.py"]["tests"], [dict(path="test_add.py", reason="name", via=[], runner="pytest")])
+        self.assertEqual(files["test_add.py"]["tests"][0]["reason"], "target")
+        self.assertEqual(files["app.py"]["examples"], ["CLI example"])
+        self.assertEqual(files["api.py"]["examples"], ["API request"])
+        self.assertEqual(report["gaps"], ["src/main.ts", "lib.py"])
+        self.assertNotIn("test_other.py", str(report))
+        self.assertEqual((self.root / "planner-input").read_text(), prompt)
+
     def development_request(self):
         return dict(action="develop", project="math", base=self.plan["base"], turn=0, context=True,
                     model="test/local", request="Build a command line calculator")

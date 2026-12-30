@@ -1,4 +1,5 @@
 """Bounded local outlines and import relationships for a pinned workspace."""
+from collections import deque
 from functools import lru_cache
 import hashlib
 import json
@@ -55,15 +56,18 @@ def resolve(path, module, paths):
     return next((p for p in candidates if p in paths and p != path), None)
 
 
-def affected(path, entries):
-    visited = {path}
-    todo = [path]
+def downstream(path, entries):
+    """Shortest reverse-import trail to each consumer, excluding the starting file."""
+    trails = {path: []}
+    todo = deque([path])
     while todo:
-        for user in entries[todo.pop()]["used_by"]:
-            if user not in visited:
-                visited.add(user)
+        current = todo.popleft()
+        for user in sorted(entries[current]["used_by"]):
+            if user not in trails:
+                trails[user] = [*trails[current], user]
                 todo.append(user)
-    return sorted(p for p in visited - {path} if teams.specialist(p) == "qa")
+    del trails[path]
+    return trails
 
 
 @lru_cache(maxsize=8)
@@ -118,7 +122,7 @@ def index(source, project, base, paths):
             payload = json.dumps([project, base, item["outline"]])
             item["digest"] = hashlib.sha256(payload.encode()).hexdigest()
     for path, item in entries.items():
-        item["tests"] = affected(path, entries)
+        item["tests"] = sorted(p for p in downstream(path, entries) if teams.specialist(p) == "qa")
     return dict(base=base, files=list(entries.values()))
 
 
