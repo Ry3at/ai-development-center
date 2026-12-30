@@ -1,3 +1,4 @@
+import {ProjectCodeMap} from './code-map';
 import {ChangeDiff} from './diff';
 import {ProjectMemory} from './memory';
 import {ProjectRoadmap} from './roadmap';
@@ -36,7 +37,7 @@ function encode(file:File,name=file.name):Promise<{name:string;data:string}> {
   });
 }
 
-@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff,ProjectMemory,ProjectRoadmap],selector:'project-workspace',templateUrl:'./workspace.html'})
+@Component({imports:[NgTemplateOutlet,WorkflowLibrary,ExperimentCenter,ApplicationPreview,ChangeDiff,ProjectCodeMap,ProjectMemory,ProjectRoadmap],selector:'project-workspace',templateUrl:'./workspace.html'})
 export class ProjectWorkspace implements OnChanges {
   scope=input.required<Scope>();
   request=input.required<(path:string,body?:object)=>Promise<unknown>>();
@@ -121,6 +122,7 @@ export class ProjectWorkspace implements OnChanges {
   models:Record<string,string>={};
   outputs=[target()];
   library=viewChild(WorkflowLibrary);
+  codeMap=viewChild(ProjectCodeMap);
   memory=viewChild(ProjectMemory);
   roadmap=viewChild(ProjectRoadmap);
   workflow:TemplateRef|null=null;
@@ -177,7 +179,7 @@ export class ProjectWorkspace implements OnChanges {
   }
   questionMode(enabled:boolean){
     this.asking.set(enabled);this.attachments.set([]);this.context=false;
-    this.memory()?.clear();
+    this.memory()?.clear();this.codeMap()?.clear();
     this.roadmap()?.linked.set(undefined);
   }
   prepareItem(request:string){
@@ -208,13 +210,15 @@ export class ProjectWorkspace implements OnChanges {
   develop(){
     if(this.delivery()||this.editing())return;
     const message=this.message.trim(), model=this.scope().models[0];
-    if(!message||!this.ready()||this.busy()||this.memory()?.loading()||this.memory()?.overLimit())return;
+    if(!message||!this.ready()||this.busy()||this.memory()?.loading()||this.memory()?.overLimit()||this.codeMap()?.overLimit())return;
     if(!this.selected()&&(this.uploaded||this.chosen().length)){
       this.error.set('Create the local project with your selected files before sending.');return;
     }
     const include=this.context, asking=this.asking(), attachments=this.attachments();
     const roadmap=asking?undefined:this.roadmap()?.linked();
     const team=this.coordinate&&!asking?{workers:Number(this.loopWorkers)}:undefined;
+    const picked=this.codeMap()?.picked()||[];
+    const outlines=picked.length?{approved:true,files:picked.map(({path,digest})=>({path,digest}))}:undefined;
     const notes=this.memory()?.picked()||[];
     const memory=notes.length?{approved:true,notes:notes.map(({id,version})=>({id,version}))}:undefined;
     const loop=this.loopEnabled&&!asking?{
@@ -230,8 +234,10 @@ export class ProjectWorkspace implements OnChanges {
     const noteDisclosure=memory?'Share '+notes.length+' selected project notes with '+model+
       (asking?' for this question?':' for planning, later live revisions and approved editing workers?')+'\n'+
       notes.map(n=>n.kind+' · '+n.text).join('\n')+'\n':'';
-    if(!confirm(sharing+noteDisclosure+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
-      (sharing?'':'No file contents are attached. ')+'No workers start.'))return;
+    const outlineDisclosure=outlines?'Share the selected outlines for this request with '+model+'? '+
+      'Replies and plans may quote them.\n'+picked.map(f=>f.outline).join('\n\n')+'\n':'';
+    if(!confirm(sharing+outlineDisclosure+noteDisclosure+'Send your request'+detail+' to '+model+' via OpenCode? This can incur charges. '+
+      (sharing?'':outlines?'No full files are attached. ':'No file contents are attached. ')+'No workers start.'))return;
     void this.run(asking?'Asking OpenCode…':'Planning with OpenCode…',async()=>{
       if(!this.selected()){
         const project=this.projectId.trim()||'app-'+crypto.randomUUID().slice(0,8);
@@ -250,11 +256,11 @@ export class ProjectWorkspace implements OnChanges {
       const {turns,parent}=this.thread();
       const mode=asking?{action:'discuss',share:{approved:true,files:attachments}}:{action:'develop',loop,team,roadmap};
       const reply=await this.request()('workspace',{...mode,project:p.name,base:p.base,
-        request:message,model,memory,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
+        request:message,model,memory,outlines,context:include,turn:turns.at(-1)?.turn||0}) as Turn;
       if(this.selected()?.name!==p.name)return;
       this.thread.set({turns:[...turns.slice(-19),reply],parent});
-      this.context=!memory&&!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
-      this.memory()?.clear();
+      this.context=!outlines&&!memory&&!asking&&(!turns.length||include);this.message='';this.attachments.set([]);
+      this.memory()?.clear();this.codeMap()?.clear();
       if(reply.mission){
         this.roadmap()?.linked.set(undefined);
         this.focus.set(reply.mission);this.drafted.emit(reply.mission);

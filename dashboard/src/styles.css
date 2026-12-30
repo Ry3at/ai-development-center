@@ -455,3 +455,19 @@ change-diff pre.result,.review change-diff pre.result{padding:12px;color:#e4edf5
 .milestone-config li{white-space:pre-wrap;margin:6px 0}
 .milestone-fields input{min-width:0}
 .milestone-config form,.milestone-fields label{min-width:0}
+
+.code-map p,.code-map .actions{margin:10px 0}
+.code-map .memory-grid{margin-bottom:12px}
+.code-map .map-list,.code-map .map-symbols{max-height:270px;overflow:auto}
+.code-map .map-list button{display:block;width:100%;text-align:left;margin-bottom:4px}
+.code-map .map-list button[aria-pressed=true]{border-color:var(--green);background:var(--soft)}
+.code-map .map-list small{display:block;color:var(--green)}
+.code-map .map-card{border:1px solid var(--edge);background:white;padding:14px;border-radius:8px}
+.code-map button,.code-map strong,.code-map code{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.code-map .map-symbols{margin:10px 0}
+.code-map .map-symbols div{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px;padding:4px 0}
+.code-map .map-links,.code-map .actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.code-map .map-links{border-top:1px solid var(--edge);padding:8px 0;font-size:13px}
+.code-map .map-links strong{min-width:100px}
+.code-map .map-links button{color:var(--green);padding:3px 8px}
+.assistant .outline-preview{max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext}

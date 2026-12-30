@@ -94,6 +94,19 @@
               </div>
             }
           }
+          @if(codeMap();as map){
+            @if(map.picked().length){
+              <div class="shared">
+                <strong>Selected outlines · {{map.bytes()}} / 8192 bytes</strong>
+                <small>For this request only. Check names and headings for sensitive text. Replies and plans may quote them.</small>
+                @if(map.overLimit()){<p role="alert" class="alert">Remove outlines to fit the 8 KiB limit.</p>}
+                @for(file of map.picked();track file.path){
+                  <pre class="outline-preview">{{file.outline}}</pre>
+                  <button type="button" (click)="map.pick(file)">Remove outline · {{file.path}}</button>
+                }
+              </div>
+            }
+          }
           @if(!delivery()&&(thread().turns.length||thread().parent)){
             <label class="include"><input type="checkbox" [checked]="context" (change)="context=$any($event.target).checked">
               Include up to three recent exchanges and the previous delivery objective, if available</label>
@@ -146,13 +159,13 @@
           } @else {
             <div class="between">
               <small>{{selected()?selected()!.files.length+' file names':'Creates a new empty project'}} · {{scope().models[0]}}</small>
-              <button type="submit" class="primary" [disabled]="!message.trim()||editing()||memory()?.loading()||memory()?.overLimit()">{{asking()?'Ask OpenCode':selected()?'Send to manager':'Start with OpenCode'}}</button>
+              <button type="submit" class="primary" [disabled]="!message.trim()||editing()||memory()?.loading()||memory()?.overLimit()||codeMap()?.overLimit()">{{asking()?'Ask OpenCode':selected()?'Send to manager':'Start with OpenCode'}}</button>
             </div>
           }
         </fieldset>
         @if(selected()){
           @if(editing()){<p>Save or cancel the edit before continuing.</p>}
-          @else if(!delivery()&&!asking()){<p>Planning uses the project snapshot. File contents stay local during planning.</p>}
+          @else if(!delivery()&&!asking()){<p>Planning shares file names and any outlines you select. Full files stay local during planning.</p>}
         } @else {
           <p>Already have code? Use <b>Create a local project</b> to select existing files first.</p>
         }
@@ -166,6 +179,10 @@
           [maxRounds]="maxRounds()" (updateRun)="refreshRun($event)"
           [active]="active()" [busy]="!!busy()||editing()" (prepare)="prepareItem($event)"
           (inspect)="open.emit($event)" (navigate)="openRoadmap($event)"/>
+        @if(project.files.length){
+          <project-code-map [project]="project" [query]="message" [busy]="!!busy()||editing()" [request]="request()"
+            (inspect)="inspect(project,project.files.indexOf($event))"/>
+        }
         <project-memory [project]="project" [query]="message" [busy]="!!busy()" [request]="request()"/>
       }
     }

@@ -1,0 +1,58 @@
+<details class="memory-panel code-map" #panel (toggle)="panel.open && load()">
+  <summary>Project map
+    @if(picked().length){<span class="role">{{picked().length}} selected · {{bytes()}} / 8192 bytes</span>}
+    @else {<small>Explore files and related tests locally</small>}
+  </summary>
+  @if(loading()){<p role="status">Reading the saved snapshot…</p>}
+  @if(error()){<p role="alert" class="alert">{{error()}} <button (click)="load()">Try again</button></p>}
+  @if(entries().length){
+    <p>Files matching your request appear first. Links follow static imports and may miss runtime dependencies.</p>
+    <div class="memory-grid">
+      <div>
+        <label>Find a file or symbol
+          <input type="search" [value]="filter()" (input)="filter.set($any($event.target).value);focus.set('')">
+        </label>
+        <div class="map-list">
+          @for(row of visible();track row.file.path){
+            <button type="button" [attr.aria-label]="'Explore '+row.file.path" [attr.aria-pressed]="active()===row.file"
+              (click)="focus.set(row.file.path)">
+              <bdi>{{row.file.path}}</bdi>
+              @if(picked().includes(row.file)){<span> ✓ selected</span>}
+              @if(row.matches.length){<small>Matches {{row.matches.slice(0,4).join(', ')}}</small>}
+            </button>
+          } @empty {<p>No files match this search.</p>}
+        </div>
+      </div>
+      @if(active();as file){
+        <div class="map-card">
+          <div class="between"><strong><bdi>{{file.path}}</bdi></strong><span class="role">{{file.language}}</span></div>
+          @if(file.problem){<p>{{file.problem}}</p>}
+          @else {
+            <div class="map-symbols">
+              @for(s of file.symbols;track $index){
+                <div><small>{{s.kind}}</small><code><bdi>{{s.name}}</bdi></code>@if(s.line){<small>L{{s.line}}</small>}</div>
+              } @empty {<p>No symbols found.</p>}
+            </div>
+            @if(file.truncated){<small>Partial outline · some entries were omitted</small>}
+          }
+          @for(group of [{name:'Imports',paths:file.imports},{name:'Used by',paths:file.used_by},{name:'Related tests',paths:file.tests}];track group.name){
+            <div class="map-links">
+              <strong>{{group.name}}</strong>
+              @for(path of group.paths;track path){
+                <button type="button" [attr.aria-label]="group.name+' · '+path" (click)="show(path)">{{path}}</button>
+              } @empty {<small>None found</small>}
+            </div>
+          }
+          <div class="actions">
+            <button type="button" [disabled]="busy()" (click)="inspect.emit(file.path)">Open file</button>
+            @if(file.outline){
+              <button type="button" [disabled]="busy()||(!picked().includes(file)&&picked().length>=6)"
+                (click)="pick(file)">{{picked().includes(file)?'Remove outline':'Select outline'}}</button>
+            }
+          </div>
+        </div>
+      }
+    </div>
+    <small>Choose up to six outlines for your next question or plan. Review the exact text with your request. Nothing is selected automatically.</small>
+  }
+</details>
